@@ -1,0 +1,36 @@
+name: Supabase Weekly Database Backup
+
+on:
+  schedule:
+    - cron: '0 19 * * 6' # 每周日凌晨 03:00 (UTC+8)
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+
+      - name: Dump Supabase Postgres schema & data
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "请在 GitHub Repository Secrets 中配置 SUPABASE_DB_URL（Supabase Direct/Session Pooler 连接串）"
+            exit 1
+          fi
+          mkdir -p backups
+          STAMP=$(date -u +"%Y%m%d-%H%M%S")
+          pg_dump "$SUPABASE_DB_URL" --no-owner --no-acl --format=plain --file="backups/wisdomcampus-${STAMP}.sql"
+          gzip "backups/wisdomcampus-${STAMP}.sql"
+          ls -lh backups/
+
+      - name: Upload backup artifact (90 days retention)
+        uses: actions/upload-artifact@v4
+        with:
+          name: wisdomcampus-db-backup-${{ github.run_number }}
+          path: backups/*.sql.gz
+          retention-days: 90

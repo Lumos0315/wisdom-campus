@@ -1,0 +1,34 @@
+name: WisdomCampus Keepalive & Transparency Healthcheck
+
+on:
+  schedule:
+    - cron: '0 2 * * 5' # 每周五 10:00 (UTC+8)，远低于 Supabase 免费档 7 天休眠阈值
+  workflow_dispatch:
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping site homepage & transparency ledger
+        env:
+          SITE_URL: ${{ vars.WC_SITE_URL || 'https://37ni49zdkqqnbtrl1t7.traesite.cn' }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          set -e
+          HOME_CODE=$(curl -sS -o /dev/null -w "%{http_code}" "${SITE_URL}/")
+          echo "Homepage HTTP ${HOME_CODE}"
+          test "$HOME_CODE" -eq 200
+
+          TRANS_CODE=$(curl -sS -o /dev/null -w "%{http_code}" "${SITE_URL}/transparency/")
+          echo "Transparency HTTP ${TRANS_CODE}"
+          test "$TRANS_CODE" -eq 200
+
+          if [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_ANON_KEY" ]; then
+            DB_CODE=$(curl -sS -o /dev/null -w "%{http_code}" \
+              -H "apikey: ${SUPABASE_ANON_KEY}" \
+              -H "Authorization: Bearer ${SUPABASE_ANON_KEY}" \
+              "${SUPABASE_URL}/rest/v1/schools?select=id&limit=1")
+            echo "Supabase REST keepalive HTTP ${DB_CODE}"
+            test "$DB_CODE" -eq 200
+          fi
