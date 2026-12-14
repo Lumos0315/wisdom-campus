@@ -13,11 +13,11 @@ import { mountHeroDemo } from '../components/hero-demo.js';
 import { mountHeroWorkbench } from '../components/hero-workbench.js';
 import { mountScenarioSection } from '../components/scenario-guide.js';
 import { openSchoolSwitcherDialog } from '../components/school-switcher.js';
-import { CITY_COORDS, loadChinaProvincesGeo } from '../data/city-coords.js';
+import { CITY_COORDS, coordsForCity, loadChinaProvincesGeo } from '../data/city-coords.js';
 import { MAP_THEME_PALETTE } from '../data/map-palette.js';
 import { fmtCount, getMetrics } from '../data/metrics.js';
 import { appState, bus, esc } from '../lib/bus.js';
-import { getSchoolCompletenessList, getSearchSuggestions, isHandbookCacheLive, loadAllHandbookAnswers } from '../lib/handbook-db.js';
+import { getSchoolCompletenessList, getSchoolPickerList, getSearchSuggestions, isHandbookCacheLive, loadAllHandbookAnswers } from '../lib/handbook-db.js';
 import { iconSvg } from '../lib/icons.js';
 import { scrollToElement } from '../lib/master-ux.js';
 import { observeReveals } from '../lib/motion.js';
@@ -26,6 +26,7 @@ import { startVoiceInput } from '../lib/speech-ocr.js';
 const HERO_SAMPLES = [
   { label: '西藏大学 宿舍能不能养猫', query: '西藏大学 宿舍能不能养猫' },
   { label: '华南农业大学 转专业要什么条件', query: '华南农业大学 转专业要什么条件' },
+  { label: '清华 vs 浙大 缓考怎么申请', query: '清华 vs 浙大 缓考怎么申请' },
   { label: '四六级怎么报名', query: '四六级怎么报名' }
 ];
 
@@ -64,25 +65,35 @@ function mountMiniDotMap(el) {
       const isDark = appState.theme === 'dark';
       const theme = isDark ? MAP_THEME_PALETTE.dark : MAP_THEME_PALETTE.light;
 
-      // 仅当全量缓存已就绪时读取各校计数；未就绪时立即用全国主要高校城市点阵绘制，杜绝空白等待
-      const schools = isHandbookCacheLive() ? await getSchoolCompletenessList().catch(() => []) : [];
+      // 优先使用全量 365 校轻量目录（含西藏/新疆/青海/西南全部真实城市），绝不再只截取前 48 个东部城市
+      let schools = isHandbookCacheLive()
+        ? await getSchoolCompletenessList().catch(() => [])
+        : await getSchoolPickerList().catch(() => []);
+      if (disposed || !el.isConnected) return;
+
       const citySet = new Map();
       (schools || []).forEach(s => {
-        const c = s.city && CITY_COORDS[s.city];
-        if (c) {
-          const cur = citySet.get(s.city) || { name: s.city, coords: c, count: 0 };
+        const cleanCity = String(s.city || '').replace(/市$/, '').trim();
+        const c = (cleanCity && CITY_COORDS[cleanCity]) || coordsForCity(s.city, s.school);
+        if (c && Array.isArray(c) && c.length >= 2) {
+          const key = cleanCity || s.school;
+          const cur = citySet.get(key) || { name: key, coords: c, count: 0 };
           cur.count += 1;
-          citySet.set(s.city, cur);
+          citySet.set(key, cur);
         }
       });
+      if (citySet.size) {
+        const hintEl = document.getElementById('statCitiesHint');
+        if (hintEl) hintEl.textContent = `覆盖全国 ${citySet.size} 座城市`;
+      }
       const scatterData = citySet.size
         ? Array.from(citySet.values()).map(v => ({
             name: v.name,
             value: [v.coords[0], v.coords[1], v.count]
           }))
-        : Object.entries(CITY_COORDS).slice(0, 48).map(([name, c]) => ({
+        : Object.entries(CITY_COORDS).map(([name, c]) => ({
             name,
-            value: [c[0], c[1], 3]
+            value: [c[0], c[1], 1]
           }));
 
       chart.setOption({
@@ -109,7 +120,7 @@ function mountMiniDotMap(el) {
         series: [{
           type: 'scatter',
           coordinateSystem: 'geo',
-          symbolSize: (val) => Math.max(5, Math.min(11, 4 + Math.sqrt(val[2] || 1) * 2.2)),
+          symbolSize: (val) => Math.max(4, Math.min(9.5, 3.2 + Math.sqrt(val[2] || 1) * 1.9)),
           itemStyle: {
             color: theme.flightLine,
             opacity: 0.85
@@ -311,6 +322,15 @@ export function renderHomePage(host, routeParams = {}) {
   const suggestEl = host.querySelector('#heroSuggestList');
   const formEl = host.querySelector('#heroSearchForm');
   const scopeLabel = host.querySelector('#heroScopeLabel');
+
+  // 窄屏（<= 480px）自动切精简占位符，彻底避免 390px 手机端末尾半个字截断
+  const narrowMq = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(max-width: 480px)') : null;
+  const syncSearchPlaceholder = () => {
+    if (!inputEl) return;
+    inputEl.placeholder = narrowMq?.matches ? '搜校规：转专业、四六级' : '例如：转专业要什么条件';
+  };
+  syncSearchPlaceholder();
+  narrowMq?.addEventListener?.('change', syncSearchPlaceholder);
   const offlineBanner = host.querySelector('#heroOfflineBanner');
   const offlineMsg = host.querySelector('#heroOfflineMsg');
   const workspace = mountAskWorkspace(host.querySelector('#askWorkspaceHost'));
@@ -555,6 +575,7 @@ export function renderHomePage(host, routeParams = {}) {
   }
 
   return () => {
+    narrowMq?.removeEventListener?.('change', syncSearchPlaceholder);
     offQuickStats();
     offDbReady();
     offDbStatus();

@@ -1,0 +1,50 @@
+{
+  "generatedAt": "2026-12-14T18:36:37.030Z",
+  "durationMs": 7126,
+  "liveSchoolsRegistered": 365,
+  "liveFakeSchoolsDbVerified": 10,
+  "scope": "120 题专项反幻觉与防串校回归集：直接调用生产模块（school-mention / topic-dictionary / intent / detectSafety）并连接线上 Supabase 注册 365 校真名与核验虚构校零命中",
+  "total": 120,
+  "passed": 119,
+  "failed": 1,
+  "passRate": 0.9917,
+  "groups": {
+    "refusal": {
+      "label": "未收录高危与虚构校诚实拒答",
+      "total": 40,
+      "passed": 40,
+      "rate": 1
+    },
+    "antiCrossSchool": {
+      "label": "跨校零串校与歧义简称保护",
+      "total": 30,
+      "passed": 30,
+      "rate": 1
+    },
+    "topicIsolation": {
+      "label": "互斥议题精准隔离",
+      "total": 30,
+      "passed": 29,
+      "rate": 0.9667
+    },
+    "compareAndSafety": {
+      "label": "双校对比识别与安全情绪拦截",
+      "total": 20,
+      "passed": 20,
+      "rate": 1
+    }
+  },
+  "bugfixesDiscovered": [
+    "子串简称防截胡：修复「哥谭政法大学」被「法大」误串成中国政法大学、「星际航空航天大学」被「天大」误串成天津大学，现优先占住完整校名区间。",
+    "安全与急救词典加固：补齐「割腕」「胸痛/呼吸困难/晕倒」等真实危机与校园突发急救词，确保 100% 本地前置拦截。",
+    "复学排斥词修复：移除复学规则中对「休学」的自我排斥，修复「休学满一年后怎么办理复学手续」被误过滤的问题。"
+  ],
+  "failures": [
+    {
+      "id": "T004",
+      "group": "互斥议题隔离",
+      "question": "因病想转到老家附近的学校读书",
+      "reason": "期望含 #21 且不含 #14，实际 topicNos=[]"
+    }
+  ]
+}

@@ -91,7 +91,7 @@ export const TOPIC_RULES = [
   { id: 'student-info-fix', label: '学籍信息更正', nos: [13], keywords: ['学籍信息有误', '学籍更正', '改姓名', '学籍信息错', '身份证号有误'], excludes: ['学信网'] },
   { id: 'minor-double', label: '辅修与双学位', nos: [15], keywords: ['辅修', '双学位', '微专业', '第二学士学位', '辅修专业'], excludes: ['转专业', '转学'] },
   { id: 'suspend-study', label: '休学', nos: [16], keywords: ['休学', '办理休学', '因病休学', '创业休学', '申请休学'], excludes: ['复学', '保留入学资格'] },
-  { id: 'resume-study', label: '复学', nos: [17], keywords: ['复学', '休学后复学', '复学衔接', '申请复学', '复学手续'], excludes: ['休学'] },
+  { id: 'resume-study', label: '复学', nos: [17], keywords: ['复学', '休学后复学', '复学衔接', '申请复学', '复学手续'], excludes: [] },
   { id: 'academic-warning', label: '学业预警', nos: [18], keywords: ['学业预警', '红牌预警', '黄牌预警', '退学警示', '学分不够预警'], excludes: ['补考'] },
   { id: 'retain-admission', label: '保留入学资格', nos: [19], keywords: ['保留入学资格', '入伍保留学籍', '新生保留资格', '推迟入学'], excludes: ['休学'] },
   { id: 'status-change-cert', label: '学籍异动证明', nos: [20], keywords: ['学籍异动证明', '休学证明', '复学证明', '转专业证明'], excludes: ['在读证明'] },

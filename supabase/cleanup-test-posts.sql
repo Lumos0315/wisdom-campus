@@ -44,3 +44,9 @@ group by channel
 order by channel;
 
 commit;
+
+-- 【可选第 3 步：将内部开发署名「WC 运营者（用户本人）」美化为正式编辑部署名】
+update public.community_posts
+set author_name = '智识校园编辑部'
+where author_name like '%WC 运营者%';
+

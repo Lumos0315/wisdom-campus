@@ -615,6 +615,41 @@
 .article-refusal {
   max-width: 780px;
 }
+
+/* 原地双校/三校并排批注对照 */
+.inline-compare-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--cmp-cols, 2), minmax(0, 1fr));
+  gap: var(--sp-200);
+}
+.inline-compare-col {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--sp-150);
+  padding: var(--sp-250, 20px);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background-color: var(--bg-secondary);
+}
+.inline-compare-col.is-missing {
+  background-color: var(--bg-paper);
+  border-style: dashed;
+}
+
+/* AI 工具 SSE 流式闪烁光标 */
+.ai-stream-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  vertical-align: -2px;
+  margin-left: 3px;
+  background-color: var(--accent);
+  animation: blinkCaret 0.85s steps(1) infinite;
+}
+@media (max-width: 820px) {
+  .inline-compare-grid { grid-template-columns: minmax(0, 1fr); }
+}
 .refusal-tip-list {
   display: flex;
   flex-direction: column;
@@ -1580,13 +1615,14 @@ dialog.cmdk-dialog::backdrop {
     padding: 4px;
   }
   .search-scope-pill {
-    max-width: 92px;
+    max-width: 84px;
     min-height: 44px;
-    padding: 0 8px;
+    padding: 0 7px;
+    font-size: 12px;
   }
   .wc-search-input {
     min-height: 44px;
-    font-size: 15px;
+    font-size: 14px;
   }
   .wc-search-tools { display: none; }
   .wc-search-submit {

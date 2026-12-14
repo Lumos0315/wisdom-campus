@@ -51,11 +51,12 @@ async function initEvalPage() {
     if (e.key === 'Enter') go();
   });
 
-  const [current, baseline, routing, adversarial, casesList] = await Promise.all([
+  const [current, baseline, routing, adversarial, refusalEval, casesList] = await Promise.all([
     fetchJSON('./ai-draft-eval-results.json'),
     fetchJSON('./ai-draft-baseline-results.json'),
     fetchJSON('./routing-eval-results.json'),
     fetchJSON('./routing-adversarial-results.json'),
+    fetchJSON('./refusal-eval-results.json'),
     fetchJSON('./cases.json')
   ]);
 
@@ -287,6 +288,60 @@ async function initEvalPage() {
             </div>
           `).join('')}`
         : `<p class="body-6 muted">本组留出样本全部命中。</p>`;
+    }
+  }
+
+  if (refusalEval) {
+    const rTime = document.getElementById('refusal-time');
+    if (rTime) {
+      rTime.textContent = `实测于 ${new Date(refusalEval.generatedAt).toLocaleString('zh-CN', { hour12: false })} · 注册 ${refusalEval.liveSchoolsRegistered || 365} 校`;
+    }
+    const rScope = document.getElementById('refusal-scope');
+    if (rScope && refusalEval.scope) rScope.textContent = refusalEval.scope;
+
+    const rMetrics = document.getElementById('refusal-metrics');
+    if (rMetrics) {
+      const g = refusalEval.groups || {};
+      rMetrics.innerHTML = [
+        metricCardHtml(pct(refusalEval.passRate), '120 题总通过率', `${refusalEval.passed}/${refusalEval.total} · 零串校零编造`),
+        metricCardHtml(pct(g.refusal?.rate), '诚实拒答通过率', `${g.refusal?.passed || 0}/${g.refusal?.total || 40}（含 10 虚构校真库核查）`),
+        metricCardHtml(pct(g.antiCrossSchool?.rate), '零串校与歧义保护', `${g.antiCrossSchool?.passed || 0}/${g.antiCrossSchool?.total || 30}`),
+        metricCardHtml(pct(g.compareAndSafety?.rate), '双校对比与安全拦截', `${g.compareAndSafety?.passed || 0}/${g.compareAndSafety?.total || 20}`)
+      ].join('');
+    }
+
+    const rGroupsBody = document.getElementById('refusal-groups-body');
+    if (rGroupsBody && refusalEval.groups) {
+      rGroupsBody.innerHTML = Object.values(refusalEval.groups).map(item => `
+        <tr>
+          <td data-label="专项维度"><strong>${esc(item.label)}</strong></td>
+          <td data-label="通过 / 总数" class="mono">${item.passed} / ${item.total}</td>
+          <td data-label="通过率"><span class="badge ${item.rate >= 0.99 ? 'grade-a' : 'grade-b'} mono">${pct(item.rate)}</span></td>
+        </tr>
+      `).join('');
+    }
+
+    const rBugfixes = document.getElementById('refusal-bugfixes');
+    if (rBugfixes && Array.isArray(refusalEval.bugfixesDiscovered) && refusalEval.bugfixesDiscovered.length) {
+      rBugfixes.innerHTML = `
+        <h3 class="heading-5">本轮 120 题实测暴露并即时修复的 3 类真实缺陷</h3>
+        ${refusalEval.bugfixesDiscovered.map(b => `
+          <div style="padding:10px 14px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-canvas);" class="caption-3">${esc(b)}</div>
+        `).join('')}
+      `;
+    }
+
+    const rFailures = document.getElementById('refusal-failures');
+    if (rFailures) {
+      const rfails = refusalEval.failures || [];
+      rFailures.innerHTML = rfails.length
+        ? `<p class="caption-3">原样保留的未命中口语盲区（${rfails.length} 条，供下轮持续迭代）：</p>${rfails.map(f => `
+            <div style="padding:9px 12px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-canvas);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+              <span class="caption-4"><strong>${esc(f.id)}</strong> · ${esc(f.question)}</span>
+              <span class="caption-5 mono">${esc(f.reason)}</span>
+            </div>
+          `).join('')}`
+        : `<p class="body-6 muted">120 题专项评测全部通过。</p>`;
     }
   }
 }

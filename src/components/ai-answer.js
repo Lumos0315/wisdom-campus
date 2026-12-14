@@ -8,7 +8,7 @@
 
 import { appState, bus, esc, setGlobalSchool } from '../lib/bus.js';
 import { normalizeGrade, sourceGradeTitle } from '../lib/grading.js';
-import { getSchoolPickerList, loadAllHandbookAnswers, searchHandbookAnswers } from '../lib/handbook-db.js';
+import { fetchTopicSliceFast, getSchoolPickerList, loadAllHandbookAnswers, searchHandbookAnswers } from '../lib/handbook-db.js';
 import { iconSvg } from '../lib/icons.js';
 import { classifyIntent } from '../lib/intent.js';
 import { buildClarifiedQuery, matchReverseAsk } from '../lib/reverse-ask.js';
@@ -280,39 +280,132 @@ export function mountAskWorkspace(container) {
     container.querySelector('#emoPrivacyBtn')?.addEventListener('click', () => executeAnswer('心理咨询会被记入档案吗', { skipReverse: true }));
   };
 
-  /* 跨校比较快捷引导 */
+  /* 跨校自然语言直接并排批注对比（原地拉取 2–3 所高校真库原文对照 + 一键导出对比批注图） */
   const renderMultiSchoolCompare = async (query, schools, topicRes) => {
     clearArchiveHash();
-    const targetTopicNo = topicRes.topicNos[0] || (/(宿舍|寝室|住宿)/.test(query) ? 125 : 44);
+    const targetTopicNo = topicRes.topicNos[0] || (/(宿舍|寝室|住宿)/.test(query) ? 125 : (/(缓考)/.test(query) ? 42 : 44));
+    const topicLabel = topicRes.matched[0]?.label || (targetTopicNo === 42 ? '缓考申请' : (targetTopicNo === 125 ? '换宿舍' : '四六级报名'));
+    const pickedSchools = schools.slice(0, 3);
+
     container.innerHTML = `
       <div class="wc-workspace-panel" id="askResultPanel" data-route="compare">
         <section class="article-sheet stack-md" id="askCompareCard">
-          <div class="row-between">
-            <span class="caption-3 text-accent">${iconSvg('arrows-left-right', 'sm')} 跨校对比 · ${esc(schools.join(' / '))}</span>
+          <div class="article-meta-bar">
+            <div class="meta-line">
+              <span class="text-accent">${iconSvg('arrows-left-right', 'sm')} <strong>跨校并排批注对照</strong></span>
+              <span class="meta-sep">·</span>
+              <span>${esc(pickedSchools.join(' vs '))}</span>
+              <span class="meta-sep">·</span>
+              <span>${esc(topicLabel)}</span>
+            </div>
             <button type="button" class="btn quiet sm" id="askClearBtn">换个问题</button>
           </div>
-          <h2 class="heading-3">${esc(query)}</h2>
-          <p class="body-2 muted">
-            你同时提到了 <strong>${esc(schools.join('、'))}</strong>，各校细则不同，直接把它们的原文并排对照更清楚。
-          </p>
-          <div class="row-wrap">
-            <button type="button" class="btn primary" id="cmpGoDiffBtn">${iconSvg('layers', 'sm')} 并排逐条对比 ${esc(schools.slice(0, 3).join(' vs '))}</button>
-            <button type="button" class="btn ghost" id="cmpGoMapBtn">${iconSvg('map', 'sm')} 在全国地图上看差异</button>
-          </div>
+          <h2 class="heading-2">${esc(query)}</h2>
+          <p class="caption-3">正在核对 ${esc(pickedSchools.join('、'))} 的官网公开原文…</p>
         </section>
       </div>
     `;
-    container.querySelector('#askPickSampleSchoolBtn')?.addEventListener('click', () => {
-      openSchoolSwitcherDialog((picked) => {
-        if (picked) {
-          executeAnswer(displayQ, { skipReverse: true, schoolOverride: picked, fromQuerySchool: false });
-        }
-      });
+    container.querySelector('#askClearBtn')?.addEventListener('click', () => { container.innerHTML = ''; bus.emit('search:focus'); });
+
+    let sliceRows = [];
+    try {
+      sliceRows = await fetchTopicSliceFast(targetTopicNo);
+    } catch {}
+    if (!container.isConnected) return;
+
+    const items = pickedSchools.map(sch => {
+      const hit = sliceRows.find(r => r.school === sch) || null;
+      return { school: sch, row: hit };
     });
+    const matchedCount = items.filter(x => x.row).length;
+
+    container.innerHTML = `
+      <div class="wc-workspace-panel" id="askResultPanel" data-route="compare">
+        <section class="article-sheet stack-md" id="askCompareCard">
+          <div class="article-meta-bar">
+            <div class="meta-line">
+              <span class="text-accent">${iconSvg('arrows-left-right', 'sm')} <strong>跨校并排批注对照</strong></span>
+              <span class="meta-sep">·</span>
+              <span>${esc(pickedSchools.join(' vs '))}</span>
+              <span class="meta-sep">·</span>
+              <span>${esc(topicLabel)}（已命中 ${matchedCount}/${pickedSchools.length} 校）</span>
+            </div>
+            <button type="button" class="btn quiet sm" id="askClearBtn">换个问题</button>
+          </div>
+
+          <h2 class="heading-2">${esc(query)}</h2>
+
+          <div class="inline-compare-grid" style="--cmp-cols:${Math.max(2, items.length)};">
+            ${items.map((it, idx) => {
+              const r = it.row;
+              if (!r) {
+                return `
+                  <article class="inline-compare-col is-missing">
+                    <div class="row-between">
+                      <strong class="title-3">${idx + 1}. ${esc(it.school)}</strong>
+                      <span class="badge">暂未收录</span>
+                    </div>
+                    <p class="body-6 muted">公开条款库暂未收录「${esc(it.school)}」关于「${esc(topicLabel)}」的官方原文，这里不混入外校条款。</p>
+                  </article>
+                `;
+              }
+              const grade = normalizeGrade(r.effectiveGrade || r.grade);
+              const dom = extractDomain(r.source_url) || r.source_type || '学校官网';
+              return `
+                <article class="inline-compare-col">
+                  <div class="row-between">
+                    <strong class="title-3">${idx + 1}. ${esc(it.school)}</strong>
+                    <span class="badge ${grade === 'A' ? 'grade-a' : 'grade-b'}">来源 ${esc(grade)} 级</span>
+                  </div>
+                  <p class="body-6">${esc(String(r.answer || '').slice(0, 240))}${String(r.answer || '').length > 240 ? '…' : ''}</p>
+                  <div class="row-between pt-sm border-t">
+                    <span class="caption-5 mono truncate">${esc(dom)}${r.source_date ? ` · ${esc(String(r.source_date).slice(0, 10))}` : ''}</span>
+                    <div class="row-sm shrink-0">
+                      <button type="button" class="btn link caption-4" data-cmp-open="${idx}">全文</button>
+                      ${r.source_url ? `<a class="btn link caption-4" href="${esc(r.source_url)}" target="_blank" rel="noopener noreferrer">官网原文 ${iconSvg('arrow-up-right', 'xs')}</a>` : ''}
+                    </div>
+                  </div>
+                </article>
+              `;
+            }).join('')}
+          </div>
+
+          <footer class="article-foot">
+            <span class="caption-5">各校原文独立核对，绝不交叉混写</span>
+            <div class="row-wrap">
+              <button type="button" class="btn ghost sm" id="cmpShareCardBtn">${iconSvg('download', 'sm')} 生成对比批注图</button>
+              <button type="button" class="btn primary sm" id="cmpGoDiffBtn">${iconSvg('layers', 'sm')} 看全部 114 题逐条对比</button>
+              <button type="button" class="btn ghost sm" id="cmpGoMapBtn">${iconSvg('map', 'sm')} 在全国地图上看差异</button>
+            </div>
+          </footer>
+        </section>
+      </div>
+    `;
 
     container.querySelector('#askClearBtn')?.addEventListener('click', () => { container.innerHTML = ''; bus.emit('search:focus'); });
+    container.querySelectorAll('[data-cmp-open]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const hit = items[Number(btn.getAttribute('data-cmp-open'))]?.row;
+        if (hit) openEvidenceInspector(hit);
+      });
+    });
+    container.querySelector('#cmpShareCardBtn')?.addEventListener('click', async () => {
+      try {
+        showToast('正在生成高清对比批注图…', 'info', 2200);
+        const { exportAnnotationShareCard } = await import('../lib/share-card.js');
+        await exportAnnotationShareCard({
+          mode: 'compare',
+          title: query,
+          topicLabel,
+          items,
+          filenameTag: `${pickedSchools.join('vs')}-${topicLabel}`
+        });
+      } catch (err) {
+        showToast(err?.message || '生成批注图失败', 'error');
+      }
+    });
     container.querySelector('#cmpGoDiffBtn')?.addEventListener('click', () => {
-      bus.emit('navigate', { view: 'discover', tab: 'diff', questionNo: targetTopicNo, schools: schools.slice(0, 3) });
+      bus.emit('navigate', { view: 'discover', tab: 'diff', questionNo: targetTopicNo, schools: pickedSchools });
     });
     container.querySelector('#cmpGoMapBtn')?.addEventListener('click', () => {
       bus.emit('navigate', { view: 'discover', tab: 'map', query: String(targetTopicNo) });
@@ -453,6 +546,7 @@ export function mountAskWorkspace(container) {
               <footer class="article-foot">
                 <span class="caption-5">${esc(viaText || '依据学校公开原文整理 · 已存入本机历史')}</span>
                 <div class="row-wrap">
+                  <button type="button" class="btn ghost sm" id="askShareCardBtn">${iconSvg('download', 'sm')} 生成批注图</button>
                   <button type="button" class="btn ghost sm" id="askCopyLinkBtn">${iconSvg('copy', 'sm')} 复制链接</button>
                   <button type="button" class="btn ghost sm" id="askSettleForumBtn">${iconSvg('plus', 'sm')} 存成学长经验</button>
                 </div>
@@ -553,6 +647,24 @@ export function mountAskWorkspace(container) {
 
     container.querySelector('#askOpenMapBtn')?.addEventListener('click', () => {
       bus.emit('navigate', { view: 'discover', tab: 'map', query: String(primaryRow?.question_no || displayQ) });
+    });
+
+    container.querySelector('#askShareCardBtn')?.addEventListener('click', async () => {
+      try {
+        showToast('正在生成高清批注卡片图…', 'info', 2200);
+        const { exportAnnotationShareCard } = await import('../lib/share-card.js');
+        await exportAnnotationShareCard({
+          mode: 'single',
+          title: displayQ,
+          school: displaySchoolTag,
+          lead: leadText,
+          steps,
+          row: primaryRow,
+          filenameTag: `${displaySchoolTag || '全国'}-${topicLabel || '校规'}`
+        });
+      } catch (err) {
+        showToast(err?.message || '生成批注图失败', 'error');
+      }
     });
 
     container.querySelector('#askCopyLinkBtn')?.addEventListener('click', async () => {
@@ -778,97 +890,138 @@ export function mountAskWorkspace(container) {
     });
   };
 
-  /* 整理回答 */
-  async function fetchAiSynthesis(query, matchedRows, opts = {}) {
-    const proxyUrl = window.WC_AI_PROXY_URL || '';
-    const basis = matchedRows.slice(0, 3).map(r => `[${r.school}·${r.effectiveGrade}级·${r.source_date || ''}] ${String(r.answer || '').slice(0, 260)}`).join('\n');
-    const safeQuery = window.WCCore?.maskPII ? window.WCCore.maskPII(query) : query;
-
-    const isLocalPreview = typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname);
-    if (proxyUrl && !isLocalPreview && navigator.onLine !== false && matchedRows.length > 0) {
-      try {
-        const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), 9000);
-        const res = await fetch(proxyUrl, {
-          method: 'POST',
-          signal: ctrl.signal,
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            messages: [
-              {
-                role: 'system',
-                content: '你是 WisdomCampus 校园规定助手。只根据提供的高校公开原文给出克制、精准、分步的中文解答，不编造未核实数字。输出纯 JSON：{"lead":"一句核心结论(<=50字)","steps":[{"title":"步骤标题","detail":"具体做法","grade":"A或B或C"}]}'
-              },
-              {
-                role: 'user',
-                content: `学生背景：${opts.schoolOverride || appState.school || '全国高校'} ${opts.gradeContext || ''} ${opts.collegeContext || ''}\n问题：${safeQuery}\n站内依据：\n${basis}`
-              }
-            ],
-            temperature: 0.25
-          })
-        });
-        clearTimeout(timer);
-        if (res.status === 429) {
-          showToast('今天的 AI 额度已用完，直接为你展示官网原文整理', 'info', 4000);
-        } else if (res.ok) {
-          const data = await res.json();
-          const content = data?.choices?.[0]?.message?.content || data?.content || '';
-          const m = String(content).match(/\{[\s\S]*\}/);
-          if (m) {
-            const parsed = JSON.parse(m[0]);
-            if (parsed.lead && Array.isArray(parsed.steps) && parsed.steps.length) {
-              return { ...parsed, via: 'ai-proxy', model: data?.model || 'glm-4-flash' };
-            }
-          }
-        }
-      } catch {}
-    }
-
+  /* 1) 基于真库官网原文的即时精准结构化整理（0 延迟秒出，绝不错位、绝不与导语重复） */
+  function buildGroundedDraft(matchedRows, opts = {}) {
     const top = matchedRows[0];
-    const sentences = String(top.answer || '')
-      .split(/[。\n；;]+/)
-      .map(s => s.trim())
-      .filter(s => s.length >= 6)
-      .slice(0, 4);
+    const rawAnswer = String(top.answer || '').replace(/\r\n/g, '\n').trim();
 
-    // 按句子内容推导步骤标题，不再硬套固定四标题
+    // 优先按句号/问号/感叹号/换行切分完整句（保留「申请基本条件：A；B；C」内部分号不打散）
+    let chunks = rawAnswer
+      .split(/(?<=[。！？])|\n+/)
+      .map(s => s.trim())
+      .filter(s => s.length >= 4);
+
+    // 若整段不含句号或第一句用分号拼接了「主管部门；政策依据」，只拆不含冒号的纯分号复合句
+    const refined = [];
+    for (const c of chunks) {
+      if (!c.includes('：') && !c.includes(':') && /[；;]/.test(c)) {
+        const sub = c.split(/[；;]+/).map(x => x.trim()).filter(x => x.length >= 6);
+        if (sub.length > 1) {
+          refined.push(...sub);
+          continue;
+        }
+      }
+      refined.push(c);
+    }
+    chunks = refined.slice(0, 4);
+
     const stepTitleFor = (text, idx, used) => {
+      // 优先提取原文官方小标题（如「申请基本条件：...」「办理流程：...」）
+      const colonMatch = text.match(/^([\u4e00-\u9fa5A-Za-z0-9]{2,10})[：:]/);
+      if (colonMatch) {
+        const rawHead = colonMatch[1].trim();
+        if (rawHead && !used.has(rawHead)) return rawHead;
+      }
       const rules = [
-        [/材料|证件|证明|照片|复印件|表格|盖章|申请材料/, '准备材料'],
-        [/系统|平台|网站|入口|线上|提交|填报|网报|登录/, '线上提交与入口'],
-        [/错过报名|缺考|停考|限报|报名资格|报考资格/, '报名资格与约束'],
-        [/截止|时间|工作日|学期|月|日|窗口|开始|结束|前完成/, '确认时间节点'],
-        [/联系|咨询|电话|办公室|窗口|辅导员|教务处|学生处|宿管|老师/, '找谁确认'],
-        [/费用|缴费|收费|元/, '费用与缴费'],
-        [/统一组织|适用范围|适用对象|负责|依据/, '适用范围与依据']
+        [/(申请条件|基本条件|报名条件|报考资格|报名资格|准入条件|门槛|绩点|成绩要求|全日制|已满一学期|限报|资格)/, '申请条件与资格'],
+        [/(材料|证件|证明|照片|复印件|表格|盖章|成绩单|申请表)/, '准备申请材料'],
+        [/(系统|教务网|平台|网站|入口|线上|网报|登录|提交申请|填报)/, '办理入口与流程'],
+        [/(截止|报名时间|申请时间|考试时间|工作日|春季学期|秋季学期|每学年|每学期|\d+月|\d+日|窗口期|起止|前完成)/, '关注时间节点'],
+        [/(考核|笔试|面试|遴选|审核|审批|公示|录取)/, '考核与审核环节'],
+        [/(费用|缴费|收费|\d+元)/, '费用说明'],
+        [/(统筹|负责|教务处|本科生院|招生办公室|学籍科|学生处|学院|辅导员|宿管|联系|咨询|电话)/, '主管部门与咨询'],
+        [/(依据|办法|规定|条例|通知|实施细则|适用范围|适用对象)/, '政策依据与范围']
       ];
       for (const [re, title] of rules) {
         if (re.test(text) && !used.has(title)) return title;
       }
-      return `办理步骤 ${idx + 1}`;
+      return idx === 0 ? '核心规定要点' : `补充要点 ${idx + 1}`;
     };
+
     const usedTitles = new Set();
-    const steps = sentences.map((s, idx) => {
+    const steps = chunks.map((s, idx) => {
       const title = stepTitleFor(s, idx, usedTitles);
       usedTitles.add(title);
+      // 若原文以「标题：」开头且已抽作步骤标题，正文去掉重复前缀更干净
+      let detail = s;
+      if (detail.startsWith(`${title}：`) || detail.startsWith(`${title}:`)) {
+        detail = detail.slice(title.length + 1).trim();
+      }
+      detail = detail + (/[。！？]$/.test(detail) ? '' : '。');
       return {
         title,
-        detail: s + (/[。！？]$/.test(s) ? '' : '。'),
+        detail,
         grade: top.effectiveGrade
       };
     });
+
     if (!steps.length) {
-      steps.push({ title: '核对本校官网原文', detail: String(top.answer || ''), grade: top.effectiveGrade });
+      steps.push({ title: '核对本校官网原文', detail: rawAnswer || '请查看右侧学校官网原文。', grade: top.effectiveGrade });
     } else if (top.caveat && steps.length < 4) {
       steps.push({ title: '适用边界与复核', detail: String(top.caveat), grade: top.effectiveGrade });
     }
 
+    // 导语浓缩出处与核心概要，避免与第 1 步一字不差重复
+    const sourceBrief = top.source_type ? `依据「${top.source_type}」` : '依据学校官网公开文件';
+    const dateBrief = top.source_date ? `（${top.source_date}）` : '';
+    const gradeBrief = opts.gradeContext ? ` · ${opts.gradeContext}` : '';
+    const lead = `已为你核对 ${top.school}「${top.title}」${gradeBrief}：${sourceBrief}${dateBrief}整理出以下 ${steps.length} 项关键口径，右侧可直接打开官网原文复核。`;
+
     return {
-      lead: `根据 ${top.school}「${top.title}」公开规定${opts.gradeContext ? `（${opts.gradeContext}）` : ''}，${sentences[0] || String(top.answer || '').slice(0, 90)}。`,
+      lead,
       steps,
       via: 'evidence-grounded',
       model: 'evidence-grounded'
     };
+  }
+
+  /* 2) 后台静默 AI 精炼增强（绝不阻塞首屏阅读，超时或限流时零打扰） */
+  async function fetchAiEnhancement(query, matchedRows, opts = {}) {
+    const proxyUrl = window.WC_AI_PROXY_URL || '';
+    const isLocalPreview = typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname);
+    if (!proxyUrl || isLocalPreview || navigator.onLine === false || !matchedRows.length) return null;
+
+    const basis = matchedRows.slice(0, 3).map(r => `[${r.school}·${r.effectiveGrade}级·${r.source_date || ''}] ${String(r.answer || '').slice(0, 320)}`).join('\n');
+    const safeQuery = window.WCCore?.maskPII ? window.WCCore.maskPII(query) : query;
+
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 8000);
+      const headers = { 'Content-Type': 'application/json' };
+      if (window.WCCore?.getDeviceId) {
+        try { headers['x-wc-device'] = String(window.WCCore.getDeviceId() || ''); } catch {}
+      }
+      const res = await fetch(proxyUrl, {
+        method: 'POST',
+        signal: ctrl.signal,
+        headers,
+        body: JSON.stringify({
+          messages: [
+            {
+              role: 'system',
+              content: '你是 WisdomCampus 校园规定助手。只根据提供的高校公开原文给出克制、精准、分步的中文解答，不编造未核实数字，导语与第 1 步不要重复。输出纯 JSON：{"lead":"一句核心结论(<=55字)","steps":[{"title":"精确步骤标题","detail":"具体做法","grade":"A或B或C"}]}'
+            },
+            {
+              role: 'user',
+              content: `学生背景：${opts.schoolOverride || appState.school || '全国高校'} ${opts.gradeContext || ''} ${opts.collegeContext || ''}\n问题：${safeQuery}\n站内依据：\n${basis}`
+            }
+          ],
+          temperature: 0.2
+        })
+      });
+      clearTimeout(timer);
+      if (!res.ok) return null;
+      const data = await res.json();
+      const content = data?.choices?.[0]?.message?.content || data?.content || '';
+      const m = String(content).match(/\{[\s\S]*\}/);
+      if (m) {
+        const parsed = JSON.parse(m[0]);
+        if (parsed.lead && Array.isArray(parsed.steps) && parsed.steps.length) {
+          return { ...parsed, via: 'ai-proxy', model: data?.model || 'glm-4-flash' };
+        }
+      }
+    } catch {}
+    return null;
   }
 
   /* 主检索链路 */
@@ -1100,7 +1253,8 @@ export function mountAskWorkspace(container) {
         refused: false
       });
 
-      const aiDraft = await fetchAiSynthesis(cleanQ, matched, { ...opts, schoolOverride: activeSchool });
+      // 真库原文立即秒出，彻底告别 9 秒 AI 代理等待卡顿
+      const groundedDraft = buildGroundedDraft(matched, { ...opts, schoolOverride: activeSchool });
       clearTimeout(slowTimer);
       if (mySeq !== activeRequestSeq) return;
 
@@ -1115,32 +1269,44 @@ export function mountAskWorkspace(container) {
             school: displaySchoolTag,
             refused: false,
             topicLabel: topicRes.matched[0]?.label || primaryRow.title || '',
-            answer: { lead: aiDraft.lead || '', steps: aiDraft.steps || [] },
+            answer: { lead: groundedDraft.lead || '', steps: groundedDraft.steps || [] },
             evidence: matched.slice(0, 6),
             confidence: primaryRow.trustScore || null,
-            model: aiDraft.model || (aiDraft.via === 'ai-proxy' ? 'glm-4-flash' : 'evidence-grounded')
+            model: groundedDraft.model
           })
         : null;
       if (savedArchive?.id) syncArchiveHash(savedArchive.id);
 
-      renderArticleView({
+      const baseRenderPayload = {
         displayQ,
         displaySchoolTag,
         fromQuerySchool,
         topicLabel: topicRes.matched[0]?.label || primaryRow.title || '',
-        leadText: aiDraft.lead || '',
-        steps: aiDraft.steps || [],
+        leadText: groundedDraft.lead || '',
+        steps: groundedDraft.steps || [],
         evidenceList: matched,
         primaryRow,
         scheduleHit,
         onlyOneInSchool,
         isSampleSchool,
         archiveId: savedArchive?.id || '',
-        viaText: aiDraft.via === 'ai-proxy'
-          ? '依据本校官网公开原文整理 · 已保存至本机历史'
-          : '直接摘录自学校官网公开原文 · 已保存至本机历史',
+        viaText: '直接摘录自学校官网公开原文 · 已保存至本机历史',
         allowFilterBar: true
-      });
+      };
+      renderArticleView(baseRenderPayload);
+
+      // 后台静默请求 AI 精炼要点：若及时返回且用户仍在本条结果页则平滑升级，超时则零打扰
+      fetchAiEnhancement(cleanQ, matched, { ...opts, schoolOverride: activeSchool }).then((aiEnhanced) => {
+        if (!aiEnhanced || mySeq !== activeRequestSeq || !container.isConnected) return;
+        const panel = container.querySelector('#askResultPanel[data-route="answered"]');
+        if (!panel) return;
+        renderArticleView({
+          ...baseRenderPayload,
+          leadText: aiEnhanced.lead || groundedDraft.lead,
+          steps: aiEnhanced.steps || groundedDraft.steps,
+          viaText: '依据本校官网公开原文 AI 提炼 · 已保存至本机历史'
+        });
+      }).catch(() => {});
     } catch (err) {
       clearTimeout(slowTimer);
       if (mySeq !== activeRequestSeq) return;

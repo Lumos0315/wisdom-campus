@@ -16,6 +16,8 @@
 | ✅ 20 题 AI 评测集与前后对比 | `eval/cases.json`、`eval/ai-draft-baseline-results.json`、`eval/ai-draft-eval-results.json` | 可用率 85%→100%、全称承诺 15%→0%、安全 3/4→4/4、接口错误 0 |
 | ✅ 50 题路由回归评测 | `eval/routing-eval-results.json` | 50/50 通过（模块 Top-1 由 82.5% 提升至 100%、安全分流 100%、低置信度 100%） |
 | ✅ 25 题留出/对抗样本评测 | `eval/routing-adversarial-results.json` | 未调优留出集：安全分流 3/3、低置信度 2/2、模块直达 10/20，混淆矩阵完整公开 |
+| ✅ 120 题跨校拒答与防串校专项评测 | `tests/refusal-eval.mjs`、`eval/refusal-eval-results.json` | 119/120（99.2%）：诚实拒答 40/40、零串校 30/30、双校对比与安全拦截 20/20、互斥议题 29/30，已接入 `/eval/` 页面展示 |
+| ✅ 冲奖互动亮点升级 | `src/lib/share-card.js`、`src/components/ai-answer.js`、`src/pages/handbook.js` | 首屏双校原地批注对比、一键生成可转发高清批注卡片 PNG、4 个 AI 专项工具真 SSE 流式输出 |
 | ✅ 公开透明账本与评测页 | 线上 `/transparency/` 与 `/eval/` | 动态同步线上实时条数，展示全部对比数据与边界 |
 | ✅ 线上工程加固 | 源码与 `dist/` | SEO/OG 绝对地址与 1200×630 大图卡、地图 `ResizeObserver` 0 宽自愈、自定义 `404.html` + SPA 未知路由双接管、`max_tokens=1200`、首屏 CLS 占位、手册 2.5s 冷启动缓存 |
 | ✅ 清理线上测试贴 SQL | `supabase/cleanup-test-posts.sql` | 附先预览后删除的安全事务语句，供 Supabase SQL Editor 一键执行 |
@@ -28,7 +30,6 @@
 |---|---|---|
 | ⬜ 清理线上 Supabase 测试贴 | 打开 Supabase SQL Editor 运行 `supabase/cleanup-test-posts.sql` | 线上社区中「评测测试贴请忽略」与 10 条「【示例】」种子贴彻底清除 |
 | ⬜ 推送公开代码仓库 | 将最新 `source/` 推送至 GitHub 或 Gitee 公开仓库并补充仓库链接到参赛帖 | 可公开访问仓库，首页正常渲染 `README.md` |
-| ⬜ 扩展 100+ 拒答回归集 | 基于线上真库与未收录高校扩充拒答专项自动化测试并写入 `/eval/` | 公开真实通过率与失败样例 |
 | ⬜ 5–10 人真实可用性测试 | 按 `docs/usability-test-minimal.md` 邀请 5 名非项目组同学完成真实查校规任务 | `eval/usability-record-template-minimal.csv` 填满 5 行真实记录 |
 | ⬜ 录制新版 3 分钟演示视频 | 使用最新「批注本」线上站点重新录制 3 分钟实机演示并替换参赛帖旧视频 | MP4 ≤ 3 分钟，无 localhost/个人信息，全程与线上最新版一致 |
 | ⬜ 重新部署 Edge Function | 若已改 `supabase/functions/zhipu-proxy/index.ts`，执行 `supabase functions deploy zhipu-proxy` | 线上长条款回答不再在 700 token 处截断 |

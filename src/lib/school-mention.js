@@ -197,16 +197,32 @@ export function detectSchools(text, extraSchools = []) {
     }
   }
 
-  // 2. 无歧义简称最长优先匹配（仅扫描未被全称覆盖的区域）
+  // 2. 先匹配未在已收录名单中的完整"XX大学/XX学院"字样，占住字符区间（防止"哥谭政法大学"被"法大"、"星际航空航天大学"被"天大"截胡串校）
+  const genericRe = /([\u4e00-\u9fa5]{2,10}(?:大学|学院))/g;
+  let m;
+  while ((m = genericRe.exec(raw)) !== null) {
+    const span = m[1];
+    const start = m.index;
+    const end = start + span.length;
+    if (/^(本|贵|我们|咱们|其他|别的|不同|各个|每所|所在|目标|原|外省|外校|二级|转入|原所在)(?:大学|学院)$/.test(span)) continue;
+    if (canPlace(start, end)) {
+      markRange(start, end);
+      hits.push({ start, end, school: span, span });
+    }
+  }
+
+  // 3. 无歧义简称最长优先匹配（仅扫描未被完整校名覆盖的区域）
   const aliasEntries = Object.entries(UNAMBIGUOUS_ALIASES).sort((a, b) => b[0].length - a[0].length);
   for (const [alias, canonical] of aliasEntries) {
     let idx = raw.indexOf(alias);
     while (idx !== -1) {
       if (canPlace(idx, idx + alias.length)) {
-        // 防误伤：如 "北大" 不误匹配 "华北大学" 片段，但允许 "清华和北大"、"北大宿舍"
+        // 防误伤：如 "北大" 不误匹配 "华北大学" 片段，紧跟"学"字也不截胡未知校名
         const prevCh = idx > 0 ? raw[idx - 1] : '';
-        const isMidWord = (alias === '北大' && /[华东西南]/.test(prevCh))
-          || (alias === '人大' && /[他本个个他每]/.test(prevCh))
+        const nextCh = raw[idx + alias.length] || '';
+        const isMidWord = (nextCh === '学' && alias.endsWith('大'))
+          || (alias === '北大' && /[华东西南]/.test(prevCh))
+          || (alias === '人大' && /[他本个每]/.test(prevCh))
           || (alias === '中大' && /[高初小]/.test(prevCh))
           || (alias === '南大' && /[湖河海济东]/.test(prevCh))
           || (alias === '东大' && /[广山辽]/.test(prevCh))
@@ -219,20 +235,6 @@ export function detectSchools(text, extraSchools = []) {
         }
       }
       idx = raw.indexOf(alias, idx + alias.length);
-    }
-  }
-
-  // 3. 兜底匹配未在 168 校名单中的明确"XX大学/XX学院"字样（确保不把未收录高校误查成顶栏学校）
-  const genericRe = /([\u4e00-\u9fa5]{2,10}(?:大学|学院))/g;
-  let m;
-  while ((m = genericRe.exec(raw)) !== null) {
-    const span = m[1];
-    const start = m.index;
-    const end = start + span.length;
-    if (/^(本|贵|我们|咱们|其他|别的|不同|各个|每所|所在|目标|原|外省|外校|二级|目标|转入|原所在)(?:大学|学院)$/.test(span)) continue;
-    if (canPlace(start, end)) {
-      markRange(start, end);
-      hits.push({ start, end, school: span, span });
     }
   }
 

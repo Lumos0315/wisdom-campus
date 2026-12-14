@@ -10,7 +10,8 @@ function copyStaticAssetsPlugin() {
     'eval/ai-draft-eval-results.json',
     'eval/cases.json',
     'eval/routing-eval-results.json',
-    'eval/routing-adversarial-results.json'
+    'eval/routing-adversarial-results.json',
+    'eval/refusal-eval-results.json'
   ];
 
   function copyRecursive(src, dest) {

@@ -503,6 +503,12 @@ async function main() {
     assert.ok(proxyTs.includes("Deno.env.get('AI_MAX_TOKENS') || 1200"), 'zhipu-proxy 默认 max_tokens 未放宽至 1200');
     assert.ok(mapJs.includes('ResizeObserver') && homeJs.includes('ResizeObserver'), '地图组件缺少 ResizeObserver 0 宽自愈');
     assert.ok(!aiJs.includes('网络偏慢，仍在核对'), 'ai-answer.js 仍残留「网络偏慢，仍在核对」文案');
+    assert.ok(aiJs.includes('buildGroundedDraft') && aiJs.includes('fetchAiEnhancement') && !aiJs.includes('办理步骤 ${idx + 1}'), 'ai-answer.js 未启用真库秒出或精准分句规则');
+    assert.ok(homeJs.includes('getSchoolPickerList') && !homeJs.includes('slice(0, 48)'), 'home.js 第4屏小地图仍残留前48城硬截断');
+    assert.ok(homeJs.includes('搜校规：转专业、四六级'), 'home.js 缺少窄屏精简占位符防截断');
+    assert.ok(fs.existsSync(path.join(root, 'src', 'lib', 'share-card.js')) && aiJs.includes('askShareCardBtn'), '缺少批注分享卡片图导出功能');
+    assert.ok(fs.readFileSync(path.join(root, 'src', 'pages', 'handbook.js'), 'utf8').includes('stream: true'), '4 个 AI 工具未启用 SSE 流式输出');
+    assert.ok(fs.existsSync(path.join(root, 'eval', 'refusal-eval-results.json')), '缺少 120 题拒答评测结果 JSON');
   });
 
   await new Promise(resolve => setTimeout(resolve, 30));

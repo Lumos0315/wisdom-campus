@@ -54,6 +54,8 @@
             <a class="btn link caption-3" href="./routing-eval-results.json" target="_blank" rel="noopener noreferrer">50 题路由结果</a>
             <span class="meta-sep" aria-hidden="true">·</span>
             <a class="btn link caption-3" href="./routing-adversarial-results.json" target="_blank" rel="noopener noreferrer">25 题留出样本</a>
+            <span class="meta-sep" aria-hidden="true">·</span>
+            <a class="btn link caption-3" href="./refusal-eval-results.json" target="_blank" rel="noopener noreferrer">120 题拒答与防串校结果</a>
           </div>
         </header>
 
@@ -147,6 +149,30 @@
           <div class="subpage-kpi-grid" id="adv-metrics"></div>
           <div id="adv-note" class="caption-4" style="color:var(--text-secondary);"></div>
           <div style="display:flex;flex-direction:column;gap:8px;" id="adv-failures"></div>
+        </section>
+
+        <!-- 06 / 120 题跨校防串校与诚实拒答专项评测 -->
+        <section class="wc-card" id="refusalEvalSection" aria-label="120 题跨校防串校与诚实拒答专项评测" style="display:flex;flex-direction:column;gap:16px;">
+          <div style="display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:12px;">
+            <h2 class="heading-2">120 题跨校防串校与诚实拒答专项评测</h2>
+            <span class="caption-4 mono" id="refusal-time">读取中…</span>
+          </div>
+          <p class="body-6 muted" id="refusal-scope">
+            直接调用生产模块并连接线上 365 校真库实跑 120 题（未收录高危与虚构校诚实拒答 40 题、跨校零串校与歧义简称保护 30 题、互斥议题隔离 30 题、双校对比与安全情绪拦截 20 题）。
+          </p>
+          <div class="subpage-kpi-grid" id="refusal-metrics"></div>
+          <table class="wc-responsive-table">
+            <thead>
+              <tr>
+                <th>专项维度</th>
+                <th>通过 / 总数</th>
+                <th>通过率</th>
+              </tr>
+            </thead>
+            <tbody id="refusal-groups-body"></tbody>
+          </table>
+          <div id="refusal-bugfixes" style="display:flex;flex-direction:column;gap:8px;"></div>
+          <div id="refusal-failures" style="display:flex;flex-direction:column;gap:8px;"></div>
         </section>
 
         <!-- 方法与边界 -->

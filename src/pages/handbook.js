@@ -100,13 +100,15 @@ function getClientDeviceId() {
   }
 }
 
-async function invokeToolAi(tool, userInput) {
+async function invokeToolAiStream(tool, userInput, { onDelta, externalSignal } = {}) {
   const proxyUrl = (typeof window !== 'undefined' && window.WC_AI_PROXY_URL) ? String(window.WC_AI_PROXY_URL).trim() : '';
   if (!proxyUrl) return { ok: false, reason: 'unconfigured', message: 'AI 服务暂未配置。' };
 
   const schoolHint = appState.school ? `（当前关注高校：${appState.school}）` : '';
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 16000);
+  const timer = setTimeout(() => controller.abort(), 26000);
+  const onExternalAbort = () => controller.abort();
+  externalSignal?.addEventListener?.('abort', onExternalAbort, { once: true });
 
   try {
     const res = await fetch(proxyUrl, {
@@ -115,7 +117,8 @@ async function invokeToolAi(tool, userInput) {
       body: JSON.stringify({
         model: 'glm-4-flash',
         temperature: 0.45,
-        stream: false,
+        max_tokens: 900,
+        stream: true,
         messages: [
           { role: 'system', content: tool.systemPrompt },
           { role: 'user', content: `${userInput}${schoolHint}` }
@@ -123,26 +126,76 @@ async function invokeToolAi(tool, userInput) {
       }),
       signal: controller.signal
     });
-    clearTimeout(timer);
 
     if (res.status === 429) {
+      clearTimeout(timer);
       return { ok: false, status: 429, reason: 'rate_limit', message: '今天的 AI 使用次数已经用完，请明天再来。站内公开条款仍可无限次免费查询。' };
     }
     if (!res.ok) {
-      return { ok: false, status: res.status, reason: 'http_error', message: 'AI 服务暂时繁忙，请稍后再试。' };
+      clearTimeout(timer);
+      let serverMsg = 'AI 服务暂时繁忙，请稍后再试。';
+      try {
+        const errJson = await res.json();
+        if (errJson?.error && typeof errJson.error === 'string') serverMsg = errJson.error;
+      } catch {}
+      return { ok: false, status: res.status, reason: 'http_error', message: serverMsg };
     }
-    const data = await res.json();
-    const content = data?.choices?.[0]?.message?.content?.trim() || '';
-    if (!content) return { ok: false, reason: 'empty', message: 'AI 暂未返回有效内容，请调整描述后重试。' };
-    return { ok: true, content, model: data?.model || 'glm-4-flash' };
+
+    const ct = String(res.headers.get('content-type') || '').toLowerCase();
+    // 兼容非流式 JSON 响应
+    if (!ct.includes('text/event-stream') || !res.body?.getReader) {
+      clearTimeout(timer);
+      const data = await res.json();
+      const content = data?.choices?.[0]?.message?.content?.trim() || '';
+      if (!content) return { ok: false, reason: 'empty', message: 'AI 暂未返回有效内容，请调整描述后重试。' };
+      onDelta?.(content);
+      return { ok: true, content, streamed: false, model: data?.model || 'glm-4-flash' };
+    }
+
+    // 真 SSE 流式逐字解析（1 秒出首字，实时回调更新 UI）
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+    let fullText = '';
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() || '';
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line.startsWith('data:')) continue;
+        const payload = line.slice(5).trim();
+        if (!payload || payload === '[DONE]') continue;
+        try {
+          const parsed = JSON.parse(payload);
+          const delta = parsed?.choices?.[0]?.delta?.content ?? parsed?.choices?.[0]?.message?.content ?? '';
+          if (delta) {
+            fullText += delta;
+            onDelta?.(fullText);
+          }
+        } catch {}
+      }
+    }
+    clearTimeout(timer);
+    if (!fullText.trim()) {
+      return { ok: false, reason: 'empty', message: 'AI 暂未返回有效内容，请调整描述后重试。' };
+    }
+    return { ok: true, content: fullText.trim(), streamed: true, model: 'glm-4-flash' };
   } catch (err) {
     clearTimeout(timer);
+    const abortedByUser = Boolean(externalSignal?.aborted);
+    if (abortedByUser) return { ok: false, reason: 'user_cancelled', message: '已停止生成。' };
     const isAbort = err && err.name === 'AbortError';
     return {
       ok: false,
       reason: isAbort ? 'timeout' : 'network',
       message: isAbort ? 'AI 响应超时，请稍后再试。' : '当前网络环境暂无法连接 AI 服务，请稍后重试。'
     };
+  } finally {
+    externalSignal?.removeEventListener?.('abort', onExternalAbort);
   }
 }
 
@@ -637,33 +690,72 @@ export function renderHandbookPage(host, routeParams = {}) {
       `,
       footerHtml: `
         <form method="dialog"><button class="btn ghost sm" value="cancel">关闭</button></form>
+        <button type="button" class="btn ghost sm" id="modStopBtn" hidden>${iconSvg('pause', 'sm')} 停止生成</button>
         <button type="button" class="btn primary sm" id="modRunBtn">${iconSvg(tool.icon, 'sm')} 开始分析</button>
       `,
       onMount(dlg) {
         const ta = dlg.querySelector('#modInputArea');
         const out = dlg.querySelector('#modOutBox');
         const runBtn = dlg.querySelector('#modRunBtn');
+        const stopBtn = dlg.querySelector('#modStopBtn');
+        let activeAbort = null;
+
+        dlg.addEventListener('close', () => { try { activeAbort?.abort(); } catch {} });
         dlg.querySelectorAll('[data-fill-prompt]').forEach(b => {
           b.addEventListener('click', () => { ta.value = b.getAttribute('data-fill-prompt'); ta.focus(); });
+        });
+        stopBtn.addEventListener('click', () => {
+          if (activeAbort) activeAbort.abort();
         });
         runBtn.addEventListener('click', async () => {
           const val = ta.value.trim();
           if (val.length < 4) { showToast('请先写下至少 4 个字', 'error'); ta.focus(); return; }
           const masked = window.WCCore?.maskPII ? window.WCCore.maskPII(val) : val;
+          activeAbort = new AbortController();
           runBtn.disabled = true;
+          stopBtn.hidden = false;
           out.hidden = false;
-          out.innerHTML = `<p class="caption-3">正在分析…</p>`;
+          out.innerHTML = `
+            <div class="row-between">
+              <strong class="title-4 text-accent">${esc(tool.name)} · 实时流式生成中</strong>
+              <span class="caption-5 mono" id="modStreamStatus">SSE</span>
+            </div>
+            <div class="ev-card-body mt-sm" id="modStreamBody"><span class="caption-4 muted">正在连接服务端 AI…</span><span class="ai-stream-caret"></span></div>
+          `;
+          const bodyEl = out.querySelector('#modStreamBody');
+          const statusEl = out.querySelector('#modStreamStatus');
+          let streamedSnapshot = '';
 
-          const res = await invokeToolAi(tool, masked);
+          const res = await invokeToolAiStream(tool, masked, {
+            externalSignal: activeAbort.signal,
+            onDelta(text) {
+              streamedSnapshot = text;
+              if (bodyEl) bodyEl.innerHTML = `${esc(text)}<span class="ai-stream-caret"></span>`;
+            }
+          });
+          activeAbort = null;
           runBtn.disabled = false;
+          stopBtn.hidden = true;
 
           if (res.ok) {
             out.innerHTML = `
               <div class="row-between">
                 <strong class="title-4 text-accent">${esc(tool.name)} · 分析结果</strong>
+                <button type="button" class="btn quiet sm" id="modCopyOutBtn">${iconSvg('copy', 'sm')} 复制</button>
               </div>
               <div class="ev-card-body mt-sm">${esc(res.content)}</div>
             `;
+            out.querySelector('#modCopyOutBtn')?.addEventListener('click', async () => {
+              try {
+                await navigator.clipboard.writeText(res.content);
+                showToast('已复制分析结果', 'success');
+              } catch { showToast('请手动选中复制', 'info'); }
+            });
+            return;
+          }
+          if (res.reason === 'user_cancelled' && streamedSnapshot) {
+            if (statusEl) statusEl.textContent = '已停止';
+            if (bodyEl) bodyEl.textContent = streamedSnapshot;
             return;
           }
           showToast(res.message, 'error', 4000);

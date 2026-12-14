@@ -205,8 +205,9 @@ function bootstrap() {
   mountView(initial);
 
   fetchQuickStats().catch(() => {});
-  prefetchSchoolDirectory();
-  syncCloudExtraTables().catch(() => {});
+  // 错峰预取学校目录与扩展表，避开首屏高并发波峰减少瞬态连接中断
+  setTimeout(() => { prefetchSchoolDirectory(); }, 450);
+  setTimeout(() => { syncCloudExtraTables().catch(() => {}); }, 900);
 }
 
 if (document.readyState === 'loading') {
