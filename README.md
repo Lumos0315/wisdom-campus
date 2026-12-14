@@ -5,6 +5,17 @@
 [![在线体验](https://img.shields.io/badge/在线体验-traesite.cn-C23B22)](https://37ni49zdkqqnbtrl1t7.traesite.cn/)
 [![公开透明账本](https://img.shields.io/badge/公开透明账本-%2Ftransparency%2F-1A1A18)](https://37ni49zdkqqnbtrl1t7.traesite.cn/transparency/)
 [![公开评测报告](https://img.shields.io/badge/公开评测报告-%2Feval%2F-1A1A18)](https://37ni49zdkqqnbtrl1t7.traesite.cn/eval/)
+[![GitHub](https://img.shields.io/badge/GitHub-wisdom--campus-1A1A18?logo=github)](https://github.com/Lumos0315/wisdom-campus)
+[![License](https://img.shields.io/badge/license-MIT-C23B22)](LICENSE)
+
+<p align="center">
+  <img src="docs/submission/screenshots/01-home.png" width="49%" alt="首页 · 校规批注本检索" />
+  <img src="docs/submission/screenshots/02-library-first.png" width="49%" alt="文章式结果页 · 右栏页边批注" />
+</p>
+<p align="center">
+  <img src="docs/submission/screenshots/03-step-evidence.png" width="49%" alt="统一 5 步证据链与官网直链" />
+  <img src="docs/submission/screenshots/06-eval-try.png" width="49%" alt="公开评测报告 /eval/" />
+</p>
 
 - **主应用工作台**：https://37ni49zdkqqnbtrl1t7.traesite.cn/
 - **公开透明账本（数据分布与保鲜分层）**：https://37ni49zdkqqnbtrl1t7.traesite.cn/transparency/

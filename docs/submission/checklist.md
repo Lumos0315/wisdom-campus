@@ -28,8 +28,8 @@
 
 | 事项 | 具体操作 | 完成标志 |
 |---|---|---|
-| ⬜ 清理线上 Supabase 测试贴 | 打开 Supabase SQL Editor 运行 `supabase/cleanup-test-posts.sql` | 线上社区中「评测测试贴请忽略」与 10 条「【示例】」种子贴彻底清除 |
-| ⬜ 推送公开代码仓库 | 将最新 `source/` 推送至 GitHub 或 Gitee 公开仓库并补充仓库链接到参赛帖 | 可公开访问仓库，首页正常渲染 `README.md` |
+| ✅ 清理线上 Supabase 测试贴 | 已于 2026-12-15 在 Supabase SQL Editor 执行 `supabase/cleanup-test-posts.sql` | 删除 11 条测试/示例贴（1 条「评测测试贴请忽略」+ 10 条「【示例】」种子贴），复查残留 0 |
+| ✅ 推送公开代码仓库 | 最新 `source/` 已推送至 https://github.com/Lumos0315/wisdom-campus （About 已填线上地址与 Topics，含 v9.3 Release） | 公开可访问，首页正常渲染 `README.md`，含 LICENSE、评测脚本与结果 |
 | ⬜ 5–10 人真实可用性测试 | 按 `docs/usability-test-minimal.md` 邀请 5 名非项目组同学完成真实查校规任务 | `eval/usability-record-template-minimal.csv` 填满 5 行真实记录 |
 | ⬜ 录制新版 3 分钟演示视频 | 使用最新「批注本」线上站点重新录制 3 分钟实机演示并替换参赛帖旧视频 | MP4 ≤ 3 分钟，无 localhost/个人信息，全程与线上最新版一致 |
 | ⬜ 重新部署 Edge Function | 若已改 `supabase/functions/zhipu-proxy/index.ts`，执行 `supabase functions deploy zhipu-proxy` | 线上长条款回答不再在 700 token 处截断 |
