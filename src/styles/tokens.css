@@ -1,0 +1,213 @@
+/* ==========================================================================
+   WisdomCampus · 「批注本」Annotated Edition 设计系统 Token
+   - 亮色（暖纸）：#F7F6F2 宣纸底 · #FFFFFF 纯白层 · #FDFBF7 批注纸片 · #161513 浓墨
+   - 唯一主强调色：朱砂印章红 #C23B22（饱和度 < 80%，WCAG AA > 5:1）
+   - 暗色（暖墨暗房）：#121210 炭墨底 · #1A1917 抬升层 · #201E1B 暗纸片 · #E2634B 暖朱砂
+   - 遵循 modern-web-guidance (dark-mode-toggle)：支持跟随系统 / 显式亮色 / 显式暗色三态
+   ========================================================================== */
+
+:root {
+  color-scheme: light dark;
+
+  /* 2 字族体系：中文衬线标题 × 系统无衬线正文（等宽仅留给域名/代码片段） */
+  --font-serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", Georgia, serif;
+  --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, Consolas, monospace;
+
+  /* 8 级核心字号标尺（12 / 14 / 16 / 18 / 24 / 32 / 48 / 64），保留向后兼容别名 */
+  --text-xs: 12px;
+  --text-meta: 13px;
+  --text-sm: 14px;
+  --text-base: 16px;
+  --text-lg: 18px;
+  --text-xl: 18px;
+  --text-2xl: 24px;
+  --text-3xl: 32px;
+  --text-4xl: 32px;
+  --text-5xl: 48px;
+  --text-6xl: 64px;
+
+  /* 4px 基准间距阶梯 */
+  --sp-50: 4px;
+  --sp-100: 8px;
+  --sp-150: 12px;
+  --sp-200: 16px;
+  --sp-300: 24px;
+  --sp-400: 32px;
+  --sp-500: 40px;
+  --sp-600: 48px;
+  --sp-800: 64px;
+  --sp-1000: 80px;
+  --sp-1200: 96px;
+
+  /* 嵌套圆角阶梯 */
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-pill: 9999px;
+
+  /* 唯一克制阻尼动效曲线 */
+  --ease-kinetic: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-color: 260ms;
+  --dur-move: 480ms;
+  --dur-reveal: 680ms;
+
+  /* 布局标尺 */
+  --container-max: 1200px;
+  --article-max: 65ch;
+  --hero-copy-max: 640px;
+  --nav-height: 68px;
+  --tabbar-height: 64px;
+
+  /* z-index 层级 */
+  --z-base: 1;
+  --z-sticky: 30;
+  --z-nav: 100;
+  --z-drawer: 180;
+  --z-inspector: 240;
+  --z-modal: 320;
+  --z-toast: 420;
+}
+
+/* 同步 <meta name="color-scheme"> 与 CSS color-scheme */
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+}
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
+}
+
+/* ==================== 亮色 · 暖纸批注本（默认） ==================== */
+:root,
+html[data-theme="light"] {
+  --bg-canvas: #F7F6F2;
+  --bg-secondary: #FFFFFF;
+  --bg-paper: #FDFBF7;
+  --bg-elevated: #EFECE4;
+  --bg-control: #E8E4DA;
+  --bg-hover: #E3DED2;
+
+  /* 唯一强调色：朱砂印章红 */
+  --accent: #C23B22;
+  --accent-bright: #D1472D;
+  --accent-hover: #A32F1A;
+  --accent-soft: rgba(194, 59, 34, 0.08);
+  --accent-border: rgba(194, 59, 34, 0.28);
+  --on-accent: #FFFFFF;
+
+  /* 荧光笔高亮笔触 */
+  --highlight-bg: rgba(235, 198, 92, 0.36);
+  --highlight-ink: #161513;
+  --highlight-diff-bg: rgba(194, 59, 34, 0.13);
+
+  /* 主按钮：沉稳浓墨黑 */
+  --btn-primary-bg: #181715;
+  --btn-primary-hover: #2E2C28;
+  --btn-primary-text: #FAF9F5;
+
+  /* 三阶墨色文字系统（三级文字对比度 >= 5.0:1） */
+  --text-primary: #161513;
+  --text-secondary: #53514A;
+  --text-tertiary: #6B6A63;
+  --focus-ring: 2px solid var(--accent);
+
+  /* 细装订线与边框 */
+  --hairline: rgba(22, 21, 19, 0.09);
+  --border: rgba(22, 21, 19, 0.12);
+  --border-subtle: rgba(22, 21, 19, 0.07);
+  --border-strong: rgba(22, 21, 19, 0.24);
+  --bevel-top: inset 0 1px 0 rgba(255, 255, 255, 0.90);
+
+  /* 克制状态色（主要用于时效圆点与少量状态提示） */
+  --status-green: #1B6B46;
+  --status-green-bg: rgba(27, 107, 70, 0.08);
+  --status-green-border: rgba(27, 107, 70, 0.26);
+  --status-yellow: #9E5B08;
+  --status-yellow-bg: rgba(158, 91, 8, 0.09);
+  --status-yellow-border: rgba(158, 91, 8, 0.26);
+  --status-amber: #9E5B08;
+  --status-red: #B8332A;
+  --status-red-bg: rgba(184, 51, 42, 0.08);
+  --status-red-border: rgba(184, 51, 42, 0.32);
+  --status-info: #2C5282;
+  --status-info-bg: rgba(44, 82, 130, 0.08);
+  --status-info-border: rgba(44, 82, 130, 0.24);
+
+  /* 悬浮顶栏与遮罩 */
+  --nav-glass: rgba(253, 251, 247, 0.86);
+  --nav-glass-scrolled: rgba(255, 255, 255, 0.95);
+  --backdrop-scrim: rgba(22, 21, 19, 0.44);
+  --backdrop-drawer: rgba(22, 21, 19, 0.30);
+  --shimmer-highlight: rgba(255, 255, 255, 0.48);
+  --inset-shadow: inset 0 1px 2px rgba(22, 21, 19, 0.03);
+
+  /* 暖墨色调阴影（统一顶光源，非死黑） */
+  --shadow-sm: 0 1px 2px rgba(28, 25, 20, 0.05), 0 1px 3px rgba(28, 25, 20, 0.03);
+  --shadow-md: 0 2px 6px rgba(28, 25, 20, 0.05), 0 12px 28px -10px rgba(28, 25, 20, 0.12);
+  --shadow-lg: 0 6px 14px rgba(28, 25, 20, 0.06), 0 24px 52px -14px rgba(28, 25, 20, 0.16);
+  --shadow-paper: 0 1px 2px rgba(28, 25, 20, 0.06), 0 10px 26px -12px rgba(28, 25, 20, 0.14);
+}
+
+/* ==================== 暗色 · 暖墨暗房（重新调校层级） ==================== */
+html[data-theme="dark"] {
+  --bg-canvas: #121210;
+  --bg-secondary: #1A1917;
+  --bg-paper: #201E1B;
+  --bg-elevated: #24221F;
+  --bg-control: #2D2A26;
+  --bg-hover: #35322D;
+
+  --accent: #E2634B;
+  --accent-bright: #EC7963;
+  --accent-hover: #F28B77;
+  --accent-soft: rgba(226, 99, 75, 0.14);
+  --accent-border: rgba(226, 99, 75, 0.36);
+  --on-accent: #121210;
+
+  --highlight-bg: rgba(235, 190, 82, 0.24);
+  --highlight-ink: #F2EFE9;
+  --highlight-diff-bg: rgba(226, 99, 75, 0.22);
+
+  --btn-primary-bg: #F2EFE9;
+  --btn-primary-hover: #FFFFFF;
+  --btn-primary-text: #121210;
+
+  --text-primary: #F2EFE9;
+  --text-secondary: #BEB9AF;
+  --text-tertiary: #A7A9B4;
+  --focus-ring: 2px solid var(--accent);
+
+  --hairline: rgba(242, 239, 233, 0.09);
+  --border: rgba(242, 239, 233, 0.13);
+  --border-subtle: rgba(242, 239, 233, 0.07);
+  --border-strong: rgba(242, 239, 233, 0.24);
+  --bevel-top: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+
+  --status-green: #4CD493;
+  --status-green-bg: rgba(76, 212, 147, 0.12);
+  --status-green-border: rgba(76, 212, 147, 0.30);
+  --status-yellow: #F0B443;
+  --status-yellow-bg: rgba(240, 180, 67, 0.12);
+  --status-yellow-border: rgba(240, 180, 67, 0.30);
+  --status-amber: #F0B443;
+  --status-red: #F0756C;
+  --status-red-bg: rgba(240, 117, 108, 0.12);
+  --status-red-border: rgba(240, 117, 108, 0.34);
+  --status-info: #7DA4DC;
+  --status-info-bg: rgba(125, 164, 220, 0.14);
+  --status-info-border: rgba(125, 164, 220, 0.32);
+
+  --nav-glass: rgba(26, 25, 23, 0.86);
+  --nav-glass-scrolled: rgba(26, 25, 23, 0.96);
+  --backdrop-scrim: rgba(0, 0, 0, 0.72);
+  --backdrop-drawer: rgba(0, 0, 0, 0.56);
+  --shimmer-highlight: rgba(255, 255, 255, 0.07);
+  --inset-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.24);
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.42);
+  --shadow-md: 0 10px 28px -8px rgba(0, 0, 0, 0.62);
+  --shadow-lg: 0 22px 54px -12px rgba(0, 0, 0, 0.78);
+  --shadow-paper: 0 2px 4px rgba(0, 0, 0, 0.42), 0 14px 32px -12px rgba(0, 0, 0, 0.68);
+}

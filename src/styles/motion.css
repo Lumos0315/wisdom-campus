@@ -1,0 +1,129 @@
+/* ==========================================================================
+   WisdomCampus · 批注本动效系统（GPU 合成层 + prefers-reduced-motion 完备降级）
+   ========================================================================== */
+
+.line-mask {
+  display: block;
+  overflow: hidden;
+  padding-bottom: 0.08em;
+  margin-bottom: -0.08em;
+}
+.line-mask > span {
+  display: block;
+}
+html.js-ready .line-mask > span {
+  transform: translate3d(0, 108%, 0);
+  opacity: 0;
+  animation: lineRise 720ms var(--ease-kinetic) forwards;
+}
+html.js-ready .line-mask:nth-child(2) > span { animation-delay: 100ms; }
+html.js-ready .line-mask:nth-child(3) > span { animation-delay: 200ms; }
+
+@keyframes lineRise {
+  to {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+}
+
+/* F-7：默认可见，仅在 html.js-ready 注入后启用滚入淡入 */
+.reveal-block {
+  opacity: 1;
+  transform: none;
+}
+html.js-ready .reveal-block {
+  opacity: 0;
+  transform: translate3d(0, 18px, 0);
+  transition: opacity var(--dur-reveal) var(--ease-kinetic),
+              transform var(--dur-reveal) var(--ease-kinetic);
+}
+html.js-ready .reveal-block.is-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+.page-enter {
+  animation: pageFade 280ms var(--ease-kinetic) both;
+}
+@keyframes pageFade {
+  from { opacity: 0; transform: translate3d(0, 6px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+/* 批注本招牌动画：印章盖落 */
+@keyframes sealStamp {
+  0% { opacity: 0; transform: scale(1.65) rotate(-14deg); }
+  65% { opacity: 1; transform: scale(0.95) rotate(-5deg); }
+  100% { opacity: 1; transform: scale(1) rotate(-7deg); }
+}
+.wc-seal-round.is-stamping {
+  animation: sealStamp 420ms var(--ease-kinetic) both;
+}
+
+/* 批注本招牌动画：角标亮起 */
+@keyframes citePop {
+  0% { opacity: 0; transform: scale(0.6); }
+  100% { opacity: 1; transform: scale(1); }
+}
+.wc-cite.is-pop {
+  animation: citePop 300ms var(--ease-kinetic) both;
+}
+
+/* 右侧分层检验抽屉滑入 */
+@keyframes inspectorIn {
+  from { transform: translate3d(32px, 0, 0); opacity: 0; }
+  to { transform: translate3d(0, 0, 0); opacity: 1; }
+}
+.inspector-drawer {
+  animation: inspectorIn 320ms var(--ease-kinetic) both;
+}
+
+/* 命令面板淡入 */
+@keyframes cmdkIn {
+  from { transform: translate3d(0, -8px, 0) scale(0.985); opacity: 0; }
+  to { transform: translate3d(0, 0, 0) scale(1); opacity: 1; }
+}
+dialog.cmdk-dialog[open] {
+  animation: cmdkIn 200ms var(--ease-kinetic) both;
+}
+
+/* 引文连线绘制 */
+.svg-trace-path {
+  stroke-dasharray: 280;
+  stroke-dashoffset: 280;
+  transition: stroke-dashoffset 780ms var(--ease-kinetic);
+}
+.is-stage-active .svg-trace-path,
+.is-line-drawn .svg-trace-path {
+  stroke-dashoffset: 0;
+}
+
+/* 减弱动效无障碍降级：立刻显示终态 */
+@media (prefers-reduced-motion: reduce) {
+  .line-mask > span {
+    animation: none !important;
+    transform: none !important;
+    opacity: 1 !important;
+  }
+  .reveal-block {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+  .page-enter,
+  .inspector-drawer,
+  dialog.cmdk-dialog[open],
+  .wc-seal-round.is-stamping,
+  .wc-cite.is-pop,
+  .skeleton::after {
+    animation: none !important;
+  }
+  mark.wc-hl.is-sweeping {
+    background-size: 100% 100% !important;
+    transition: none !important;
+  }
+  .svg-trace-path {
+    stroke-dashoffset: 0 !important;
+    transition: none !important;
+  }
+}

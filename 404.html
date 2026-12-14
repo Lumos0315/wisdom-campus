@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>404 · 页面未找到 · WisdomCampus 智识校园</title>
+  <meta name="robots" content="noindex,follow">
+  <link rel="icon" type="image/svg+xml" href="/assets/brand-logo-v8.svg">
+  <script>
+    (function () {
+      try {
+        var pref = localStorage.getItem('wc_theme');
+        if (pref === 'dark' || (pref !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+          document.documentElement.setAttribute('data-theme', 'dark');
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <style>
+    :root {
+      --bg-canvas: #F7F6F2;
+      --bg-card: #FFFFFF;
+      --bg-paper: #EFECE5;
+      --text-primary: #1A1A18;
+      --text-secondary: #5B5A53;
+      --text-muted: #6B6A63;
+      --accent: #C23B22;
+      --accent-hover: #A5301B;
+      --accent-soft: rgba(194, 59, 34, 0.08);
+      --border: rgba(26, 26, 24, 0.12);
+      --border-strong: rgba(26, 26, 24, 0.22);
+      --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+      --font-serif: "Source Han Serif SC", "Noto Serif SC", "Songti SC", Georgia, serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    html[data-theme="dark"] {
+      --bg-canvas: #121210;
+      --bg-card: #1A1917;
+      --bg-paper: #23211E;
+      --text-primary: #F2F0EA;
+      --text-secondary: #B9B6AE;
+      --text-muted: #918E86;
+      --accent: #E26249;
+      --accent-hover: #EC7861;
+      --accent-soft: rgba(226, 98, 73, 0.14);
+      --border: rgba(242, 240, 234, 0.12);
+      --border-strong: rgba(242, 240, 234, 0.24);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background-color: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    header {
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-canvas);
+    }
+    .nav-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 24px;
+      height: 60px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--text-primary);
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    .brand-mark {
+      display: inline-flex;
+      align-items: baseline;
+      justify-content: center;
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      border: 1.5px solid var(--border-strong);
+      background: var(--bg-card);
+      font-family: var(--font-serif);
+      font-size: 16px;
+      line-height: 27px;
+    }
+    .brand-mark sup {
+      color: var(--accent);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      margin-left: 1px;
+    }
+    main {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 48px 24px;
+    }
+    .sheet {
+      width: 100%;
+      max-width: 620px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 40px 36px;
+      position: relative;
+    }
+    .eyebrow-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 18px;
+      margin-bottom: 22px;
+      border-bottom: 1px solid var(--border);
+    }
+    .code-tag {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+    .stamp {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      border: 1.5px dashed var(--accent);
+      color: var(--accent);
+      font-family: var(--font-serif);
+      font-size: 12px;
+      font-weight: 600;
+      text-align: center;
+      line-height: 1.2;
+      transform: rotate(-8deg);
+      user-select: none;
+    }
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(26px, 4vw, 34px);
+      font-weight: 600;
+      line-height: 1.25;
+      letter-spacing: -0.02em;
+      margin-bottom: 12px;
+    }
+    p.desc {
+      color: var(--text-secondary);
+      font-size: 15px;
+      margin-bottom: 24px;
+    }
+    .note-box {
+      background: var(--bg-paper);
+      border-left: 3px solid var(--accent);
+      border-radius: 6px;
+      padding: 12px 16px;
+      font-size: 13px;
+      color: var(--text-secondary);
+      margin-bottom: 28px;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      padding: 0 18px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      text-decoration: none;
+      transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+    }
+    .btn:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: #FFFFFF;
+      border: 1px solid var(--accent);
+    }
+    .btn-primary:hover {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+    .btn-ghost {
+      background: transparent;
+      color: var(--text-primary);
+      border: 1px solid var(--border-strong);
+    }
+    .btn-ghost:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    footer {
+      text-align: center;
+      padding: 18px 24px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    @media (max-width: 540px) {
+      .sheet { padding: 28px 20px; }
+      .actions { flex-direction: column; }
+      .btn { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="nav-inner">
+      <a class="brand" href="/">
+        <span class="brand-mark" aria-hidden="true">知<sup>1</sup></span>
+        <span>WisdomCampus · 智识校园</span>
+      </a>
+      <a class="btn btn-ghost" style="min-height:36px;padding:0 12px;font-size:13px;" href="/">返回首页</a>
+    </div>
+  </header>
+
+  <main>
+    <article class="sheet" role="main" aria-labelledby="nfTitle">
+      <div class="eyebrow-row">
+        <span class="code-tag">HTTP 404 · 未收录路径</span>
+        <span class="stamp" aria-hidden="true">未录<br>此页</span>
+      </div>
+      <h1 id="nfTitle">这个页面不存在，或链接已经更新</h1>
+      <p class="desc">
+        批注本原则同样适用于路由：找不到的页面直接告诉你，不强行编造结果。你可以从下方直接回到高校公开规定检索、全国差异地图或政策手册。
+      </p>
+      <div class="note-box">
+        提示：如果你访问的是具体学校的公开校规，建议直接回到首页选择学校名称并输入关键词，所有可核验条款均附有官网直链与核验日期。
+      </div>
+      <div class="actions">
+        <a class="btn btn-primary" href="/">回到首页查校规</a>
+        <a class="btn btn-ghost" href="/#discover">打开比学校地图</a>
+        <a class="btn btn-ghost" href="/#handbook">浏览政策手册</a>
+        <a class="btn btn-ghost" href="/eval/">查看公开评测</a>
+      </div>
+    </article>
+  </main>
+
+  <footer>WisdomCampus 智识校园 · 365 所高校公开校规批注本</footer>
+</body>
+</html>

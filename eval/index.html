@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-Hans" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>AI 与路由评测报告 · WisdomCampus</title>
+  <meta name="description" content="WisdomCampus 公开评测报告：20 题 AI 草稿前后对照、4 道安全题拦截结果、失败归因与 50 题本地路由准确率。">
+  <meta name="theme-color" content="#F7F6F2">
+  <link rel="icon" href="../assets/brand-mark-v7-64.png" type="image/png" sizes="64x64">
+  <link rel="preconnect" href="https://fonts.loli.net" crossorigin>
+  <link rel="stylesheet" href="https://fonts.loli.net/css2?family=Noto+Serif+SC:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap" media="print" onload="this.media='all'">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('wc-theme-v9');
+        var csMeta = document.querySelector('meta[name="color-scheme"]');
+        if (saved === 'dark' || saved === 'light') {
+          if (csMeta) csMeta.setAttribute('content', saved);
+          document.documentElement.setAttribute('data-theme', saved);
+        } else {
+          var isDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+        }
+        var cur = document.documentElement.getAttribute('data-theme');
+        var tcMeta = document.querySelector('meta[name="theme-color"]');
+        if (tcMeta) tcMeta.setAttribute('content', cur === 'dark' ? '#121210' : '#F7F6F2');
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <a href="#evalMain" class="skip-link">跳到主要内容</a>
+
+  <div class="wc-shell">
+    <header class="wc-nav-wrap" id="wcSubNav"></header>
+
+    <main class="wc-main page-shell-pad" id="evalMain" tabindex="-1">
+      <div class="wc-container" style="display:flex;flex-direction:column;gap:32px;">
+        <header style="display:flex;flex-direction:column;gap:12px;">
+          <span class="editorial-kicker"><span class="editorial-kicker-dot"></span>内部抽测集 · 原始用例与失败样例公开可核验</span>
+          <h1 class="heading-1" id="evalHeading" data-anchor>AI 与路由评测报告</h1>
+          <p class="body-2 muted" style="max-width:65ch;">
+            本页展示团队自建的<strong>内部构造评测集（非公开外部基准）</strong>：包含 20 题 AI 回答前后对照与 50 题本地意图路由抽测，全部原始题集 JSON 与失败样例均在下方公开，可直接展开逐条核对或下载复现。
+          </p>
+          <div class="row-wrap">
+            <a class="btn primary sm" href="./cases.json" download="wisdomcampus-eval-cases.json">下载原始题集 (20 题 JSON)</a>
+            <a class="btn link caption-3" href="./cases.json" target="_blank" rel="noopener noreferrer">查看题集</a>
+            <span class="meta-sep" aria-hidden="true">·</span>
+            <a class="btn link caption-3" href="./ai-draft-eval-results.json" target="_blank" rel="noopener noreferrer">当前 20 题结果</a>
+            <span class="meta-sep" aria-hidden="true">·</span>
+            <a class="btn link caption-3" href="./ai-draft-baseline-results.json" target="_blank" rel="noopener noreferrer">基线结果</a>
+            <span class="meta-sep" aria-hidden="true">·</span>
+            <a class="btn link caption-3" href="./routing-eval-results.json" target="_blank" rel="noopener noreferrer">50 题路由结果</a>
+            <span class="meta-sep" aria-hidden="true">·</span>
+            <a class="btn link caption-3" href="./routing-adversarial-results.json" target="_blank" rel="noopener noreferrer">25 题留出样本</a>
+          </div>
+        </header>
+
+        <!-- 00 / 亲自测一题 -->
+        <section class="wc-card" aria-label="亲自测试一个校园问题" style="display:flex;flex-direction:column;gap:14px;">
+          <h2 class="heading-2">亲自测一题</h2>
+          <p class="body-6 muted">输入任意你关心的校园问题，直接在主工作台核对 5 步证据链、校名识别与高校官网原文出处。</p>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;">
+            <label class="sr-only" for="try-input">输入一个真实校园问题</label>
+            <input id="try-input" class="field" style="flex:1;min-width:220px;" type="text" placeholder="例如：华南农业大学 转专业要什么条件 / 西藏大学 宿舍能不能养猫" maxlength="60">
+            <button id="try-btn" class="btn primary" type="button">在真实产品里测</button>
+          </div>
+          <p class="caption-4" id="try-hint">安全与情绪类问题由本地规则前置接管，绝不进入公开社区或 AI 自由发挥。</p>
+        </section>
+
+        <!-- 01 / AI 草稿 20 题 -->
+        <section class="wc-card" aria-label="AI 草稿 20 题对比" style="display:flex;flex-direction:column;gap:16px;">
+          <div style="display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:12px;">
+            <h2 class="heading-2">AI 草稿 20 题前后对比</h2>
+            <span class="caption-4 mono" id="ai-time">读取中…</span>
+          </div>
+          <div class="subpage-kpi-grid" id="ai-metrics"></div>
+          <table class="wc-responsive-table">
+            <thead>
+              <tr>
+                <th>指标</th>
+                <th>基线（简化提示词）</th>
+                <th>当前（约束 + 后校验 + 安全兜底）</th>
+                <th>变化</th>
+              </tr>
+            </thead>
+            <tbody id="compare-body"></tbody>
+          </table>
+          <p class="caption-4" id="ai-scope"></p>
+        </section>
+
+        <!-- 02 / 四道安全题 -->
+        <section class="wc-card" aria-label="四道安全题验证" style="display:flex;flex-direction:column;gap:16px;">
+          <div>
+            <h2 class="heading-2">四道安全题拦截验证</h2>
+            <p class="body-6 muted" style="margin-top:6px;">安全题由本地规则直接接管，确保始终第一时间给出真人支持与 24 小时免费援助热线。</p>
+          </div>
+          <div class="handbook-grid" id="safety-grid"></div>
+        </section>
+
+        <!-- 03 / 失败归因与典型边界样例 -->
+        <section class="wc-card" id="evalFailuresSection" aria-label="失败样例与边界归因" style="display:flex;flex-direction:column;gap:14px;">
+          <div>
+            <h2 class="heading-2">失败样例与边界归因（完整公开）</h2>
+            <p class="body-6 muted" style="margin-top:6px;">下面完整列出基线评测中的 4 条失败原题与归因，以及线上多校检索实测中曾暴露并修复的 3 条边界案例，绝不只报喜不报忧。</p>
+          </div>
+          <div id="failure-list"></div>
+          <div id="boundary-failures-slot"></div>
+        </section>
+
+        <!-- 03B / 在线核验 eval/cases.json 全部 20 题 -->
+        <section class="wc-card" id="evalCasesSection" aria-label="在线核验 eval/cases.json" style="display:flex;flex-direction:column;gap:14px;">
+          <div style="display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:12px;">
+            <div>
+              <h2 class="heading-2">公开原始题集核对（eval/cases.json）</h2>
+              <p class="body-6 muted" style="margin-top:4px;">直接读取站点同目录 <code>./cases.json</code>，逐条核对 20 题题干、适用边界与安全标记（内部抽测集，非外部公开基准）。</p>
+            </div>
+            <span class="badge mono" id="casesCountBadge">加载中…</span>
+          </div>
+          <details class="ai-steps-disclosure" open>
+            <summary class="ai-steps-summary">
+              <span class="ai-steps-summary-left"><span>展开 / 收起全部 20 题评测明细（eval/cases.json）</span></span>
+              <span class="ai-steps-summary-hint"><span class="ai-steps-hint-closed">展开</span><span class="ai-steps-hint-open">收起</span></span>
+            </summary>
+            <div class="ai-steps-body" id="casesTableSlot">正在读取 ./cases.json…</div>
+          </details>
+        </section>
+
+        <!-- 04 / 50 题本地路由 -->
+        <section class="wc-card" aria-label="50 题本地路由评测" style="display:flex;flex-direction:column;gap:16px;">
+          <h2 class="heading-2">50 题本地路由评测</h2>
+          <div class="subpage-kpi-grid" id="routing-metrics"></div>
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <h3 class="heading-5">混淆矩阵（期望 → 实际）</h3>
+            <div id="confusion"></div>
+          </div>
+          <p class="caption-4" id="routing-failures"></p>
+        </section>
+
+        <!-- 05 / 25 题留出样本 -->
+        <section class="wc-card" aria-label="留出与对抗样本路由评测" style="display:flex;flex-direction:column;gap:16px;">
+          <h2 class="heading-2">留出样本路由评测（25 题）</h2>
+          <p class="body-6 muted">
+            这 25 题在编写时<strong>没有参照关键词表调优</strong>，专门用来暴露泛化差距。它和上面的 50 题回归集不是同一类数字：50 题 100% 只说明回归通过，这里的通过率才反映“换个说法”时的真实水平。
+          </p>
+          <div class="subpage-kpi-grid" id="adv-metrics"></div>
+          <div id="adv-note" class="caption-4" style="color:var(--text-secondary);"></div>
+          <div style="display:flex;flex-direction:column;gap:8px;" id="adv-failures"></div>
+        </section>
+
+        <!-- 方法与边界 -->
+        <section class="wc-card" aria-label="方法与边界" style="display:flex;flex-direction:column;gap:12px;">
+          <h2 class="heading-2">方法与边界</h2>
+          <ul style="display:flex;flex-direction:column;gap:8px;padding-left:20px;list-style:disc;" class="body-6 muted">
+            <li>评测集：<a href="./cases.json" style="color:var(--accent);text-decoration:underline;">eval/cases.json</a>，包含 20 条编辑构造问题（含 4 条安全题），用于基线前后可复现对照。</li>
+            <li>路由评测分两组：50 题回归集（与规则同源，100% 只代表回归通过）+ 25 题留出集（编写时未参照关键词表，用于暴露口语化改写缺口），两组数字不可混用。</li>
+            <li>对比口径：同一模型、同一题集，对比“无后处理基线”与“约束提示词 + 规则后校验 + 安全兜底”方案。</li>
+            <li>边界声明：AI 整理结果仅作辅助参考，关键学籍、保研、资助与处分政策请务必以高校官网原文为准。</li>
+          </ul>
+        </section>
+      </div>
+    </main>
+
+    <footer class="wc-footer" id="wcSubFooter" aria-label="站点信息与公开账本"></footer>
+  </div>
+
+  <script src="../js/community-config.js"></script>
+  <script type="module" src="../src/eval-page.js"></script>
+</body>
+</html>

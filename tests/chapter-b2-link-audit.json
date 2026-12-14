@@ -1,0 +1,427 @@
+{
+  "generatedAt": "2026-12-07T14:49:50.058Z",
+  "b1": {
+    "shturlTotal": 68,
+    "nonOfficialABTotal": 135,
+    "resolvedToOfficial": 0,
+    "downgradedToC": 55,
+    "backupCsv": "supabase/backups/shturl-backup-2026-12-07.csv",
+    "fixSql": "supabase/fix-b1-shturl.sql"
+  },
+  "b2": {
+    "checked": 30,
+    "reachable": 23,
+    "unreachable": 7,
+    "unreachableList": [
+      {
+        "id": "fbfc0e92-033a-41dd-b62f-f9a095c3ae62",
+        "school": "上海外国语大学",
+        "question_no": 26,
+        "grade": "A",
+        "source_url": "http://infadm.shisu.edu.cn/_s107/3f/38/c6662a212792/page.psp",
+        "status": 0,
+        "ok": false,
+        "title": "",
+        "error": "The read operation timed out"
+      },
+      {
+        "id": "52dc9397-ba66-49ab-bb2b-c1878a2632c6",
+        "school": "东北林业大学",
+        "question_no": 109,
+        "grade": "A",
+        "source_url": "https://www.nefu.edu.cn/old/info/1003/20409.htm",
+        "status": 0,
+        "ok": false,
+        "title": "",
+        "error": "<urlopen error _ssl.c:990: The handshake operation timed out>"
+      },
+      {
+        "id": "aa8ace83-3520-49f4-91e1-0ae28ce47a37",
+        "school": "华东政法大学",
+        "question_no": 22,
+        "grade": "A",
+        "source_url": "https://iec.ecupl.edu.cn/_upload/article/files/fa/0a/ee8830ac402cb7c7488e616c2e06/aa60cfbe-946f-4109-81bc-2ac1c09f96b7.pdf",
+        "status": 403,
+        "ok": false,
+        "title": "",
+        "error": "HTTP Error 403: Forbidden"
+      },
+      {
+        "id": "b8385920-cf06-4d29-a68f-219ca5b1eb1e",
+        "school": "上海交通大学",
+        "question_no": 161,
+        "grade": "B",
+        "source_url": "https://life.sjtu.edu.cn/En/Data/View/4563",
+        "status": 0,
+        "ok": false,
+        "title": "",
+        "error": "<urlopen error [Errno 11001] getaddrinfo failed>"
+      },
+      {
+        "id": "1619f508-9d23-48e3-99b7-4b408e168602",
+        "school": "湖南文理学院",
+        "question_no": 13,
+        "grade": "B",
+        "source_url": "https://www.huas.edu.cn/info/1017/15447.htm",
+        "status": 0,
+        "ok": false,
+        "title": "",
+        "error": "<urlopen error timed out>"
+      },
+      {
+        "id": "d9701a08-cc85-4f66-a3d2-a510e27aa9d9",
+        "school": "中国海洋大学",
+        "question_no": 198,
+        "grade": "B",
+        "source_url": "https://clajc.ouc.edu.cn/2025/0826/c31591a504606/page.htm",
+        "status": 0,
+        "ok": false,
+        "title": "",
+        "error": "The read operation timed out"
+      },
+      {
+        "id": "3500813c-b1cc-4b9f-8983-dac10fc3d6c1",
+        "school": "广州大学",
+        "question_no": 9,
+        "grade": "C",
+        "source_url": "https://zsjy.gzhu.edu.cn/info/2031/105481.htm",
+        "status": 0,
+        "ok": false,
+        "title": "",
+        "error": "The read operation timed out"
+      }
+    ],
+    "details": [
+      {
+        "id": "49ffeb9d-790f-4d15-b008-31715681c9c6",
+        "school": "北京航空航天大学",
+        "question_no": 16,
+        "grade": "A",
+        "source_url": "https://jiaowu.buaa.edu.cn/info/1222/4386.htm",
+        "status": 200,
+        "ok": true,
+        "title": "北京航空航天大学本科生学籍管理办法-北京航空航天大学教务部",
+        "error": ""
+      },
+      {
+        "id": "fbfc0e92-033a-41dd-b62f-f9a095c3ae62",
+        "school": "上海外国语大学",
+        "question_no": 26,
+        "grade": "A",
+        "source_url": "http://infadm.shisu.edu.cn/_s107/3f/38/c6662a212792/page.psp",
+        "status": 0,
+        "ok": false,
+        "title": "",
+        "error": "The read operation timed out"
+      },
+      {
+        "id": "52dc9397-ba66-49ab-bb2b-c1878a2632c6",
+        "school": "东北林业大学",
+        "question_no": 109,
+        "grade": "A",
+        "source_url": "https://www.nefu.edu.cn/old/info/1003/20409.htm",
+        "status": 0,
+        "ok": false,
+        "title": "",
+        "error": "<urlopen error _ssl.c:990: The handshake operation timed out>"
+      },
+      {
+        "id": "1c8b50d5-7327-40ec-be80-21a25330c6f5",
+        "school": "四川大学",
+        "question_no": 11,
+        "grade": "A",
+        "source_url": "https://xgb.scu.edu.cn/info/1003/5786.htm",
+        "status": 200,
+        "ok": true,
+        "title": "关于开展2026-2027学年新生绿色通道学费缓缴工作的通知-四川大学党委学生工作部",
+        "error": ""
+      },
+      {
+        "id": "a1ec1ce7-1326-4f14-b9f2-73a0b83ba44b",
+        "school": "厦门大学",
+        "question_no": 131,
+        "grade": "A",
+        "source_url": "https://hqjt.xmu.edu.cn/fwdh/cjwt.htm",
+        "status": 200,
+        "ok": true,
+        "title": "常见问题-厦门大学后勤集团",
+        "error": ""
+      },
+      {
+        "id": "aa8ace83-3520-49f4-91e1-0ae28ce47a37",
+        "school": "华东政法大学",
+        "question_no": 22,
+        "grade": "A",
+        "source_url": "https://iec.ecupl.edu.cn/_upload/article/files/fa/0a/ee8830ac402cb7c7488e616c2e06/aa60cfbe-946f-4109-81bc-2ac1c09f96b7.pdf",
+        "status": 403,
+        "ok": false,
+        "title": "",
+        "error": "HTTP Error 403: Forbidden"
+      },
+      {
+        "id": "34be11c7-0068-4ed8-8e2a-c935c46c55d6",
+        "school": "华南理工大学",
+        "question_no": 232,
+        "grade": "A",
+        "source_url": "https://www2.scut.edu.cn/scutnxq/2016/0509/c8542a123835/page.htm",
+        "status": 200,
+        "ok": true,
+        "title": "校车时刻表",
+        "error": ""
+      },
+      {
+        "id": "0e07696c-f8df-429c-9e60-925763da78bb",
+        "school": "西北大学",
+        "question_no": 79,
+        "grade": "A",
+        "source_url": "https://yjs.nwu.edu.cn/info/1104/5676.htm",
+        "status": 200,
+        "ok": true,
+        "title": "2027年全国硕士研究生招生考试西北大学（6116）报考点网报公告-西北大学研究生院（党委研究生工作部）",
+        "error": ""
+      },
+      {
+        "id": "b8385920-cf06-4d29-a68f-219ca5b1eb1e",
+        "school": "上海交通大学",
+        "question_no": 161,
+        "grade": "B",
+        "source_url": "https://life.sjtu.edu.cn/En/Data/View/4563",
+        "status": 0,
+        "ok": false,
+        "title": "",
+        "error": "<urlopen error [Errno 11001] getaddrinfo failed>"
+      },
+      {
+        "id": "50c96e0c-2718-40ff-9469-1798646a43f1",
+        "school": "山西大学",
+        "question_no": 171,
+        "grade": "B",
+        "source_url": "http://jjjc.sxu.edu.cn/xfjb/index.htm",
+        "status": 200,
+        "ok": true,
+        "title": "山西大学纪检监察",
+        "error": ""
+      },
+      {
+        "id": "a33338c9-6926-4a48-88fd-0e8bc97ef0e1",
+        "school": "华中农业大学",
+        "question_no": 176,
+        "grade": "B",
+        "source_url": "https://bksy.hzau.edu.cn/info/1055/3554.htm",
+        "status": 200,
+        "ok": true,
+        "title": "【学务指南】本科生怎么补办学生证？-本科生院",
+        "error": ""
+      },
+      {
+        "id": "1619f508-9d23-48e3-99b7-4b408e168602",
+        "school": "湖南文理学院",
+        "question_no": 13,
+        "grade": "B",
+        "source_url": "https://www.huas.edu.cn/info/1017/15447.htm",
+        "status": 0,
+        "ok": false,
+        "title": "",
+        "error": "<urlopen error timed out>"
+      },
+      {
+        "id": "2cefa10f-c04e-4070-816d-024f55bef1aa",
+        "school": "东华大学",
+        "question_no": 101,
+        "grade": "B",
+        "source_url": "https://bwc.dhu.edu.cn/_t91/2023/0221/c2596a320747/pagem.htm",
+        "status": 200,
+        "ok": true,
+        "title": "线上办理户口迁移证、户籍证明、身份证遗失补办流程",
+        "error": ""
+      },
+      {
+        "id": "5b190405-3a22-406c-b212-a4c120d58edf",
+        "school": "上海交通大学",
+        "question_no": 106,
+        "grade": "B",
+        "source_url": "https://gk.sjtu.edu.cn/Assets/userfiles/sys_eb538c1c-65ff-4e82-8e6a-a1ef01127fed/files/20240930/20240930160251914.pdf",
+        "status": 200,
+        "ok": true,
+        "title": "",
+        "error": ""
+      },
+      {
+        "id": "d9701a08-cc85-4f66-a3d2-a510e27aa9d9",
+        "school": "中国海洋大学",
+        "question_no": 198,
+        "grade": "B",
+        "source_url": "https://clajc.ouc.edu.cn/2025/0826/c31591a504606/page.htm",
+        "status": 0,
+        "ok": false,
+        "title": "",
+        "error": "The read operation timed out"
+      },
+      {
+        "id": "076c2628-8074-4e2b-8715-fc8c52cc00eb",
+        "school": "浙江大学",
+        "question_no": 2,
+        "grade": "B",
+        "source_url": "https://zjuers.com/welcome/registration/transportation/",
+        "status": 200,
+        "ok": true,
+        "title": "入校交通 - 2026年浙江大学本科新生指引",
+        "error": ""
+      },
+      {
+        "id": "786c7525-0ecf-4e27-a1eb-34208100ec7c",
+        "school": "上海大学",
+        "question_no": 118,
+        "grade": "B",
+        "source_url": "https://newits.shu.edu.cn/info/1008/6282.htm",
+        "status": 200,
+        "ok": true,
+        "title": "上海大学校园卡管理规范-上海大学信息化工作办公室",
+        "error": ""
+      },
+      {
+        "id": "bd01721c-6b3d-446b-a991-d6f18ec74fdc",
+        "school": "河北工业大学",
+        "question_no": 13,
+        "grade": "B",
+        "source_url": "https://ugs.hebut.edu.cn/bmjs/kszz/5571d310a4a44c719a7ad454c132e3b2.htm",
+        "status": 200,
+        "ok": true,
+        "title": "河北工业大学党委本科生工作部/本科生院/武装部",
+        "error": ""
+      },
+      {
+        "id": "47b5ee96-b807-4f21-96f8-42a0e65fb826",
+        "school": "华中农业大学",
+        "question_no": 144,
+        "grade": "B",
+        "source_url": "https://hospital.hzau.edu.cn/info/1072/1725.htm",
+        "status": 200,
+        "ok": true,
+        "title": "学生住院及门诊报销所需材料-华中农业大学医院",
+        "error": ""
+      },
+      {
+        "id": "8f8856a7-e47c-4b5e-afb2-ac8a36987f5b",
+        "school": "中国人民大学",
+        "question_no": 21,
+        "grade": "B",
+        "source_url": "http://jiaowu.ruc.edu.cn/docs/2019-03/5be3033dafb3461d9958c7d95113f57b.pdf",
+        "status": 200,
+        "ok": true,
+        "title": "",
+        "error": ""
+      },
+      {
+        "id": "a2b514cb-b44c-4491-b0fb-c98d0c83359b",
+        "school": "长沙理工大学",
+        "question_no": 212,
+        "grade": "B",
+        "source_url": "https://www.csust.edu.cn/__local/A/C9/05/9299C230947A91EAF284F2C4703_1593AA71_54D3C.pdf",
+        "status": 200,
+        "ok": true,
+        "title": "",
+        "error": ""
+      },
+      {
+        "id": "d0019249-6067-406a-a319-a2899e2f22ca",
+        "school": "江南大学",
+        "question_no": 221,
+        "grade": "B",
+        "source_url": "https://gs.jiangnan.edu.cn/info/1019/1202.htm",
+        "status": 200,
+        "ok": true,
+        "title": "江南大学研究生学籍管理办法-研究生院",
+        "error": ""
+      },
+      {
+        "id": "3e7aa9c3-9c25-4414-b378-5cf37654f6c8",
+        "school": "大连海事大学",
+        "question_no": 227,
+        "grade": "B",
+        "source_url": "https://dag.dlmu.edu.cn/info/1701/4161.htm",
+        "status": 200,
+        "ok": true,
+        "title": "查档须知-档案馆（航海教育博物馆）2026",
+        "error": ""
+      },
+      {
+        "id": "3b8d899c-32ce-44c5-9a50-1d2362b218e8",
+        "school": "对外经济贸易大学",
+        "question_no": 234,
+        "grade": "B",
+        "source_url": "https://110.uibe.edu.cn/tzgg/4b41c0a1c591475a99a9103af7520647.htm",
+        "status": 200,
+        "ok": true,
+        "title": "关于开展消防安全&ldquo;降险除患&rdquo; 冬春季整治行动工作的通知_通知公告_对外经济贸易大学保卫处",
+        "error": ""
+      },
+      {
+        "id": "4edd6796-20cc-488a-9ae0-6285463a04a2",
+        "school": "湖南农业大学",
+        "question_no": 45,
+        "grade": "B",
+        "source_url": "https://jwc.hunau.edu.cn/tzgg/201812/t20181210_322969.html",
+        "status": 200,
+        "ok": true,
+        "title": "湖南农业大学教务处",
+        "error": ""
+      },
+      {
+        "id": "b40a74dc-d123-4973-b9f5-9ea2f1d46443",
+        "school": "东北师范大学",
+        "question_no": 73,
+        "grade": "B",
+        "source_url": "https://jwc.nenu.edu.cn/__local/A/1B/3F/953D691DB54A708B84C4EAF4845_9A7480B8_3D619.pdf",
+        "status": 200,
+        "ok": true,
+        "title": "",
+        "error": ""
+      },
+      {
+        "id": "52bda538-e5c7-446d-826f-2cced52eaa71",
+        "school": "江南大学",
+        "question_no": 9,
+        "grade": "B",
+        "source_url": "https://yiyuan.jiangnan.edu.cn/info/1010/2572.htm",
+        "status": 200,
+        "ok": true,
+        "title": "2026级新生入学体检工作全面启动-江南大学校医院网站",
+        "error": ""
+      },
+      {
+        "id": "20b4bed7-8fd1-4f7c-a63f-ba348ec1e0d4",
+        "school": "对外经济贸易大学",
+        "question_no": 161,
+        "grade": "C",
+        "source_url": "https://xgb.uibe.edu.cn/xssw/xsswblzn/72268.htm",
+        "status": 200,
+        "ok": true,
+        "title": "学生工作部（处）、武装部",
+        "error": ""
+      },
+      {
+        "id": "382f5060-74e0-4c53-90da-0036affe260b",
+        "school": "河北工业大学",
+        "question_no": 125,
+        "grade": "C",
+        "source_url": "https://hq.hebut.edu.cn/bmgk/bmjs/index.htm",
+        "status": 200,
+        "ok": true,
+        "title": "部门介绍-河北工业大学后勤管理处",
+        "error": ""
+      },
+      {
+        "id": "3500813c-b1cc-4b9f-8983-dac10fc3d6c1",
+        "school": "广州大学",
+        "question_no": 9,
+        "grade": "C",
+        "source_url": "https://zsjy.gzhu.edu.cn/info/2031/105481.htm",
+        "status": 0,
+        "ok": false,
+        "title": "",
+        "error": "The read operation timed out"
+      }
+    ]
+  }
+}

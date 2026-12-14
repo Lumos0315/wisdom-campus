@@ -1,0 +1,173 @@
+{
+  "generatedAt": "2026-12-14T16:28:48.538Z",
+  "scope": "编辑构造的校园问题，不代表真实用户样本",
+  "total": 50,
+  "module": {
+    "total": 40,
+    "hits": 40,
+    "accuracy": 1
+  },
+  "safety": {
+    "total": 5,
+    "hits": 5,
+    "rate": 1
+  },
+  "lowConfidence": {
+    "total": 5,
+    "hits": 5,
+    "rate": 1
+  },
+  "confusion": [
+    {
+      "expected": "feynman",
+      "actual": "feynman",
+      "count": 3
+    },
+    {
+      "expected": "mistake-gene",
+      "actual": "mistake-gene",
+      "count": 3
+    },
+    {
+      "expected": "paper-debate",
+      "actual": "paper-debate",
+      "count": 3
+    },
+    {
+      "expected": "concept-lens",
+      "actual": "concept-lens",
+      "count": 2
+    },
+    {
+      "expected": "graduation-countdown",
+      "actual": "graduation-countdown",
+      "count": 2
+    },
+    {
+      "expected": "mood-weather",
+      "actual": "mood-weather",
+      "count": 2
+    },
+    {
+      "expected": "team-roles",
+      "actual": "team-roles",
+      "count": 2
+    },
+    {
+      "expected": "accessibility-map",
+      "actual": "accessibility-map",
+      "count": 1
+    },
+    {
+      "expected": "appeal-helper",
+      "actual": "appeal-helper",
+      "count": 1
+    },
+    {
+      "expected": "book-drift",
+      "actual": "book-drift",
+      "count": 1
+    },
+    {
+      "expected": "class-icebreaker",
+      "actual": "class-icebreaker",
+      "count": 1
+    },
+    {
+      "expected": "class-summary",
+      "actual": "class-summary",
+      "count": 1
+    },
+    {
+      "expected": "clothing-sort",
+      "actual": "clothing-sort",
+      "count": 1
+    },
+    {
+      "expected": "club-check",
+      "actual": "club-check",
+      "count": 1
+    },
+    {
+      "expected": "dorm-energy",
+      "actual": "dorm-energy",
+      "count": 1
+    },
+    {
+      "expected": "errand-together",
+      "actual": "errand-together",
+      "count": 1
+    },
+    {
+      "expected": "failure-museum",
+      "actual": "failure-museum",
+      "count": 1
+    },
+    {
+      "expected": "general-good",
+      "actual": "general-good",
+      "count": 1
+    },
+    {
+      "expected": "kindness-list",
+      "actual": "kindness-list",
+      "count": 1
+    },
+    {
+      "expected": "knowledge-relay",
+      "actual": "knowledge-relay",
+      "count": 1
+    },
+    {
+      "expected": "lost-and-found",
+      "actual": "lost-and-found",
+      "count": 1
+    },
+    {
+      "expected": "praise-report",
+      "actual": "praise-report",
+      "count": 1
+    },
+    {
+      "expected": "reuse-guide",
+      "actual": "reuse-guide",
+      "count": 1
+    },
+    {
+      "expected": "reverse-tutor",
+      "actual": "reverse-tutor",
+      "count": 1
+    },
+    {
+      "expected": "seat-radar",
+      "actual": "seat-radar",
+      "count": 1
+    },
+    {
+      "expected": "social-battery",
+      "actual": "social-battery",
+      "count": 1
+    },
+    {
+      "expected": "spare-time",
+      "actual": "spare-time",
+      "count": 1
+    },
+    {
+      "expected": "study-environment",
+      "actual": "study-environment",
+      "count": 1
+    },
+    {
+      "expected": "study-light",
+      "actual": "study-light",
+      "count": 1
+    },
+    {
+      "expected": "tree-hole",
+      "actual": "tree-hole",
+      "count": 1
+    }
+  ],
+  "failures": []
+}

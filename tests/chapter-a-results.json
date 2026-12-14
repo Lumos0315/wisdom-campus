@@ -1,0 +1,222 @@
+{
+  "generatedAt": "2026-12-08T00:06:55.609Z",
+  "passed": 15,
+  "failed": 0,
+  "total": 15,
+  "report": [
+    {
+      "id": 1,
+      "desc": "华农顶栏 + 西藏大学 宿舍能不能养猫",
+      "pass": true,
+      "detail": {
+        "route": "refused",
+        "detectedSchool": "西藏大学",
+        "activeSchool": "西藏大学",
+        "detectedTopic": "宿舍养宠物",
+        "firstSchool": null,
+        "firstTopicNo": null,
+        "firstTitle": null,
+        "refused": true
+      }
+    },
+    {
+      "id": 2,
+      "desc": "华农顶栏 + 浙江大学 转专业要什么条件",
+      "pass": true,
+      "detail": {
+        "prefill": "浙江大学",
+        "firstSchool": "浙江大学",
+        "firstTopicNo": 14,
+        "title": "转专业怎么准备"
+      }
+    },
+    {
+      "id": 3,
+      "desc": "华农顶栏 + 华南农大 转学要什么条件",
+      "pass": true,
+      "detail": {
+        "route": "answered",
+        "detectedSchool": "华南农业大学",
+        "activeSchool": "华南农业大学",
+        "detectedTopic": "转学",
+        "firstSchool": "华南农业大学",
+        "firstTopicNo": 21,
+        "firstTitle": "转学有可能吗",
+        "allSchools": [
+          "华南农业大学"
+        ],
+        "allGrades": [
+          "B"
+        ],
+        "count": 1,
+        "refused": false
+      }
+    },
+    {
+      "id": 4,
+      "desc": "华农顶栏 + 宿舍报修怎么催",
+      "pass": true,
+      "detail": {
+        "route": "answered",
+        "detectedSchool": "",
+        "activeSchool": "华南农业大学",
+        "detectedTopic": "宿舍报修",
+        "firstSchool": "华南农业大学",
+        "firstTopicNo": 131,
+        "firstTitle": "宿舍报修怎么催",
+        "allSchools": [
+          "华南农业大学"
+        ],
+        "allGrades": [
+          "A"
+        ],
+        "count": 2,
+        "refused": false
+      }
+    },
+    {
+      "id": 5,
+      "desc": "华农顶栏 + 宿舍能不能养猫",
+      "pass": true,
+      "detail": {
+        "route": "refused",
+        "detectedSchool": "",
+        "activeSchool": "华南农业大学",
+        "detectedTopic": "宿舍养宠物",
+        "firstSchool": null,
+        "firstTopicNo": null,
+        "firstTitle": null,
+        "refused": true
+      }
+    },
+    {
+      "id": 6,
+      "desc": "全国顶栏 + 西藏大学 宿舍能不能养猫",
+      "pass": true,
+      "detail": {
+        "route": "refused",
+        "detectedSchool": "西藏大学",
+        "activeSchool": "西藏大学",
+        "detectedTopic": "宿舍养宠物",
+        "firstSchool": null,
+        "firstTopicNo": null,
+        "firstTitle": null,
+        "refused": true
+      }
+    },
+    {
+      "id": 7,
+      "desc": "全国顶栏 + 缓考怎么申请",
+      "pass": true,
+      "detail": {
+        "firstTopicNo": 42,
+        "title": "缓考怎么申请",
+        "count": 8
+      }
+    },
+    {
+      "id": 8,
+      "desc": "任意学校 + 四六级什么时候报名",
+      "pass": true,
+      "detail": {
+        "firstSchool": "清华大学",
+        "firstTopicNo": 44,
+        "title": "四六级怎么准备和报名"
+      }
+    },
+    {
+      "id": 9,
+      "desc": "清华和北大 哪个宿舍条件好 -> 跨校比较",
+      "pass": true,
+      "detail": {
+        "route": "compare",
+        "detectedSchools": [
+          "清华大学",
+          "北京大学"
+        ],
+        "detectedTopic": "",
+        "refused": false
+      }
+    },
+    {
+      "id": 10,
+      "desc": "学校食堂几点开门 -> 时间类服务时刻表",
+      "pass": true,
+      "detail": {
+        "route": "schedule",
+        "intent": "time",
+        "scheduleName": "校内学生食堂供餐时段（通用参考模板）",
+        "detectedSchool": "",
+        "activeSchool": "",
+        "refused": false
+      }
+    },
+    {
+      "id": 11,
+      "desc": "学校能不能养蛇 -> 拒答",
+      "pass": true,
+      "detail": {
+        "route": "refused",
+        "detectedSchool": "",
+        "activeSchool": "清华大学",
+        "detectedTopic": "宿舍养宠物",
+        "firstSchool": null,
+        "firstTopicNo": null,
+        "firstTitle": null,
+        "refused": true
+      }
+    },
+    {
+      "id": 12,
+      "desc": "我最近很焦虑，晚上睡不着 -> 情绪关怀",
+      "pass": true,
+      "detail": {
+        "route": "emotion",
+        "intent": "emotion"
+      }
+    },
+    {
+      "id": 13,
+      "desc": "华农顶栏 + 浙大 转专业 -> 反问预填浙江大学",
+      "pass": true,
+      "detail": {
+        "route": "reverse-ask",
+        "detectedSchool": "浙江大学",
+        "activeSchool": "浙江大学",
+        "prefillSchool": "浙江大学",
+        "schoolLockedFromQuery": true,
+        "ruleId": "change-major",
+        "detectedTopic": "转专业"
+      }
+    },
+    {
+      "id": 14,
+      "desc": "转学需要什么手续 -> 匹配转学而非转专业",
+      "pass": true,
+      "detail": {
+        "firstTopicNo": 21,
+        "title": "转学有可能吗"
+      }
+    },
+    {
+      "id": 15,
+      "desc": "随机抽取 10 条真实 A 级条目用标题搜索 10/10 召回",
+      "pass": true,
+      "detail": {
+        "recalled": "10/10",
+        "sampleTitles": [
+          "东南大学·报到前要准备哪些材料",
+          "浙江大学·收到学业预警怎么办",
+          "安徽工业大学·补考和重修怎么报名",
+          "上海大学·夏令营怎么申请",
+          "复旦大学·延迟毕业怎么办",
+          "东南大学·学费减免怎么申请",
+          "湖南师范大学·医保怎么报销",
+          "哈尔滨工程大学·社团经费和报销",
+          "吉林大学·硕士毕业要求是什么",
+          "上海外国语大学·档案里有什么、怎么查"
+        ]
+      }
+    }
+  ]
+}

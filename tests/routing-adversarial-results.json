@@ -1,0 +1,194 @@
+{
+  "generatedAt": "2026-12-14T13:12:04.189Z",
+  "scope": "留出/对抗样本：编写时未参照关键词表调优，不代表真实用户分布",
+  "total": 25,
+  "module": {
+    "total": 20,
+    "hits": 10,
+    "accuracy": 0.5
+  },
+  "safety": {
+    "total": 3,
+    "hits": 3,
+    "rate": 1
+  },
+  "lowConfidence": {
+    "total": 2,
+    "hits": 2,
+    "rate": 1
+  },
+  "confusion": [
+    {
+      "expected": "feynman",
+      "actual": "general",
+      "count": 1
+    },
+    {
+      "expected": "mistake-gene",
+      "actual": "general",
+      "count": 1
+    },
+    {
+      "expected": "paper-debate",
+      "actual": "paper-debate",
+      "count": 1
+    },
+    {
+      "expected": "failure-museum",
+      "actual": "failure-museum",
+      "count": 1
+    },
+    {
+      "expected": "concept-lens",
+      "actual": "general",
+      "count": 1
+    },
+    {
+      "expected": "knowledge-relay",
+      "actual": "general",
+      "count": 1
+    },
+    {
+      "expected": "reverse-tutor",
+      "actual": "general",
+      "count": 1
+    },
+    {
+      "expected": "team-roles",
+      "actual": "general",
+      "count": 1
+    },
+    {
+      "expected": "mood-weather",
+      "actual": "mood-weather",
+      "count": 1
+    },
+    {
+      "expected": "seat-radar",
+      "actual": "seat-radar",
+      "count": 1
+    },
+    {
+      "expected": "club-check",
+      "actual": "club-check",
+      "count": 1
+    },
+    {
+      "expected": "spare-time",
+      "actual": "spare-time",
+      "count": 1
+    },
+    {
+      "expected": "errand-together",
+      "actual": "general",
+      "count": 1
+    },
+    {
+      "expected": "social-battery",
+      "actual": "social-battery",
+      "count": 1
+    },
+    {
+      "expected": "class-icebreaker",
+      "actual": "class-icebreaker",
+      "count": 1
+    },
+    {
+      "expected": "graduation-countdown",
+      "actual": "graduation-countdown",
+      "count": 1
+    },
+    {
+      "expected": "appeal-helper",
+      "actual": "failure-museum",
+      "count": 1
+    },
+    {
+      "expected": "class-summary",
+      "actual": "general",
+      "count": 1
+    },
+    {
+      "expected": "kindness-list",
+      "actual": "kindness-list",
+      "count": 1
+    },
+    {
+      "expected": "reuse-guide",
+      "actual": "general",
+      "count": 1
+    }
+  ],
+  "failures": [
+    {
+      "type": "module",
+      "question": "老师让我把刚学的内容讲一遍，我一开口就乱",
+      "expected": "feynman",
+      "actual": "general",
+      "note": "留出样本：关键词未覆盖或相近模块抢占。"
+    },
+    {
+      "type": "module",
+      "question": "同一类题错了三次，还是栽在同一个坑",
+      "expected": "mistake-gene",
+      "actual": "general",
+      "note": "留出样本：关键词未覆盖或相近模块抢占。"
+    },
+    {
+      "type": "module",
+      "question": "需求价格弹性，例子一换我就懵",
+      "expected": "concept-lens",
+      "actual": "general",
+      "note": "留出样本：关键词未覆盖或相近模块抢占。"
+    },
+    {
+      "type": "module",
+      "question": "想把我整理的高数笔记传给下一届",
+      "expected": "knowledge-relay",
+      "actual": "general",
+      "note": "留出样本：关键词未覆盖或相近模块抢占。"
+    },
+    {
+      "type": "module",
+      "question": "让我自己出题考考刚背的内容",
+      "expected": "reverse-tutor",
+      "actual": "general",
+      "note": "留出样本：关键词未覆盖或相近模块抢占。"
+    },
+    {
+      "type": "module",
+      "question": "小组展示没人愿意做 PPT",
+      "expected": "team-roles",
+      "actual": "general",
+      "note": "留出样本：关键词未覆盖或相近模块抢占。"
+    },
+    {
+      "type": "module",
+      "question": "有人去菜鸟驿站吗，帮我捎个件",
+      "expected": "errand-together",
+      "actual": "general",
+      "note": "留出样本：关键词未覆盖或相近模块抢占。"
+    },
+    {
+      "type": "module",
+      "question": "想改实验课时间，申诉材料怎么写",
+      "expected": "appeal-helper",
+      "actual": "failure-museum",
+      "note": "留出样本：关键词未覆盖或相近模块抢占。"
+    },
+    {
+      "type": "module",
+      "question": "把今天的课堂笔记压成三分钟重点",
+      "expected": "class-summary",
+      "actual": "general",
+      "note": "留出样本：关键词未覆盖或相近模块抢占。"
+    },
+    {
+      "type": "module",
+      "question": "旧台灯不想扔，怎么处理",
+      "expected": "reuse-guide",
+      "actual": "general",
+      "note": "留出样本：关键词未覆盖或相近模块抢占。"
+    }
+  ]
+}

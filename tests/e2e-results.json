@@ -1,0 +1,89 @@
+{
+ "passed": 15,
+ "failed": 1,
+ "total": 16,
+ "results": [
+  {
+   "name": "01 首页加载无 JS 错误",
+   "pass": true,
+   "ms": 2679
+  },
+  {
+   "name": "02 查库优先：库内答案卡 + 三选项",
+   "pass": true,
+   "ms": 8674
+  },
+  {
+   "name": "03 星轨：候选卡 + 收缩统计",
+   "pass": true,
+   "ms": 6750
+  },
+  {
+   "name": "04 步骤级证据徽章（手册依据/AI 推测）",
+   "pass": false,
+   "error": "Page.wait_for_selector: Timeout 60000ms exceeded.\nCall log:\n  - waiting for locator(\".step-ev:not([hidden])\") to be visible\n",
+   "ms": 65944
+  },
+  {
+   "name": "05 沉浸式刷：进入/滚轮翻页/Esc 退出",
+   "pass": true,
+   "ms": 6191
+  },
+  {
+   "name": "06 沉浸式刷翻页引导",
+   "pass": true,
+   "ms": 145
+  },
+  {
+   "name": "07 模块网格 30 个工具",
+   "pass": true,
+   "ms": 777
+  },
+  {
+   "name": "08 模块表单真实校验",
+   "pass": true,
+   "ms": 689
+  },
+  {
+   "name": "09 hash 路由 #plaza/#toolbox/#me",
+   "pass": true,
+   "ms": 3806
+  },
+  {
+   "name": "10 课表示例加载",
+   "pass": true,
+   "ms": 3285
+  },
+  {
+   "name": "11 手册搜索过滤",
+   "pass": true,
+   "ms": 3610
+  },
+  {
+   "name": "12 eval 页评委自测入口",
+   "pass": true,
+   "ms": 884
+  },
+  {
+   "name": "13 隐私弹窗开关",
+   "pass": true,
+   "ms": 2365
+  },
+  {
+   "name": "14 发帖 AI 润色/降级链路",
+   "pass": true,
+   "ms": 5339
+  },
+  {
+   "name": "15 移动端 390px 无溢出 + Tab 导航",
+   "pass": true,
+   "ms": 2965
+  },
+  {
+   "name": "16 reduced-motion 星轨降级",
+   "pass": true,
+   "ms": 4785
+  }
+ ],
+ "base": "http://127.0.0.1:3099"
+}

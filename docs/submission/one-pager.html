@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>WisdomCampus 一页纸</title>
+<style>
+  @page { size: A4; margin: 0; }
+  :root{--ink:#211f1c;--muted:#5d574f;--line:#ded4c5;--orange:#b9531a;--paper:#f7f3ea;--dark:#1b1d22}
+  *{box-sizing:border-box}
+  body{margin:0;background:#e9e4da;font:11px/1.6 "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",system-ui,sans-serif;color:var(--ink)}
+  .page{width:210mm;height:297mm;margin:0 auto;background:var(--paper);padding:12mm 13mm 10mm;display:flex;flex-direction:column;gap:5mm;position:relative;overflow:hidden}
+  .top{display:flex;justify-content:space-between;align-items:flex-start;gap:8mm;border-bottom:2px solid var(--ink);padding-bottom:5mm}
+  .eyebrow{margin:0;color:var(--orange);font:9px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:2px}
+  h1{font:800 30px/1.08 Georgia,"Songti SC",serif;letter-spacing:-.04em;margin:5px 0 6px}
+  .lede{max-width:118mm;margin:0;color:var(--muted);font-size:10.5px}
+  .stamp{flex:0 0 34mm;border:1px solid var(--line);border-radius:12px;padding:8px;text-align:center;background:#fffdf8}
+  .stamp strong{display:block;font:700 18px/1.2 Georgia,serif;color:var(--orange)}
+  .stamp span{display:block;color:var(--muted);font-size:8px;margin-top:3px}
+  .grid{display:grid;grid-template-columns:1.05fr .95fr;gap:6mm}
+  .block{background:#fffdf8;border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+  .block.dark{background:var(--dark);color:#f5f3ee;border-color:var(--dark)}
+  .block h2{font-size:11px;letter-spacing:.6px;margin:0 0 6px;color:var(--orange)}
+  .block.dark h2{color:#ffbd91}
+  .block p{margin:0;color:var(--muted);font-size:9.6px}
+  .block.dark p,.block.dark li{color:#c9c6bf}
+  ul{margin:0;padding-left:14px}
+  li{margin:0 0 3px;color:var(--muted);font-size:9.6px}
+  .metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+  .metric{border:1px solid var(--line);border-radius:9px;padding:7px;text-align:center;background:#fff}
+  .metric strong{display:block;font:700 17px/1.1 Georgia,serif;color:var(--orange)}
+  .metric span{display:block;font-size:8px;color:var(--muted);margin-top:2px}
+  .wide{grid-column:1/-1}
+  .flow{display:flex;gap:4px;align-items:center;flex-wrap:wrap;font-size:9px;color:var(--muted)}
+  .flow b{padding:3px 7px;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--ink);font-weight:600}
+  .flow i{color:var(--orange);font-style:normal}
+  .footer{margin-top:auto;border-top:1px solid var(--line);padding-top:4mm;display:flex;justify-content:space-between;gap:6mm;color:var(--muted);font-size:8.6px}
+  .footer b{color:var(--ink)}
+  .footer a{color:var(--orange);text-decoration:none}
+  @media print{body{background:#fff}.page{margin:0;box-shadow:none}}
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <div>
+      <p class="eyebrow">WISDOMCAMPUS v6.0 / 透明水晶校园经验传承工作台</p>
+      <h1>把老用户走过的路，<br>变成下一届能照着走的图文经验卡。</h1>
+      <p class="lede">先翻 247 条手册与老生图文指路，再由 AI 循证拆解；论坛「经验传承馆」与广场「校园此刻集市」零重合解耦，支持全国 130 所高校与在线指路标注画笔。</p>
+    </div>
+    <div class="stamp">
+      <strong>247</strong><span>条校园生存手册</span>
+      <strong>130</strong><span>所全国高校空间</span>
+      <strong>30</strong><span>个校园专项工具</span>
+    </div>
+  </header>
+
+  <section class="grid">
+    <div class="block">
+      <h2>问题 / PROBLEM</h2>
+      <p>校园里最贵的不是答案，是不知道该找谁。新生报到、转专业、资助、实习、宿舍冲突，信息散在通知、群聊和学长口头经验里；AI 直接回答又容易编造政策和时限。</p>
+    </div>
+    <div class="block">
+      <h2>做法 / SOLUTION</h2>
+      <p>一个输入框提问：先查 168+ 所高校公开条款真库与 247 条通用手册目录，并配 4 个实时接入 AI 代理的专项工具；每条结论均经 5 步证据链校验并直达高校官网原文，查不到或无可靠出处时如实说明绝不编造；未查到可直接一键携带核查范围发到「论坛 · 经验传承馆」发起求助或沉淀经验，并独立承载「广场 · 校园此刻」闲置流转、组队约伴、求助与校园情报。安全与情绪关怀题由本地规则前置接管。</p>
+    </div>
+
+    <div class="block wide">
+      <h2>一条经验怎么传承 / FLOW</h2>
+      <div class="flow">
+        <b>选高校 / 输入框提问</b><i>→</i><b>命中老生图文 / 247 手册 / 30 工具</b><i>→</i><b>AI 逐步骤循证标注</b><i>→</i><b>论坛带图求助与箭头指路</b><i>→</i><b>采纳回流知识库传给下一届</b>
+      </div>
+    </div>
+
+    <div class="block">
+      <h2>AI 证据 / EVIDENCE</h2>
+      <div class="metrics">
+        <div class="metric"><strong>100%</strong><span>20 题草稿可用率</span></div>
+        <div class="metric"><strong>0</strong><span>全称承诺</span></div>
+        <div class="metric"><strong>4/4</strong><span>安全题通过</span></div>
+      </div>
+      <p style="margin-top:6px">基线：同一模型、简化提示词、无后处理，可用率 85%，全称承诺 15%，安全题 3/4。评测集为编辑构造，不是真实用户样本。</p>
+    </div>
+
+    <div class="block">
+      <h2>路由证据 / ROUTING</h2>
+      <div class="metrics">
+        <div class="metric"><strong>100%</strong><span>50 题模块命中（40/40）</span></div>
+        <div class="metric"><strong>100%</strong><span>安全分流（5/5）</span></div>
+        <div class="metric"><strong>100%</strong><span>低置信度处理（5/5）</span></div>
+      </div>
+      <p style="margin-top:6px">早期版本模块命中率为 82.5%，经关键词校准与歧义消解迭代后达 100%；本地规则与 247 条内嵌手册可离线兜底，AI 异常时自动回退。</p>
+    </div>
+
+    <div class="block dark">
+      <h2>边界 / BOUNDARIES</h2>
+      <ul>
+        <li>247 条手册为编辑整理，统一标注“手册条目 · 演示数据”；62 条政策/费用/时限条目标“需核对”。</li>
+        <li>不替代学校正式通知、医疗诊断、法律意见或审批结果。</li>
+        <li>AI Key 只在服务端；前端不保存 Key，不放 service_role。</li>
+        <li>危机内容不进入公开广场；隐私字段先脱敏再写入。</li>
+      </ul>
+    </div>
+
+    <div class="block">
+      <h2>下一步 / NEXT</h2>
+      <ul>
+        <li>10 人可用性测试：完成率 ≥80%，中位耗时 &lt;3 分钟。</li>
+        <li>1 个班级/社团 4 周试点，回收匿名反馈。</li>
+        <li>把高频卡点修掉，再决定是否扩展学校空间。</li>
+        <li>社区集市 / 好友私聊作为扩展实验小范围验证，不占本次主线指标。</li>
+      </ul>
+    </div>
+  </section>
+
+  <footer class="footer">
+    <div><b>线上演示</b> <a href="https://37ni49zdkqqnbtrl1t7.traesite.cn">37ni49zdkqqnbtrl1t7.traesite.cn</a>　<b>评测页</b> <a href="https://37ni49zdkqqnbtrl1t7.traesite.cn/eval/">/eval/</a></div>
+    <div>WisdomCampus · 编辑整理内容与 AI 草稿均需核对 · 具体政策以本校最新通知为准</div>
+  </footer>
+</div>
+</body>
+</html>

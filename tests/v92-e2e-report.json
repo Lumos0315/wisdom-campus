@@ -1,0 +1,164 @@
+{
+  "checks": {
+    "N_06_robots_txt": {
+      "status": 200,
+      "has_rules": true,
+      "pass": true
+    },
+    "N_04_meta_no_stale_count": {
+      "desc": "全国高校公开政策循证检索与对比工作台：覆盖全国 170+ 所高校、实时更新的公开条款库，查得到直达官网原文，查不到如实说明绝不编造。",
+      "og": "覆盖全国 170+ 所高校、实时更新的公开条款库，查得到直达官网原文，查不到如实说明绝不编造。",
+      "pass": true
+    },
+    "P2_03_home_domain_consistent": {
+      "has_scau_domain": true,
+      "has_scau_name": true,
+      "has_tibet_in_choreo": false,
+      "pass": true
+    },
+    "P0_02_refusal_help_flow": {
+      "has_help_btn": true,
+      "has_school_diff_header": true,
+      "dlg_title": "西藏大学 宿舍能不能养猫",
+      "dlg_school": "西藏大学",
+      "dlg_type": "help",
+      "dlg_has_mode_notice": true,
+      "forum_shows_help_unsolved": true,
+      "plaza_help_filter_finds_post": true,
+      "plaza_has_mode_notice": true,
+      "pass": true
+    },
+    "N_01_cloud_forum_newlines_and_scope": {
+      "forum_cards_count": 6,
+      "has_literal_backslash_n": false,
+      "has_scope_all_label": true,
+      "has_scau_seed": true,
+      "pass": true
+    },
+    "P1_03_P2_01_zju_settle_and_header": {
+      "header_shows_query_vs_current": true,
+      "settle_school": "浙江大学",
+      "has_origin_hint": true,
+      "archive_hash": "#ask?q=pa-mxdxwttb-4wz",
+      "pass": true
+    },
+    "P1_08_archive_and_replay": {
+      "record_has_fields": true,
+      "offline_deeplink_restored": true,
+      "me_shows_local_only_and_export": true,
+      "offline_snap_dialog_works": true,
+      "pass": true
+    },
+    "P2_06_offline_skip_error": {
+      "shows_error_not_skeleton": true,
+      "pass": true
+    },
+    "P0_03_schedules_honest_and_dynamic": {
+      "scau_diff_from_thu": true,
+      "has_demo_seed_badge": true,
+      "no_fake_social_proof": true,
+      "pass": true
+    },
+    "N_03_topic_counts_consistent": {
+      "home_q44_count": 152,
+      "map_q44_btn": "四六级报名 (152校)",
+      "map_q44_count": 152,
+      "timeline_q44_btn": "四六级报名 (152校)",
+      "timeline_q44_count": 152,
+      "map_badge": "实录 152 所高校 · 4 类口径",
+      "pass": true
+    },
+    "P0_04_timeline_1440": {
+      "display": "flex",
+      "trackW": 1176,
+      "nodeCount": 8,
+      "totalItems": 151,
+      "rightBlank": 0,
+      "scrollW": 1796,
+      "pass": true
+    },
+    "P0_06_P1_07_diff": {
+      "no_66_topics": true,
+      "anchor_top_px": 432,
+      "pass": true
+    },
+    "P0_06_P1_06_handbook_scau": {
+      "total": 114,
+      "sumSubs": 114,
+      "hasOtherPill": true,
+      "has552Days": false,
+      "firstCardHasHistorical": true,
+      "firstCardHasFutureReview": false,
+      "firstCardSample": "\n      \n      \n        \n          \n            华南农业大学\n            #Q001\n            A 级\n            \n             4 源互证升 A\n            \n    \n      \n      历史版本（2025 年）· 仅供对照\n    \n  ",
+      "pass": true
+    },
+    "P0_07_P2_04_pdf_scau": {
+      "toast": "已成功导出 华南农业大学-新生入学生存包-WisdomCampus-v9.2.0.pdf（收录 114 条 · 整理为 48 条指南，共 22 页）",
+      "pages": 22,
+      "lastPageCardCount": 3,
+      "bytes": 4334515,
+      "mb": 4.13,
+      "under_5mb": true,
+      "pass": true
+    },
+    "N_02_transparency_decay_layers": {
+      "layerCounts": [
+        9,
+        90,
+        34,
+        114
+      ],
+      "sum": 247,
+      "text": "运营层（食堂/快递/场馆/日常运营）\n45 天保鲜期 · 9 篇目录 (4%)（另含 5 项时刻表模板）\n年度层（选课/四六级/奖学金/转专业）\n180 天保鲜期 · 90 篇目录 (36%)\n届别层（新生报到/迎新/毕业离校）\n270 天保鲜期 · 34 篇目录 (14%)\n长期层（学习方法/沟通/学术与心智规范）\n365 天保鲜期 · 114 篇目录 (46%)\n\n以上四层合计 247 篇通用手册目录（运营层 9 + 年度层 90 + 届别层 34 + 长期层 114 = 247）。",
+      "overflow": false,
+      "pass": true
+    },
+    "P2_05_eval_transparency": {
+      "casesRows": 20,
+      "failureCards": 4,
+      "boundaryCards": 3,
+      "hasDownloadLink": true,
+      "hasInternalNote": true,
+      "overflow": false,
+      "pass": true
+    },
+    "R14_tablet_768_nav": {
+      "navLinksDisplay": "flex",
+      "tabbarDisplay": "none",
+      "scrollW": 768,
+      "innerW": 768,
+      "pass": true
+    },
+    "P0_04_timeline_375": {
+      "flexDir": "column",
+      "ratio": 1,
+      "scrollW": 375,
+      "innerW": 375,
+      "pass": true
+    },
+    "P1_10_mobile_375_result": {
+      "stepsCollapsedByDefault": true,
+      "stepsBoxHeight": 46,
+      "leadVisibleInViewport": true,
+      "firstCardTop": 1044,
+      "scrollW": 375,
+      "innerW": 375,
+      "pass": true
+    }
+  },
+  "console_errors": [],
+  "page_errors": [],
+  "offline_expected_console_errors": [
+    "Failed to load resource: net::ERR_INTERNET_DISCONNECTED",
+    "Failed to load resource: net::ERR_INTERNET_DISCONNECTED",
+    "Failed to load resource: net::ERR_INTERNET_DISCONNECTED",
+    "Failed to load resource: net::ERR_INTERNET_DISCONNECTED"
+  ],
+  "summary": {
+    "passed_checks": 19,
+    "total_checks": 19,
+    "page_errors": 0,
+    "console_errors": 0,
+    "all_passed": true
+  }
+}

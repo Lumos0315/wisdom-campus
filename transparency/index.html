@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="zh-Hans" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>公开透明账本 · WisdomCampus</title>
+  <meta name="description" content="WisdomCampus 公开透明账本：实时呈现全国高校公开条款数字说明、保鲜周期、近 7 天匿名使用统计与隐私数据清单。">
+  <meta name="theme-color" content="#F7F6F2">
+  <link rel="icon" href="../assets/brand-mark-v7-64.png" type="image/png" sizes="64x64">
+  <link rel="preconnect" href="https://fonts.loli.net" crossorigin>
+  <link rel="stylesheet" href="https://fonts.loli.net/css2?family=Noto+Serif+SC:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap" media="print" onload="this.media='all'">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('wc-theme-v9');
+        var csMeta = document.querySelector('meta[name="color-scheme"]');
+        if (saved === 'dark' || saved === 'light') {
+          if (csMeta) csMeta.setAttribute('content', saved);
+          document.documentElement.setAttribute('data-theme', saved);
+        } else {
+          var isDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+        }
+        var cur = document.documentElement.getAttribute('data-theme');
+        var tcMeta = document.querySelector('meta[name="theme-color"]');
+        if (tcMeta) tcMeta.setAttribute('content', cur === 'dark' ? '#121210' : '#F7F6F2');
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <a href="#tpMain" class="skip-link">跳到主要内容</a>
+
+  <div class="wc-shell">
+    <header class="wc-nav-wrap" id="wcSubNav"></header>
+
+    <main class="wc-main page-shell-pad" id="tpMain" tabindex="-1">
+      <div class="wc-container" style="display:flex;flex-direction:column;gap:32px;">
+        <header style="display:flex;flex-direction:column;gap:12px;">
+          <span class="editorial-kicker"><span class="editorial-kicker-dot"></span>公开透明账本 · 单一真相源</span>
+          <h1 class="heading-1">把每条数据的来源、口径与隐私边界摊开</h1>
+          <p class="body-2 muted" style="max-width:62ch;">
+            本页与主站共用同一份数据指标源。所有条目数、高校数与多校议题数均实时读取自公开政策库，绝不隐藏统计口径，绝不编造虚假数据。
+          </p>
+          <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;">
+            <span class="badge accent" id="tpDataMode" style="white-space:normal;max-width:100%;">正在对齐实时高校数据库…</span>
+            <span class="caption-4 mono" id="tpUpdated">更新时间：—</span>
+          </div>
+        </header>
+
+        <!-- H-5：真实使用统计（零问题原文、零个人信息） -->
+        <section class="wc-card" aria-label="近 7 天匿名使用统计" style="display:flex;flex-direction:column;gap:8px;border-color:var(--accent-border);">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <span class="badge accent">真实匿名使用统计</span>
+            <span class="caption-4">不保存提问原文 · 不采集任何个人身份</span>
+          </div>
+          <p class="heading-5" id="tpUsage7dLine">正在读取近 7 天匿名提问汇总。</p>
+          <p class="caption-4" id="tpUsage7dNote">仅统计提问时间、识别出的高校、议题编号与是否拒答四项匿名指标。</p>
+        </section>
+
+        <!-- 核心单一真源数字格 -->
+        <section class="subpage-kpi-grid" aria-label="核心公开指标">
+          <article class="subpage-kpi-card">
+            <span class="caption-3">公开有效条款（条目）</span>
+            <strong class="subpage-kpi-val mono" id="kAnswers">—</strong>
+            <span class="caption-4">每条附来源类型、日期与可信等级</span>
+          </article>
+          <article class="subpage-kpi-card">
+            <span class="caption-3">覆盖全国高校</span>
+            <strong class="subpage-kpi-val mono" id="kSchools">—</strong>
+            <span class="caption-4">可按校名单独检索或跨校对照</span>
+          </article>
+          <article class="subpage-kpi-card">
+            <span class="caption-3">多校对比议题</span>
+            <strong class="subpage-kpi-val mono" id="kTopics">—</strong>
+            <span class="caption-4">同一问题并排比较各校不同规定</span>
+          </article>
+          <article class="subpage-kpi-card">
+            <span class="caption-3">通用手册目录</span>
+            <strong class="subpage-kpi-val mono" id="kCatalog">247</strong>
+            <span class="caption-4">随包内置通用解题框架（非单校官网）</span>
+          </article>
+          <article class="subpage-kpi-card">
+            <span class="caption-3">校园场景入口</span>
+            <strong class="subpage-kpi-val mono" id="kScenarios">6</strong>
+            <span class="caption-4">首页按生活情境划分的分步引导</span>
+          </article>
+          <article class="subpage-kpi-card">
+            <span class="caption-3">真实 AI 专项工具</span>
+            <strong class="subpage-kpi-val mono" id="kTools">4</strong>
+            <span class="caption-4">全部实时接入 AI 代理推理</span>
+          </article>
+        </section>
+
+        <!-- D-2：数字说明 -->
+        <section class="wc-card" id="metrics-definition" aria-label="数字说明" style="display:flex;flex-direction:column;gap:16px;">
+          <div>
+            <h2 class="heading-2">数字说明</h2>
+            <p class="body-6 muted" style="margin-top:8px;">为避免不同页面对同一概念理解产生歧义，下面写明本站每一项核心数字的精确含义：</p>
+          </div>
+          <div class="subpage-def-grid">
+            <article class="subpage-def-item">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <strong class="title-3">条目</strong>
+                <span class="badge accent mono" id="defAnswersVal">同步中</span>
+              </div>
+              <p class="body-6 muted">一条带来源说明和发布/收录日期的高校公开条款（仅统计未废止的当前有效版本）。</p>
+            </article>
+            <article class="subpage-def-item">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <strong class="title-3">多校议题</strong>
+                <span class="badge accent mono" id="defTopicsVal">同步中</span>
+              </div>
+              <p class="body-6 muted">多所学校都有明确规定、可以放在一起并排对比差异的同一类校园问题（如四六级报名、转专业、缓考）。手册页分类筛选默认展示 10 个高频分类，可展开其余具名分类，各类之和严格等于总条目数。</p>
+            </article>
+            <article class="subpage-def-item">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <strong class="title-3">手册目录</strong>
+                <span class="badge mono" id="defCatalogVal">247 篇</span>
+              </div>
+              <p class="body-6 muted">覆盖大学常见事务的通用解题指南目录，共 247 篇；仅作步骤参考，不冒充单校官方文件。</p>
+            </article>
+            <article class="subpage-def-item">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <strong class="title-3">场景</strong>
+                <span class="badge mono" id="defScenariosVal">6 个</span>
+              </div>
+              <p class="body-6 muted">首页按大学生活真实情境划分的 6 个零门槛入口，每个入口直接关联对应官方条款。</p>
+            </article>
+          </div>
+        </section>
+
+        <!-- 保鲜周期分布 -->
+        <section class="wc-card" aria-label="知识保鲜周期分类" style="display:flex;flex-direction:column;gap:16px;">
+          <div>
+            <h2 class="heading-2">知识保鲜周期分层</h2>
+            <p class="body-6 muted" style="margin-top:8px;">不同校园规则的变化速度不同：时刻表按 45 天监测，年度教务规则按 180 天监测，届别事务按 270 天监测，长期规范按 365 天监测。</p>
+          </div>
+          <div id="decayBars" style="display:flex;flex-direction:column;gap:16px;"></div>
+        </section>
+
+        <!-- F-2：S3 隐私与数据留存清单（640px 以下自动卡片化，375px 零横向滚动） -->
+        <section class="wc-card" id="data-manifest" aria-label="隐私与数据留存清单" style="display:flex;flex-direction:column;gap:16px;">
+          <div>
+            <h2 class="heading-2">数据清单：我们存什么、绝不存什么</h2>
+            <p class="body-6 muted" style="margin-top:8px;">游客默认零注册使用；如选择绑定账号仅支持邮箱，绝不向学生索要手机号、身份证号或真实学号。</p>
+          </div>
+          <table class="wc-responsive-table">
+            <thead>
+              <tr>
+                <th>数据类型</th>
+                <th>留存位置</th>
+                <th>公开可见性</th>
+                <th>用户控制权与边界</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td data-label="数据类型"><strong>手机号 / 身份证号 / 真实学号</strong></td>
+                <td data-label="留存位置"><span class="badge grade-d">绝不收集</span></td>
+                <td data-label="公开可见性">永不收集与展示</td>
+                <td data-label="用户控制权与边界">仅支持邮箱绑定；发帖、提问与群聊打捞均在发前自动脱敏抹除</td>
+              </tr>
+              <tr>
+                <td data-label="数据类型"><strong>匿名提问统计</strong></td>
+                <td data-label="留存位置"><span class="badge grade-a">聚合统计表</span></td>
+                <td data-label="公开可见性">仅展示近 7 天总次数与学校数</td>
+                <td data-label="用户控制权与边界">只记录时间、学校、议题编号和是否拒答，绝不保存问题原文或个人标识</td>
+              </tr>
+              <tr>
+                <td data-label="数据类型"><strong>认证记录 / 纠错记录 / 问题档案</strong></td>
+                <td data-label="留存位置"><span class="badge grade-b">仅本机浏览器</span></td>
+                <td data-label="公开可见性">仅本人设备可见</td>
+                <td data-label="用户控制权与边界">纠错与认证记录目前只保存在本机，暂未同步到网络；可在「我的档案」一键清空</td>
+              </tr>
+              <tr>
+                <td data-label="数据类型"><strong>智能课表数据</strong></td>
+                <td data-label="留存位置"><span class="badge grade-b">默认仅内存</span></td>
+                <td data-label="公开可见性">不上传公共服务器</td>
+                <td data-label="用户控制权与边界">本机暂存开关默认关闭，取消勾选立即清除本机存储</td>
+              </tr>
+              <tr>
+                <td data-label="数据类型"><strong>AI 模型密钥</strong></td>
+                <td data-label="留存位置"><span class="badge grade-a">服务端环境变量</span></td>
+                <td data-label="公开可见性">绝不进入前端代码</td>
+                <td data-label="用户控制权与边界">全部经服务端代理转发调用，并配有每设备每日防刷限额</td>
+              </tr>
+              <tr>
+                <td data-label="数据类型"><strong>危机与情绪求助内容</strong></td>
+                <td data-label="留存位置"><span class="badge grade-d">严禁上传入库</span></td>
+                <td data-label="公开可见性">不进社区、不外发 AI</td>
+                <td data-label="用户控制权与边界">本地安全规则前置接管，直接展示 24 小时免费心理援助热线 12356</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <!-- 本机核验流水 -->
+        <section class="wc-card" aria-label="本机核验与纠错记录" style="display:flex;flex-direction:column;gap:16px;">
+          <div>
+            <h2 class="heading-2">本机核验与纠错记录</h2>
+            <p class="body-6 muted" style="margin-top:8px;">你在站内点击「本校认证对」或提交「纠错」后会实时显示在此处。</p>
+          </div>
+          <div id="recentLogs"></div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="wc-footer" id="wcSubFooter" aria-label="站点信息与公开账本"></footer>
+  </div>
+
+  <script src="../js/handbook-seed.js"></script>
+  <script src="../js/community-config.js"></script>
+  <script src="../js/metabolism.js"></script>
+  <script type="module" src="../src/transparency-page.js"></script>
+</body>
+</html>

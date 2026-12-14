@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-Hans" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>WisdomCampus｜问校规，直接给你官网原文</title>
+  <meta name="description" content="全国高校公开校规检索与对比：覆盖全国 365 所高校的公开规定，查得到直接给你官网原文与核验日期，查不到如实说明。">
+  <link rel="canonical" href="https://37ni49zdkqqnbtrl1t7.traesite.cn/">
+  <meta name="theme-color" content="#F7F6F2">
+  <meta property="og:site_name" content="WisdomCampus">
+  <meta property="og:url" content="https://37ni49zdkqqnbtrl1t7.traesite.cn/">
+  <meta property="og:title" content="WisdomCampus｜问校规，直接给你官网原文">
+  <meta property="og:description" content="覆盖全国 365 所高校的公开规定，查得到直达官网原文，查不到如实说明。">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="https://37ni49zdkqqnbtrl1t7.traesite.cn/assets/og-cover-v9.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="WisdomCampus · 全国 365 所高校公开校规批注本">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="WisdomCampus｜问校规，直接给你官网原文">
+  <meta name="twitter:description" content="覆盖全国 365 所高校的公开规定，查得到直达官网原文，查不到如实说明。">
+  <meta name="twitter:image" content="https://37ni49zdkqqnbtrl1t7.traesite.cn/assets/og-cover-v9.png">
+  <link rel="icon" href="./assets/brand-mark-v7-64.png" type="image/png" sizes="64x64">
+  <link rel="preconnect" href="https://fonts.loli.net" crossorigin>
+  <link rel="stylesheet" href="https://fonts.loli.net/css2?family=Noto+Serif+SC:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap" media="print" onload="this.media='all'">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('wc-theme-v9');
+        var csMeta = document.querySelector('meta[name="color-scheme"]');
+        if (saved === 'dark' || saved === 'light') {
+          if (csMeta) csMeta.setAttribute('content', saved);
+          document.documentElement.setAttribute('data-theme', saved);
+        } else {
+          var isDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+        }
+        var cur = document.documentElement.getAttribute('data-theme');
+        var tcMeta = document.querySelector('meta[name="theme-color"]');
+        if (tcMeta) tcMeta.setAttribute('content', cur === 'dark' ? '#121210' : '#F7F6F2');
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <a href="#wcMain" class="skip-link">跳到主要内容</a>
+
+  <div class="wc-shell">
+    <div class="nav-sentinel" id="wcNavSentinel" aria-hidden="true"></div>
+
+    <!-- 悬浮胶囊顶栏 -->
+    <header class="wc-nav-wrap" id="wcNavWrap" style="min-height:64px;"></header>
+
+    <!-- 移动全高导航抽屉 -->
+    <aside class="mobile-drawer" id="wcMobileDrawer" aria-label="移动端完整导航" aria-hidden="true"></aside>
+
+    <!-- 主视口（首帧锁定最小高度，彻底消除页脚上浮导致的 CLS 跳动） -->
+    <main class="wc-main" id="wcMain" tabindex="-1" style="min-height:100vh;"></main>
+
+    <!-- 极简页脚：主路径一行 + 法务与状态一行 -->
+    <footer class="wc-footer" aria-label="站点信息">
+      <div class="wc-container">
+        <div class="wc-footer-top">
+          <div class="wc-footer-brand">
+            <span class="wc-brand-mark" aria-hidden="true">知<sup class="wc-brand-sup">1</sup></span>
+            <span class="wc-footer-wordmark">WisdomCampus</span>
+            <span class="caption-4" id="footerLiveMeta">正在同步高校公开规定…</span>
+          </div>
+
+          <nav class="wc-footer-links" aria-label="底部快捷入口">
+            <button type="button" data-footer-nav="ask">查政策</button>
+            <button type="button" data-footer-nav="discover" data-footer-tab="map">比学校</button>
+            <button type="button" data-footer-nav="handbook" id="footerHandbookBtn">政策手册与 AI 工具</button>
+            <button type="button" data-footer-nav="forum">问学长</button>
+            <button type="button" data-footer-nav="timetable">单双周课表</button>
+            <button type="button" data-footer-nav="me">我的</button>
+          </nav>
+        </div>
+
+        <div class="wc-footer-bottom">
+          <div class="wc-footer-legal">
+            <a href="./transparency/" target="_blank" rel="noopener">公开透明账本</a>
+            <a href="./eval/" target="_blank" rel="noopener">回答评测报告</a>
+            <button type="button" id="footerPrivacyBtn">隐私与数据说明</button>
+            <button type="button" id="footerTermsBtn">来源口径与免责声明</button>
+          </div>
+          <span class="caption-5">
+            WisdomCampus <span class="mono" id="footerVersionTag"></span> · 断网时只显示已缓存的内容
+          </span>
+        </div>
+      </div>
+    </footer>
+
+    <!-- 手机端固定 4 入口底部导航 -->
+    <nav class="wc-tabbar" id="wcTabbar" aria-label="手机底部导航"></nav>
+  </div>
+
+  <!-- 右侧原文检验抽屉挂载槽 -->
+  <div id="wcInspectorRoot" aria-live="polite"></div>
+
+  <noscript>
+    <div style="padding:20px;background:#F7F6F2;color:#161513;font-size:14px;">请启用 JavaScript 以使用 WisdomCampus 的高校规定查询与对比功能。</div>
+  </noscript>
+
+  <!-- 纯数据与安全脱敏底座脚本 -->
+  <script src="./js/modules.js"></script>
+  <script src="./js/guides.js"></script>
+  <script src="./js/ai-config.js"></script>
+  <script src="./js/community-config.js"></script>
+  <script src="./js/core.js"></script>
+  <script src="./js/metabolism.js"></script>
+  <script src="./js/living-modules.js"></script>
+  <script src="./js/handbook-seed.js"></script>
+
+  <!-- Vite 模块化主入口 -->
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

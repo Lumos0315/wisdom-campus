@@ -1,0 +1,276 @@
+{
+  "checks": {
+    "C2_quick_stats_ms": 3074,
+    "C1_full_load_ms": 24217,
+    "C1_downloaded_rows": 14765,
+    "C1_superseded_filtered": true,
+    "C4_heavy_libs_on_home": [],
+    "I9_workbench_fixed_3_schools": true,
+    "C3_second_load_ms": 1003,
+    "C3_second_bulk_reqs": 0,
+    "I5_sample1_utibet_cat_refusal": true,
+    "A8_reverse_prefill_scau": true,
+    "F1_desktop_title_visible": true,
+    "I6_chain_collapsed_by_default": true,
+    "I8_chain_5_steps_unified": true,
+    "I5_sample2_scau_answered": true,
+    "I10_dialog_focus_and_esc": true,
+    "I10_keyboard_only_search": true,
+    "G1_tool_card_count": 4,
+    "F6_forum_honest_empty": true,
+    "I3_transparency_unified_chrome": true,
+    "D2_transparency_definitions": true,
+    "H5_transparency_7d_stats": true,
+    "I3_eval_unified_chrome": true,
+    "F3_tablet_6_cards_consistent": true,
+    "I7_tablet_single_nav": true,
+    "F4_mobile_tap_targets_44px": true,
+    "F4_samples": [
+      {
+        "sel": "#heroScopeBtn",
+        "h": 44
+      },
+      {
+        "sel": "#heroAskBtn",
+        "h": 44
+      },
+      {
+        "sel": ".hero-sample-btn",
+        "h": 44
+      },
+      {
+        "sel": ".hero-sample-btn",
+        "h": 44
+      },
+      {
+        "sel": ".hero-sample-btn",
+        "h": 44
+      }
+    ],
+    "F1_mobile_title_not_occluded": true,
+    "I6_mobile_answer_within_1_5_screens": true,
+    "mob_res_metrics": {
+      "headY": 77,
+      "leadY": 407
+    },
+    "F7_no_js_visible": true
+  },
+  "hygiene": [
+    {
+      "label": "home-1440",
+      "viewport_w": 1440,
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "overflow_px": 0,
+      "bad_tokens": [],
+      "emojis": [],
+      "ok": true
+    },
+    {
+      "label": "result-1440",
+      "viewport_w": 1440,
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "overflow_px": 0,
+      "bad_tokens": [],
+      "emojis": [],
+      "ok": true
+    },
+    {
+      "label": "tools-1440",
+      "viewport_w": 1440,
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "overflow_px": 0,
+      "bad_tokens": [],
+      "emojis": [],
+      "ok": true
+    },
+    {
+      "label": "forum-1440",
+      "viewport_w": 1440,
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "overflow_px": 0,
+      "bad_tokens": [],
+      "emojis": [],
+      "ok": true
+    },
+    {
+      "label": "transparency-1440",
+      "viewport_w": 1440,
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "overflow_px": 0,
+      "bad_tokens": [],
+      "emojis": [],
+      "ok": true
+    },
+    {
+      "label": "eval-1440",
+      "viewport_w": 1440,
+      "scrollWidth": 1440,
+      "clientWidth": 1440,
+      "overflow_px": 0,
+      "bad_tokens": [],
+      "emojis": [],
+      "ok": true
+    },
+    {
+      "label": "home-768",
+      "viewport_w": 768,
+      "scrollWidth": 768,
+      "clientWidth": 768,
+      "overflow_px": 0,
+      "bad_tokens": [],
+      "emojis": [],
+      "ok": true
+    },
+    {
+      "label": "result-768",
+      "viewport_w": 768,
+      "scrollWidth": 768,
+      "clientWidth": 768,
+      "overflow_px": 0,
+      "bad_tokens": [],
+      "emojis": [],
+      "ok": true
+    },
+    {
+      "label": "forum-768",
+      "viewport_w": 768,
+      "scrollWidth": 768,
+      "clientWidth": 768,
+      "overflow_px": 0,
+      "bad_tokens": [],
+      "emojis": [],
+      "ok": true
+    },
+    {
+      "label": "tools-768",
+      "viewport_w": 768,
+      "scrollWidth": 768,
+      "clientWidth": 768,
+      "overflow_px": 0,
+      "bad_tokens": [],
+      "emojis": [],
+      "ok": true
+    },
+    {
+      "label": "transparency-768",
+      "viewport_w": 768,
+      "scrollWidth": 768,
+      "clientWidth": 768,
+      "overflow_px": 0,
+      "bad_tokens": [],
+      "emojis": [],
+      "ok": true
+    },
+    {
+      "label": "home-375",
+      "viewport_w": 375,
+      "scrollWidth": 375,
+      "clientWidth": 375,
+      "overflow_px": 0,
+      "bad_tokens": [],
+      "emojis": [],
+      "ok": true
+    },
+    {
+      "label": "result-375",
+      "viewport_w": 375,
+      "scrollWidth": 375,
+      "clientWidth": 375,
+      "overflow_px": 0,
+      "bad_tokens": [],
+      "emojis": [],
+      "ok": true
+    },
+    {
+      "label": "forum-375",
+      "viewport_w": 375,
+      "scrollWidth": 375,
+      "clientWidth": 375,
+      "overflow_px": 0,
+      "bad_tokens": [],
+      "emojis": [],
+      "ok": true
+    },
+    {
+      "label": "tools-375",
+      "viewport_w": 375,
+      "scrollWidth": 375,
+      "clientWidth": 375,
+      "overflow_px": 0,
+      "bad_tokens": [],
+      "emojis": [],
+      "ok": true
+    },
+    {
+      "label": "transparency-375",
+      "viewport_w": 375,
+      "scrollWidth": 375,
+      "clientWidth": 375,
+      "overflow_px": 0,
+      "bad_tokens": [],
+      "emojis": [],
+      "ok": true
+    },
+    {
+      "label": "eval-375",
+      "viewport_w": 375,
+      "scrollWidth": 375,
+      "clientWidth": 375,
+      "overflow_px": 0,
+      "bad_tokens": [],
+      "emojis": [],
+      "ok": true
+    }
+  ],
+  "screenshots": [
+    "01-home-1440x900.png",
+    "17-og-cover-1200x630.png",
+    "16-home-dark-1440x900.png",
+    "02-result-1440x900.png",
+    "05-tools-1440x900.png",
+    "04-forum-1440x900.png",
+    "03-transparency-1440x900.png",
+    "06-home-768x1024.png",
+    "07-result-768x1024.png",
+    "09-forum-768x1024.png",
+    "10-tools-768x1024.png",
+    "08-transparency-768x1024.png",
+    "11-home-375x812.png",
+    "12-result-375x812.png",
+    "14-forum-375x812.png",
+    "15-tools-375x812.png",
+    "13-transparency-375x812.png"
+  ],
+  "console_errors": [],
+  "pdf": {
+    "scau": {
+      "school": "华南农业大学",
+      "filename": "华南农业大学-新生入学生存包-WisdomCampus-v9.1.0.pdf",
+      "size_bytes": 9686111,
+      "total_pages": 26,
+      "toast": "正在生成「华南农业大学」新生入学包 PDF…\n已成功导出 华南农业大学-新生入学生存包-WisdomCampus-v9.1.0.pdf（收录 114 条 · 整理为 48 条指南，共 26 页）",
+      "captured_pages": [
+        "pdf-scau-p1.jpg",
+        "pdf-scau-p2.jpg",
+        "pdf-scau-p3.jpg"
+      ]
+    },
+    "utibet": {
+      "school": "西藏大学",
+      "filename": "西藏大学-新生入学生存包-WisdomCampus-v9.1.0.pdf",
+      "size_bytes": 5735939,
+      "total_pages": 17,
+      "toast": "正在生成「西藏大学」新生入学包 PDF…\n已成功导出 西藏大学-新生入学生存包-WisdomCampus-v9.1.0.pdf（收录 114 条 · 整理为 39 条指南，共 17 页）",
+      "captured_pages": [
+        "pdf-utibet-p1.jpg",
+        "pdf-utibet-p2.jpg",
+        "pdf-utibet-p3.jpg"
+      ]
+    }
+  }
+}
