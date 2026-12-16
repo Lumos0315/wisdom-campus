@@ -125,7 +125,7 @@ export function mountSchoolScoreBoard(container) {
                     <strong class="tabular ${s.score >= 80 ? 'text-accent' : ''}">${s.score}</strong>
                     <span class="caption-5">/100</span>
                   </td>
-                  <td data-label="公开规定" class="tabular">${s.total} 条</td>
+                  <td data-label="本校直达 / 总问数" class="tabular">${s.direct != null ? s.direct : s.linkCount} 条 / 共 ${s.total} 问</td>
                   <td data-label="来源结构">${renderAbSegmentBar(s.aCount, s.bCount, s.total)}</td>
                   <td data-label="官网链接">
                     <div class="row-sm">

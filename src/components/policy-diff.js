@@ -7,7 +7,7 @@
 import { appState, bus, esc } from '../lib/bus.js';
 import { fetchTopicSliceFast, getActiveAnswers, getSchoolCompletenessList, getTitleByNo, isHandbookCacheLive, loadAllHandbookAnswers } from '../lib/handbook-db.js';
 import { iconSvg } from '../lib/icons.js';
-import { extractDomain, renderAnnotatedSkeleton, renderHighlightText } from './annotation-ui.js';
+import { describeSourceLink, describeSourceUnit, extractDomain, renderAnnotatedSkeleton, renderHighlightText } from './annotation-ui.js';
 import { renderEmptyState, showToast } from './feedback.js';
 import { openEvidenceInspector } from './inspector-drawer.js';
 import { renderTrafficLight } from './traffic-light.js';
@@ -17,8 +17,29 @@ const FAST_DIFF_TOPICS = [44, 14, 42, 74, 125, 236, 238];
 function extractDimension(text, kind) {
   const s = String(text || '');
   if (kind === 'numbers') {
-    const matches = s.match(/(?:\d+(?:\.\d+)?\s*(?:元|%|分|学分|天|周|小时|个工作日|次|门|学年)|零门槛|免费|不限|未设补考|不组织)/g);
-    return matches ? Array.from(new Set(matches)).slice(0, 4).join(' / ') : '原文未列明具体数字';
+    const out = [];
+    const add = (v) => { if (v && !out.includes(v)) out.push(v); };
+    const numRe = /(?:\d+(?:\.\d+)?\s*(?:元|%|分|学分|天|周|小时|个工作日|次|门|学年)|零门槛|免费|不限)/g;
+    (s.match(numRe) || []).forEach(add);
+    // 否定限定必须与具体对象绑定（例如「口试(CET-SET)：校内一般不组织」），绝不输出裸「不组织」
+    const negRe = /(校内一般不组织|不组织|不开放|不允许|不设|未设|暂不组织|暂不开放|不开设|不受理)(?:\s*([A-Za-z0-9\-—（）()]{2,12}|[\u4e00-\u9fa5]{2,10}))?/g;
+    let m;
+    while ((m = negRe.exec(s)) !== null) {
+      const verb = m[1];
+      const obj = String(m[2] || '').trim();
+      const start = s.lastIndexOf('。', m.index) + 1;
+      const endIdx = s.indexOf('。', m.index);
+      const clause = s.slice(start, endIdx === -1 ? s.length : endIdx + 1);
+      let scope = '';
+      if (/口试|CET-?SET/i.test(clause)) scope = '口试(CET-SET)';
+      else if (/笔试|CET-?[46]/i.test(clause)) scope = '笔试(CET-4/6)';
+      else if (/补考/.test(clause)) scope = '补考';
+      else if (/重修/.test(clause)) scope = '重修';
+      const objRedundant = obj && scope && scope.replace(/[()\-/A-Za-z0-9]/g, '').includes(obj.replace(/[()\-/A-Za-z0-9]/g, ''));
+      if (scope) add(`${scope}：${verb}${obj && !objRedundant ? ` ${obj}` : ''}`);
+      else if (obj) add(`${obj}：${verb}`);
+    }
+    return out.length ? out.slice(0, 4).join(' / ') : '原文未列明具体数字';
   }
   if (kind === 'portal') {
     const matches = s.match(/(?:教务系统|教务处|学生处|学工系统|宿管|辅导员|学院教务办|cet-bm\.neea\.edu\.cn|小程序|服务大厅|研究生院|校医院)/g);
@@ -172,6 +193,8 @@ export function mountPolicyDiffStudio(container, initial = {}) {
             const nums = extractDimension(row.answer, 'numbers');
             const portals = extractDimension(row.answer, 'portal');
             const dom = extractDomain(row.source_url) || row.source_type || '学校官网';
+            const unit = describeSourceUnit(row.source_url, row.school) || dom;
+            const srcLink = describeSourceLink(row);
 
             return `
               <article class="diff-col-card">
@@ -201,10 +224,10 @@ export function mountPolicyDiffStudio(container, initial = {}) {
                 ${row.caveat ? `<div class="ev-card-caveat"><strong>适用范围：</strong>${esc(row.caveat)}</div>` : ''}
 
                 <footer class="row-between mt-auto pt-sm border-t">
-                  <span class="caption-5 mono truncate">${esc(dom)}</span>
+                  <span class="caption-5 mono truncate" title="${esc(dom)}">${esc(unit)}</span>
                   <div class="row-sm shrink-0">
                     <button type="button" class="btn link caption-4" data-diff-inspect="${esc(row.id)}">看全文</button>
-                    ${row.source_url ? `<a class="btn link caption-4" href="${esc(row.source_url)}" target="_blank" rel="noopener noreferrer" title="${row.sourceIsBareHomepage ? '只给到学校官网首页，未定位具体条款页' : '打开官网原文'}">${row.sourceIsBareHomepage ? '官网首页' : '官网'} ${iconSvg('arrow-up-right', 'sm')}</a>` : ''}
+                    ${srcLink ? `<a class="btn link caption-4" href="${esc(srcLink.href)}" target="_blank" rel="noopener noreferrer" title="${esc(srcLink.title)}">${esc(srcLink.short)} ${iconSvg('arrow-up-right', 'sm')}</a>` : ''}
                   </div>
                 </footer>
               </article>

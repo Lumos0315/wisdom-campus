@@ -236,7 +236,15 @@ export function mountHeroWorkbench(container) {
 
     container.querySelectorAll('[data-wb-topic]').forEach(btn => {
       btn.addEventListener('click', () => {
-        activeNo = Number(btn.getAttribute('data-wb-topic'));
+        const nextNo = Number(btn.getAttribute('data-wb-topic'));
+        if (nextNo === activeNo) return;
+        activeNo = nextNo;
+        // 立即同步选中态与 aria-selected，辅助技术无需等待异步重绘
+        container.querySelectorAll('[data-wb-topic]').forEach(b => {
+          const on = Number(b.getAttribute('data-wb-topic')) === activeNo;
+          b.classList.toggle('on', on);
+          b.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
         render();
       });
     });

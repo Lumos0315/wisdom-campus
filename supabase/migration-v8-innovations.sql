@@ -84,3 +84,11 @@ insert into public.source_trust_scores (source_domain, score, reason) values
   ('zhihu.com', 52, '知乎校园经验讨论'),
   ('tieba.baidu.com', 40, '贴吧匿名讨论')
 on conflict (source_domain) do update set score = excluded.score, reason = excluded.reason;
+
+-- 5. 显式授予 anon / authenticated 访问权限（RLS 策略继续生效）
+grant usage on schema public to anon, authenticated;
+grant select, insert, update on public.answer_verifications to anon, authenticated;
+grant select, insert, update on public.corrections to anon, authenticated;
+grant select, insert, update on public.school_ambassadors to anon, authenticated;
+grant select on public.source_trust_scores to anon, authenticated;
+notify pgrst, 'reload schema';

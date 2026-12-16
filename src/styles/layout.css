@@ -33,6 +33,21 @@
   padding-inline: var(--sp-200);
   pointer-events: none;
 }
+/* 滚动后胶囊下方加一层渐变遮罩，避免正文标题与导航胶囊直接重叠 */
+.wc-nav-wrap.scrolled::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: calc(100% + 18px);
+  background: linear-gradient(to bottom, var(--bg-canvas) 0%, color-mix(in srgb, var(--bg-canvas) 72%, transparent) 62%, transparent 100%);
+  z-index: -1;
+  pointer-events: none;
+}
+[data-anchor] {
+  scroll-margin-top: 96px;
+}
 .wc-nav-capsule {
   pointer-events: auto;
   width: 100%;

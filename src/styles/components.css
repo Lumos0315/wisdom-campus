@@ -5,7 +5,7 @@
 /* ---------- 1. 首页第 1 屏：非对称左文右演示 Hero ---------- */
 .editorial-hero {
   position: relative;
-  padding: clamp(32px, 5vh, 64px) 0 var(--sp-600);
+  padding: clamp(48px, 7vh, 88px) 0 var(--sp-600);
   border-bottom: 1px solid var(--hairline);
   min-height: 520px;
 }

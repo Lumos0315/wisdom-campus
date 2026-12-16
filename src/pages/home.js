@@ -576,6 +576,7 @@ export function renderHomePage(host, routeParams = {}) {
 
   return () => {
     narrowMq?.removeEventListener?.('change', syncSearchPlaceholder);
+    try { workspace?.destroy?.(); } catch {}
     offQuickStats();
     offDbReady();
     offDbStatus();

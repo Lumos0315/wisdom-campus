@@ -14,6 +14,7 @@ import { fmtCount, getMetrics } from '../data/metrics.js';
 import { appState, bus, esc } from '../lib/bus.js';
 import {
   applyNaturalFilters,
+  currentSemesterStart,
   fetchCategoryCounts,
   fetchHandbookPage,
   getActiveAnswers,
@@ -430,9 +431,12 @@ export function renderHandbookPage(host, routeParams = {}) {
           ? rows
           : rows.filter(r => (String(r.category || '').trim() || '未分类') === activeCategory));
 
+      const filterHint = filters.semesterOnly
+        ? ` · 已筛选：只看本学期（来源日期 ≥ ${currentSemesterStart()}）`
+        : '';
       countEl.innerHTML = serverPaged
-        ? `找到 <strong class="tabular">${total.toLocaleString('zh-CN')}</strong> 条公开规定（已加载 <span class="tabular">${rows.length}</span> 条）`
-        : `找到 <strong class="tabular">${visible.length.toLocaleString('zh-CN')}</strong> 条公开规定（当前展示前 <span class="tabular">${Math.min(pageSize, visible.length)}</span> 条）`;
+        ? `找到 <strong class="tabular">${total.toLocaleString('zh-CN')}</strong> 条公开规定（已加载 <span class="tabular">${rows.length}</span> 条）${filterHint}`
+        : `找到 <strong class="tabular">${visible.length.toLocaleString('zh-CN')}</strong> 条公开规定（当前展示前 <span class="tabular">${Math.min(pageSize, visible.length)}</span> 条）${filterHint}`;
 
       if (!visible.length) {
         if (appState.dbStatus === 'offline') {
@@ -508,6 +512,12 @@ export function renderHandbookPage(host, routeParams = {}) {
     };
 
     renderNLFilterBar(contentSlot.querySelector('#hbNlFilterSlot'), () => {
+      // 手册页内切换筛选时路由始终锁定在 #handbook，不被其它页面状态改写
+      try {
+        if (!window.location.hash.startsWith('#handbook')) {
+          history.replaceState(null, '', '#handbook');
+        }
+      } catch {}
       pageSize = 18;
       refreshList();
     });

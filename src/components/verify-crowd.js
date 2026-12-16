@@ -166,7 +166,7 @@ export function renderCommunityEcosystemPanel(container) {
                   <span class="rank-num">${idx + 1}</span>
                   <div class="min-w-0">
                     <strong class="title-4 truncate" style="display:block;">${esc(s.school)}</strong>
-                    <span class="caption-5">${esc(s.city)} · ${s.total} 条公开规定 · 官网链接 ${s.linkRatio}%</span>
+                    <span class="caption-5">${esc(s.city)} · 本校直达 ${s.direct != null ? s.direct : s.linkCount} 条 / 共 ${s.total} 问 · 官网链接 ${s.linkRatio}%</span>
                   </div>
                   <span class="badge ${scoreGradeBadgeClass(s.score)} mono shrink-0" title="完整度评分 ${s.score}/100 · 综合 ${scoreToGrade(s.score)} 级">${s.score} 分 · ${scoreToGrade(s.score)} 级</span>
                 </div>
@@ -200,7 +200,18 @@ export function renderCommunityEcosystemPanel(container) {
                 icon: 'crown',
                 title: '各校大使席位虚位以待',
                 desc: `点击右上角「认领本校」，协助维护本校新学期的校规变动。`
-              })}
+              }) + `
+                <div class="surface-paper stack-xs is-sample-card" style="position:relative;">
+                  <span class="sample-corner-tag">示范样本</span>
+                  <div class="row-between">
+                    <strong class="title-4">示例大学（示范样本）</strong>
+                    <span class="caption-5 text-accent">云端认证大使 · 示范</span>
+                  </div>
+                  <div class="caption-3 text-primary">2024级同学</div>
+                  <div class="caption-5">本校教务与生活规定核验 · 核对 12 次 · 纠错 3 条</div>
+                  <p class="caption-5 muted">以上为格式示范，非真实用户；认领并通过审核后，你的贡献会以同样卡片展示。</p>
+                </div>
+              `}
             </section>
 
             <section class="wc-card stack-sm">

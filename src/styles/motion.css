@@ -14,10 +14,10 @@
 html.js-ready .line-mask > span {
   transform: translate3d(0, 108%, 0);
   opacity: 0;
-  animation: lineRise 720ms var(--ease-kinetic) forwards;
+  animation: lineRise 240ms var(--ease-kinetic) forwards;
 }
-html.js-ready .line-mask:nth-child(2) > span { animation-delay: 100ms; }
-html.js-ready .line-mask:nth-child(3) > span { animation-delay: 200ms; }
+html.js-ready .line-mask:nth-child(2) > span { animation-delay: 40ms; }
+html.js-ready .line-mask:nth-child(3) > span { animation-delay: 80ms; }
 
 @keyframes lineRise {
   to {
@@ -43,7 +43,7 @@ html.js-ready .reveal-block.is-visible {
 }
 
 .page-enter {
-  animation: pageFade 280ms var(--ease-kinetic) both;
+  animation: pageFade 180ms var(--ease-kinetic) both;
 }
 @keyframes pageFade {
   from { opacity: 0; transform: translate3d(0, 6px, 0); }

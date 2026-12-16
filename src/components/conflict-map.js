@@ -5,6 +5,7 @@
    ========================================================================== */
 
 import { loadChinaProvincesGeo, matchRegionGroup } from '../data/city-coords.js';
+import { getMetrics } from '../data/metrics.js';
 import { CONFLICT_CLUSTER_COLORS, MAP_THEME_PALETTE } from '../data/map-palette.js';
 import { appState, bus, esc } from '../lib/bus.js';
 import { normalizeGrade } from '../lib/grading.js';
@@ -175,11 +176,13 @@ export function mountConflictMap(container, initialQuery = '44') {
 
     const row = pt.row;
     const peers = getFilteredPoints().slice(0, 12);
+    const totalSchoolsAll = getMetrics().totalSchools || 0;
+    const topicSchoolCount = getFilteredPoints().length;
 
     detailPane.innerHTML = `
       <div class="row-between">
         <span class="badge accent">${esc(pt.bucket)}</span>
-        <span class="caption-5">${esc(pt.city)} · 共 ${getFilteredPoints().length} 所学校</span>
+        <span class="caption-5">当前定位：${esc(pt.city)} ｜ 本题共 ${topicSchoolCount} 校${totalSchoolsAll ? `（全国 ${totalSchoolsAll} 校）` : ''}</span>
       </div>
 
       ${comparePoint && comparePoint.school !== pt.school ? `
@@ -414,7 +417,10 @@ export function mountConflictMap(container, initialQuery = '44') {
 
     const pts = getFilteredPoints();
     const cats = currentDataset?.categories || [];
-    countBadge.textContent = `已收录 ${pts.length} 所高校 · ${cats.length} 类主要做法`;
+    const totalAll = getMetrics().totalSchools || 0;
+    countBadge.textContent = totalAll && totalAll !== pts.length
+      ? `本议题 ${pts.length} 校（全国共 ${totalAll} 校）· ${cats.length} 类主要做法`
+      : `已收录 ${pts.length} 所高校 · ${cats.length} 类主要做法`;
 
     if (currentDataset.coverageNote) {
       noteEl.textContent = currentDataset.coverageNote;
@@ -481,7 +487,10 @@ export function mountConflictMap(container, initialQuery = '44') {
     if (disposed || !currentDataset || currentDataset.offline) return;
     const pts = getFilteredPoints();
     const cats = currentDataset?.categories || [];
-    countBadge.textContent = `已收录 ${pts.length} 所高校 · ${cats.length} 类主要做法`;
+    const totalAll = getMetrics().totalSchools || 0;
+    countBadge.textContent = totalAll && totalAll !== pts.length
+      ? `本议题 ${pts.length} 校（全国共 ${totalAll} 校）· ${cats.length} 类主要做法`
+      : `已收录 ${pts.length} 所高校 · ${cats.length} 类主要做法`;
     anchorPoint = pts[0] || null;
     renderLegend();
     drawChart();

@@ -123,7 +123,9 @@ export function openCommandPalette(initialQuery = '') {
         .slice(0, 4)
         .map(s => ({
           label: `切换到：${s.school}（${s.city}）`,
-          meta: s.score != null ? `完整度 ${s.score} 分 · ${s.total} 条` : `${s.total} 条公开规定`,
+          meta: s.score != null
+            ? `完整度 ${s.score} 分 · 直达 ${s.direct != null ? s.direct : s.linkCount} 条 / 共 ${s.total} 问`
+            : (s.direct != null ? `本校直达 ${s.direct} 条 / 共 ${s.total} 问` : `共 ${s.total} 问`),
           run: () => {
             setGlobalSchool(s.school);
             showToast(`已切换为「${s.school}」`, 'success');

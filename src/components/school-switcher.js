@@ -80,14 +80,18 @@ export function openSchoolSwitcherDialog(onSelect) {
         listBox.innerHTML = matched.map(s => {
           const isCur = appState.school === s.school;
           const amb = getAmbassadorForSchool(s.school);
+          const directN = s.direct != null ? Number(s.direct) : (s.linkCount != null ? Number(s.linkCount) : null);
           const scoreBadge = s.score != null
             ? `<span class="badge ${scoreGradeBadgeClass(s.score)} mono shrink-0" title="完整度 ${s.score}/100 · 综合 ${scoreToGrade(s.score)} 级">${s.score} 分</span>`
-            : `<span class="caption-5 tabular shrink-0">${s.total} 条</span>`;
+            : `<span class="caption-5 tabular shrink-0">${directN != null ? `直达 ${directN}` : `${s.total} 问`}</span>`;
+          const metaLine = directN != null
+            ? `${esc(s.city || '高校')} · 本校直达 ${directN} 条 / 共 ${s.total} 问`
+            : `${esc(s.city || '高校')} · 共 ${s.total} 问`;
           return `
             <button type="button" class="switcher-school-btn ${isCur ? 'active' : ''}" data-pick-school="${esc(s.school)}">
               <span class="stack-xs min-w-0" style="gap:2px;">
                 <strong class="truncate">${esc(s.school)}</strong>
-                <span class="caption-5">${esc(s.city || '高校')} · ${s.total} 条${amb ? ' · 有大使' : ''}</span>
+                <span class="caption-5">${metaLine}${amb ? ' · 有大使' : ''}</span>
               </span>
               ${scoreBadge}
             </button>

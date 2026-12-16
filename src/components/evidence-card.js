@@ -8,7 +8,7 @@ import { bus, esc } from '../lib/bus.js';
 import { normalizeGrade, sourceGradeTitle } from '../lib/grading.js';
 import { iconSvg } from '../lib/icons.js';
 import { getVerificationInfo, isCloudSyncEnabled, submitVerification } from '../lib/supabase-extra.js';
-import { extractDomain, renderHighlightText, smartExcerpt } from './annotation-ui.js';
+import { describeSourceLink, describeSourceUnit, extractDomain, renderHighlightText, smartExcerpt } from './annotation-ui.js';
 import { openEvidenceTraceModal } from './evidence-animation.js';
 import { showToast } from './feedback.js';
 import { openEvidenceInspector } from './inspector-drawer.js';
@@ -29,6 +29,9 @@ export function renderEvidenceCardHtml(row, opts = {}) {
   const verif = getVerificationInfo(row);
   const compact = !!opts.compact;
   const domain = extractDomain(row.source_url) || row.source_type || '学校公开渠道';
+  const unit = describeSourceUnit(row.source_url, row.school) || domain;
+  const srcLink = describeSourceLink(row);
+  const bareLowTrust = Boolean(row.sourceIsBareHomepage) && (grade === 'C' || grade === 'D');
   const bodyHtml = compact
     ? renderHighlightText(smartExcerpt(row.answer, 150))
     : renderHighlightText(row.answer);
@@ -54,20 +57,21 @@ export function renderEvidenceCardHtml(row, opts = {}) {
 
       <div class="ev-card-meta">
         <div class="meta-line min-w-0">
-          <span class="mono truncate" title="${esc(domain)}">${esc(domain)}</span>
+          <span class="mono truncate" title="${esc(domain)}">${esc(unit)}</span>
           <span class="meta-sep" aria-hidden="true">·</span>
           <span class="mono shrink-0">${esc(row.source_date || '近期核验')}</span>
           ${renderLifespanNote(row.lifespan)}
         </div>
         <div class="row-sm shrink-0">
           <button type="button" class="btn link caption-4" data-open-inspector="${esc(row.id)}">全文与对照</button>
-          ${row.source_url ? `
-            <a class="btn link caption-4" href="${esc(row.source_url)}" target="_blank" rel="noopener noreferrer" title="${row.sourceIsBareHomepage ? '该记录只给到学校官网首页，未定位到具体条款页，请在校内检索具体规定' : '打开官网原文'}">
-              ${row.sourceIsBareHomepage ? '官网首页' : '官网原文'} ${iconSvg('arrow-up-right', 'sm')}
+          ${srcLink ? `
+            <a class="btn link caption-4" href="${esc(srcLink.href)}" target="_blank" rel="noopener noreferrer" title="${esc(srcLink.title)}">
+              ${esc(bareLowTrust ? srcLink.short : srcLink.label)} ${iconSvg('arrow-up-right', 'sm')}
             </a>
           ` : ''}
         </div>
       </div>
+      ${bareLowTrust ? `<div class="caption-5 text-muted">参考经验 · 暂无本校直达条款页，官网首页链接仅供自查</div>` : ''}
 
       <footer class="ev-card-actions row-between">
         <div class="row-sm">

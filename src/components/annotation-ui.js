@@ -25,6 +25,62 @@ export function extractDomain(url = '') {
   }
 }
 
+/* 二级单位/分馆子域名 → 明确来源单位名（避免把分馆细则当全校通则） */
+const UNIT_PREFIX_MAP = [
+  ['music.lib.', '音乐图书馆'],
+  ['lib.', '图书馆'],
+  ['jwc.', '教务处'],
+  ['xsc.', '学生处'],
+  ['bwb.', '保卫处'],
+  ['gs.', '研究生院'],
+  ['yz.', '招生网'],
+  ['zs.', '招生办'],
+  ['fresh.', '迎新网'],
+  ['hq.', '后勤管理处'],
+  ['lc.', '语言教学中心'],
+  ['tw.', '团委'],
+  ['jy.', '就业指导中心'],
+  ['cxcy.', '创新创业学院']
+];
+
+export function describeSourceUnit(url, school = '') {
+  const host = extractDomain(url);
+  if (!host) return '';
+  const hit = UNIT_PREFIX_MAP.find(([p]) => host.startsWith(p));
+  if (hit) return school ? `${school}${hit[1]}` : hit[1];
+  const parts = host.split('.');
+  if (host.endsWith('.edu.cn') && parts.length >= 4 && parts[0] !== 'www') {
+    return school ? `${school}二级单位（${host}）` : host;
+  }
+  if (host.endsWith('.edu.cn')) return school ? `${school}官网` : host;
+  return host;
+}
+
+/* 官网链接展示文案：首页兜底 + 经验/参考级来源不再伪装成「官网原文」 */
+export function describeSourceLink(row) {
+  if (!row?.source_url) return null;
+  const bare = Boolean(row.sourceIsBareHomepage);
+  const grade = String(row.effectiveGrade || row.grade || '').toUpperCase();
+  const lowTrust = grade === 'C' || grade === 'D';
+  if (bare && lowTrust) {
+    return {
+      href: row.source_url,
+      label: '暂无直达条款页 · 前往官网首页自查',
+      short: '官网首页自查',
+      title: '本条为经验/参考内容，仅提供学校官网首页入口，未定位到具体条款页'
+    };
+  }
+  if (bare) {
+    return {
+      href: row.source_url,
+      label: '官网首页（未定位条款）',
+      short: '官网首页',
+      title: '该记录只给到学校官网首页，未定位到具体条款页，请在校内检索具体规定'
+    };
+  }
+  return { href: row.source_url, label: '官网原文', short: '官网原文', title: '打开官网原文' };
+}
+
 /* 自然句读截断：避免切在括号、引号或单词中间（如旧版「（紫金港东1B-」） */
 export function smartExcerpt(text = '', maxLen = 140) {
   const clean = String(text || '').replace(/\s+/g, ' ').trim();
@@ -205,6 +261,8 @@ export function wireCitationHovercards(root, { onActivate } = {}) {
 export function renderMarginNote({ index = 1, row, active = false } = {}) {
   if (!row) return '';
   const dom = extractDomain(row.source_url) || row.source_type || '学校公开渠道';
+  const unit = describeSourceUnit(row.source_url, row.school) || dom;
+  const link = describeSourceLink(row);
   const lightColor = row.trafficLight?.color || 'green';
   const lightLabel = row.trafficLight?.label || (row.source_date ? `${row.source_date} 核验` : '近期核验');
   const snippet = smartExcerpt(row.answer, 110);
@@ -222,12 +280,12 @@ export function renderMarginNote({ index = 1, row, active = false } = {}) {
       <p class="caption-3">${renderHighlightText(snippet)}</p>
 
       <div class="row-between pt-sm border-t">
-        <span class="caption-5 mono truncate" title="${esc(dom)}">${esc(dom)}${row.source_date ? ` · ${esc(row.source_date)}` : ''}</span>
+        <span class="caption-5 mono truncate" title="${esc(dom)}">${esc(unit)}${row.source_date ? ` · ${esc(row.source_date)}` : ''}</span>
         <div class="row-sm shrink-0">
           <button type="button" class="btn link caption-4" data-open-inspector="${esc(row.id)}">展开全文</button>
-          ${row.source_url ? `
-            <a class="btn link caption-4" href="${esc(row.source_url)}" target="_blank" rel="noopener noreferrer" title="${row.sourceIsBareHomepage ? '该记录只给到学校官网首页，未定位到具体条款页' : '打开官网原文'}">
-              ${row.sourceIsBareHomepage ? '官网首页' : '官网原文'} ${iconSvg('arrow-up-right', 'sm')}
+          ${link ? `
+            <a class="btn link caption-4" href="${esc(link.href)}" target="_blank" rel="noopener noreferrer" title="${esc(link.title)}">
+              ${esc(link.short)} ${iconSvg('arrow-up-right', 'sm')}
             </a>
           ` : ''}
         </div>

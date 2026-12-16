@@ -9,7 +9,7 @@ import { normalizeGrade, sourceGradeTitle } from '../lib/grading.js';
 import { fetchTopicSliceFast, getTimelineVersions } from '../lib/handbook-db.js';
 import { iconSvg } from '../lib/icons.js';
 import { getVerificationInfo, isCloudSyncEnabled, submitVerification } from '../lib/supabase-extra.js';
-import { extractDomain, renderHighlightText, renderSeal, smartExcerpt } from './annotation-ui.js';
+import { describeSourceLink, describeSourceUnit, extractDomain, renderHighlightText, renderSeal, smartExcerpt } from './annotation-ui.js';
 import { showToast } from './feedback.js';
 import { renderLifespanNote, renderTrafficLight } from './traffic-light.js';
 import { openCorrectionDialog } from './verify-crowd.js';
@@ -130,7 +130,7 @@ export async function openEvidenceInspector(row, opts = {}) {
           <div class="inspector-metric-box">
             <span class="caption-5">来源渠道</span>
             <strong class="title-4 truncate">${esc(row.source_type || '学校官方公告')}</strong>
-            <span class="caption-5 mono truncate">${esc(hostDomain || '公开页面')}</span>
+            <span class="caption-5 mono truncate" title="${esc(hostDomain || '')}">${esc(describeSourceUnit(row.source_url, row.school) || hostDomain || '公开页面')}</span>
           </div>
           <div class="inspector-metric-box">
             <span class="caption-5">时效状态</span>
@@ -140,11 +140,15 @@ export async function openEvidenceInspector(row, opts = {}) {
 
         <section class="stack-sm pt-sm border-t">
           <div class="row-wrap">
-            ${row.source_url ? `
-              <a class="btn primary sm" href="${esc(row.source_url)}" target="_blank" rel="noopener noreferrer" title="${row.sourceIsBareHomepage ? '该记录只给到学校官网首页，未定位到具体条款页' : '打开官网原文'}">
-                ${row.sourceIsBareHomepage ? '打开官网首页（未定位条款）' : '打开学校官网原文'} ${iconSvg('arrow-up-right', 'sm')}
-              </a>
-            ` : ''}
+            ${(() => {
+              const link = describeSourceLink(row);
+              if (!link) return '';
+              return `
+                <a class="btn primary sm" href="${esc(link.href)}" target="_blank" rel="noopener noreferrer" title="${esc(link.title)}">
+                  ${esc(link.label)} ${iconSvg('arrow-up-right', 'sm')}
+                </a>
+              `;
+            })()}
             <button type="button" class="btn ghost sm" id="inspCopyBtn">${iconSvg('copy', 'sm')} 复制引用</button>
             <button type="button" class="btn ghost sm" id="inspJumpDiffBtn">${iconSvg('layers', 'sm')} 逐条对比其他学校</button>
           </div>

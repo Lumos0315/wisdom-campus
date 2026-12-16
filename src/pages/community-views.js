@@ -10,7 +10,7 @@
       + 学校授权人申请与超级管理员审批工作台（user_roles / school_claims）
    ========================================================================== */
 
-import { renderAnnotatedSkeleton, smartExcerpt } from '../components/annotation-ui.js';
+import { describeSourceLink, describeSourceUnit, renderAnnotatedSkeleton, smartExcerpt } from '../components/annotation-ui.js';
 import { openSheetDialog, renderEmptyState, showToast } from '../components/feedback.js';
 import { openSchoolSwitcherDialog } from '../components/school-switcher.js';
 import { renderCommunityEcosystemPanel } from '../components/verify-crowd.js';
@@ -437,17 +437,49 @@ export function renderForumPage(host, routeParams = {}) {
       `;
 
       if (!filtered.length) {
+        const otherItems = activeScope
+          ? allItems.filter(p => p.school !== activeScope).slice(0, 3)
+          : [];
         slot.innerHTML = topBarHtml + renderEmptyState({
           icon: 'chat',
-          title: activeKind === 'help' ? '还没有求助帖' : '这里还是空的',
+          title: activeScope ? `「${activeScope}」还没有动态` : (activeKind === 'help' ? '还没有求助帖' : '这里还是空的'),
           desc: activeKind === 'help'
             ? '在首页查不到本校规定时，可以一键发帖向同校同学打听，或者直接从这里发第一条求助。'
             : '欢迎留下第一条本校实操经验、教材流转或竞赛组队消息，发前自动隐藏隐私。',
           actionLabel: activeKind === 'help' ? '发第一条求助' : '发第一条动态',
           actionId: 'forumEmptyFirstBtn'
-        });
+        }) + (otherItems.length ? `
+          <section class="stack-sm mt-md" id="forumEmptyFallback">
+            <div class="row-between">
+              <div>
+                <h3 class="heading-5">先看看其他学校的同学在聊什么</h3>
+                <p class="caption-4 muted mt-xs">「${esc(activeScope)}」暂时还没有发帖，以下为全站近期动态，也许能给你一点灵感。</p>
+              </div>
+              <button type="button" class="btn ghost sm" id="forumEmptySeeAllBtn">看全部学校动态</button>
+            </div>
+            <div class="handbook-grid">
+              ${otherItems.map(p => `
+                <article class="ev-card feed-card">
+                  <header class="row-between">
+                    <div class="meta-line">
+                      <span class="badge">${esc(p.school)}</span>
+                      <span class="caption-4">${esc(KIND_LABELS[p._kind] || '动态')}</span>
+                    </div>
+                    <span class="caption-5 mono">${esc(p.date)}</span>
+                  </header>
+                  <h3 class="title-2 feed-card-title"><span>${esc(p.title)}</span></h3>
+                  <p class="ev-card-body">${esc(smartExcerpt(p.body, 120))}</p>
+                </article>
+              `).join('')}
+            </div>
+          </section>
+        ` : '');
         slot.querySelector('#forumEmptyFirstBtn')?.addEventListener('click', () => {
-          openNewPostDialog({ draftType: activeKind === 'all' ? 'help' : activeKind });
+          openNewPostDialog({ draftType: activeKind === 'all' ? 'help' : activeKind, draftSchool: activeScope || '' });
+        });
+        slot.querySelector('#forumEmptySeeAllBtn')?.addEventListener('click', () => {
+          scopeSchool = 'ALL';
+          renderBody(false);
         });
       } else {
         slot.innerHTML = topBarHtml + `<div class="handbook-grid" data-active-kind="${esc(activeKind)}">${filtered.map(p => {
@@ -553,6 +585,8 @@ export function renderForumPage(host, routeParams = {}) {
               <div class="handbook-grid">
                 ${schoolRealServices.map(({ serviceTag, row }) => {
                   const dom = extractDomain(row.source_url);
+                  const unit = describeSourceUnit(row.source_url, row.school) || dom || row.source_type || '学校官网';
+                  const link = describeSourceLink(row);
                   return `
                     <article class="ev-card">
                       <div class="meta-line">
@@ -562,8 +596,8 @@ export function renderForumPage(host, routeParams = {}) {
                       <h3 class="title-2">${esc(row.title)}</h3>
                       <p class="ev-card-body">${esc(smartExcerpt(row.answer, 160))}</p>
                       <div class="ev-card-meta">
-                        <span class="caption-5 mono">${esc(dom || row.source_type || '学校官网')} · ${esc(row.source_date || '近期')}</span>
-                        ${row.source_url ? `<a class="btn link caption-4" href="${esc(row.source_url)}" target="_blank" rel="noopener noreferrer">${row.sourceIsBareHomepage ? '官网首页' : '官网原文'} ${iconSvg('arrow-up-right', 'sm')}</a>` : ''}
+                        <span class="caption-5 mono truncate" title="${esc(dom || '')}">${esc(unit)} · ${esc(row.source_date || '近期')}</span>
+                        ${link ? `<a class="btn link caption-4" href="${esc(link.href)}" target="_blank" rel="noopener noreferrer" title="${esc(link.title)}">${esc(link.short)} ${iconSvg('arrow-up-right', 'sm')}</a>` : ''}
                       </div>
                     </article>
                   `;
@@ -626,13 +660,55 @@ export function renderForumPage(host, routeParams = {}) {
     if (subView === 'graduation') {
       const letters = window.WCLiving?.listGraduationLetters ? window.WCLiving.listGraduationLetters() : [];
       if (!letters.length) {
+        const sampleLetters = [
+          {
+            cohort: '示范样本 · 2025 届',
+            author_name: '某位毕业生学长',
+            letter_study: '大二上把高数、线代和英语四级一次过掉，后面专业课才有余力做科研和竞赛；每学期开学第一周就把教务日历上的缓考、退课节点记进手机提醒。',
+            letter_life: '宿舍矛盾别硬憋，先约室友把作息和卫生值日写清楚；食堂二楼靠窗的位置晚上七点后最安静，适合背单词。',
+            letter_regret: '大三才第一次去图书馆的馆际互借，其实大一就能用；早点问学长学姐，很多弯路根本不用自己走。'
+          },
+          {
+            cohort: '示范样本 · 2024 届',
+            author_name: '另一位毕业生学姐',
+            letter_study: '专业课期末别只背 PPT，把老师课后留的思考题手写一遍，比刷三套题都管用；小组作业提前定好分工和截止时间。',
+            letter_life: '体测前一个月开始每周跑三次步，别等到体测当周才练；校园卡丢了立刻在公众号挂失，补办只要 20 元。',
+            letter_regret: '没有早点参加一次交换或暑期学校，总觉得自己没准备好，其实机会都是边做边学的。'
+          }
+        ];
         slot.innerHTML = renderEmptyState({
           icon: 'book-open',
           title: '还没有毕业生留信',
           desc: '给下一届留下学业、生活与遗憾三封信，让校园经验传下去。',
           actionLabel: '写下第一条经验',
           actionId: 'gradEmptyBtn'
-        });
+        }) + `
+          <section class="stack-sm mt-md">
+            <div class="row-between">
+              <div>
+                <h3 class="heading-5">三封信可以怎么写</h3>
+                <p class="caption-4 muted mt-xs">以下 2 篇为「示范样本」（非真实毕业生投稿），帮助你一眼看懂格式与内容范围。</p>
+              </div>
+              <span class="badge">示范样本</span>
+            </div>
+            <div class="handbook-grid">
+              ${sampleLetters.map(l => `
+                <article class="ev-card is-sample-card">
+                  <span class="sample-corner-tag">示范样本</span>
+                  <div class="meta-line">
+                    <span class="badge">${esc(l.cohort)}</span>
+                    <span>${esc(l.author_name)}</span>
+                  </div>
+                  <div class="stack-xs body-6">
+                    <p><strong>学业信：</strong>${esc(l.letter_study)}</p>
+                    <p><strong>生活信：</strong>${esc(l.letter_life)}</p>
+                    <p><strong>遗憾信：</strong>${esc(l.letter_regret)}</p>
+                  </div>
+                </article>
+              `).join('')}
+            </div>
+          </section>
+        `;
         slot.querySelector('#gradEmptyBtn')?.addEventListener('click', () => openNewPostDialog({ draftTitle: '给下一届的三封信' }));
         return;
       }
@@ -688,14 +764,15 @@ export function renderForumPage(host, routeParams = {}) {
           <div class="surface-paper stack-sm">
             <div class="meta-line">
               <span class="badge">已自动隐藏隐私</span>
-              <span>可编辑后发布</span>
+              <span>可直接在下方编辑后发布</span>
             </div>
-            <p class="ev-card-body">${esc(cleaned)}</p>
+            <textarea id="salvageEditArea" class="field" rows="5" aria-label="脱敏后的整理内容，可继续编辑">${esc(cleaned)}</textarea>
             <div><button type="button" class="btn primary sm" id="salvagePublishBtn">发布到问学长</button></div>
           </div>
         `;
         slot.querySelector('#salvagePublishBtn').addEventListener('click', () => {
-          openNewPostDialog({ draftTitle: '群聊整理：校园实用避坑经验', draftBody: cleaned, draftType: 'guide' });
+          const edited = slot.querySelector('#salvageEditArea')?.value?.trim() || cleaned;
+          openNewPostDialog({ draftTitle: '群聊整理：校园实用避坑经验', draftBody: edited, draftType: 'guide' });
         });
       });
       return;

@@ -418,6 +418,15 @@ function writeHandbookP1Cache(cacheKey, rawRows, total) {
   try { localStorage.setItem(cacheKey, payload); } catch {}
 }
 
+/* 当前学期起始日（春学期 2 月 1 日 / 秋学期 9 月 1 日），用于「只看本学期」统一口径 */
+export function currentSemesterStart(now = new Date()) {
+  const y = now.getFullYear();
+  const m = now.getMonth() + 1;
+  if (m >= 8) return `${y}-09-01`;
+  if (m >= 2) return `${y}-02-01`;
+  return `${y - 1}-09-01`;
+}
+
 /* 手册页服务端分页：默认不再为浏览一页而下载整张 4 万行表（支持同时匹配正文、校名与 247 条标题；首屏无筛选支持缓存加速与 2.5s 冷启动兜底） */
 export async function fetchHandbookPage(opts = {}) {
   const base = SUPABASE_URL();
@@ -448,8 +457,7 @@ export async function fetchHandbookPage(opts = {}) {
   if (opts.gradeAB) params.set('grade', 'in.(A,B)');
   if (opts.hasLink) params.set('source_url', 'not.is.null');
   if (opts.semesterOnly) {
-    const cutoff = new Date(Date.now() - 120 * 86400e3).toISOString().slice(0, 10);
-    params.set('source_date', `gte.${cutoff}`);
+    params.set('source_date', `gte.${currentSemesterStart()}`);
   }
   const kws = effectiveKeyword.replace(/[^\u4e00-\u9fa5a-z0-9]+/gi, ' ').split(/\s+/).filter(w => w.length >= 2).slice(0, 2);
   if (kws.length) {
@@ -555,6 +563,8 @@ export async function fetchCategoryCounts(school = '') {
 
 /* 单议题极速切片直连（首屏三校显微镜 < 400ms 秒开，无需等待全量 23,000+ 条下载完毕） */
 const topicSliceCache = new Map();
+const conflictDatasetCache = new Map(); // query -> { at, data }，切回地图 Tab 时免骨架屏闪烁
+const CONFLICT_CACHE_TTL = 5 * 60e3;
 export async function fetchTopicSliceFast(questionNo) {
   const no = Number(questionNo) || 44;
   if (allRowsCache && appState.dbStatus === 'live') {
@@ -594,17 +604,16 @@ export async function fetchTopicSliceFast(questionNo) {
 
 /* #13 自然语言快捷筛选 */
 export function applyNaturalFilters(rows, filters = {}) {
-  const nowTs = Date.now();
-  const semesterCutoff = nowTs - 120 * 86400e3;
+  const semesterStart = currentSemesterStart();
   return (rows || []).filter(r => {
     if (filters.officialOnly && !r.sourceTrust?.official) return false;
     if (filters.hasLinkOnly && !(r.source_url && String(r.source_url).startsWith('http'))) return false;
     if (filters.crossVerifiedOnly && !(r.cross && r.cross.uniqueSources >= 3)) return false;
     if (filters.gradeABOnly && !(r.effectiveGrade === 'A' || r.effectiveGrade === 'B')) return false;
     if (filters.semesterOnly) {
-      const ts = new Date(r.source_date || r.verified_at || r.updated_at || 0).getTime();
-      const recentLight = r.trafficLight && r.trafficLight.days <= 120;
-      if (!recentLight && (!ts || ts < semesterCutoff)) return false;
+      // 与服务端 source_date 口径严格一致：只保留来源日期落在本学期内的条目
+      const d = String(r.source_date || '').slice(0, 10);
+      if (!d || d < semesterStart) return false;
     }
     return true;
   });
@@ -637,6 +646,8 @@ async function fetchSchoolDirectoryOnce() {
       school: r.school,
       city: r.city || '',
       total: Number(r.total) || 0,
+      direct: r.direct != null ? Number(r.direct) || 0 : null,
+      ab: r.ab != null ? Number(r.ab) || 0 : null,
       score: null,
       linkRatio: null,
       coords: coordsForCity(r.city, r.school)
@@ -730,6 +741,7 @@ export async function getSchoolCompletenessList() {
     const score = Math.min(100, Math.round((rawWeighted / maxRaw) * 72 + linkRatio * 28));
     return {
       ...s,
+      direct: s.linkCount,
       linkRatio: Math.round(linkRatio * 100),
       score,
       coords: coordsForCity(s.city, s.school)
@@ -756,6 +768,8 @@ export async function getTopCoveredTopics(limit = 12) {
 /* #1 答案冲突地图：严格精准匹配，绝不拿无关题目硬凑 */
 export async function getConflictMapDataset(queryOrNo = '44') {
   const qStr = String(queryOrNo || '44').trim();
+  const cached = conflictDatasetCache.get(qStr);
+  if (cached && Date.now() - cached.at < CONFLICT_CACHE_TTL) return cached.data;
   const asNum = Number(qStr);
   const isNumericTopic = Number.isInteger(asNum) && asNum >= 1 && asNum <= 247;
   // 数字议题只拉该议题切片（单次请求），避免为一张地图下载整张 4 万行表
@@ -832,7 +846,7 @@ export async function getConflictMapDataset(queryOrNo = '44') {
   }
 
   const buckets = classifyStances(targetRows, topicTitle);
-  return {
+  const dataset = {
     offline: false,
     topicTitle,
     totalSchools: buckets.points.length,
@@ -840,6 +854,8 @@ export async function getConflictMapDataset(queryOrNo = '44') {
     categories: buckets.categories,
     points: buckets.points
   };
+  conflictDatasetCache.set(qStr, { at: Date.now(), data: dataset });
+  return dataset;
 }
 
 function classifyStances(rows, topicTitle) {

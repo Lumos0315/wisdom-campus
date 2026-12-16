@@ -178,7 +178,7 @@ function buildStepsDisclosureHtml(steps, primaryRow, isMobile) {
             <li class="article-step-row">
               <span class="article-step-num">0${idx + 1}</span>
               <div class="stack-xs min-w-0">
-                <strong class="title-3">${esc(st.title)}</strong>
+                ${st.title ? `<strong class="title-3">${esc(st.title)}</strong>` : ''}
                 <p class="body-6 muted">${renderHighlightText(st.detail)}</p>
               </div>
             </li>
@@ -787,6 +787,8 @@ export function mountAskWorkspace(container) {
     const hotSchools = ['清华大学', '北京大学', '华南农业大学', '浙江大学', '湖南文理学院', '复旦大学', '武汉大学', '中山大学'];
     const answers = { school: rev.prefillSchool || '', grade: '', college: '' };
     const needAskSchool = !rev.schoolLockedFromQuery;
+    const choiceQs = (rev.questions || []).filter(q => q.type === 'choice');
+    const confirmCount = (needAskSchool ? 1 : 0) + choiceQs.length;
 
     container.innerHTML = `
       <div class="wc-workspace-panel" id="askResultPanel" data-route="reverse-ask">
@@ -801,7 +803,7 @@ export function mountAskWorkspace(container) {
           </header>
 
           <div>
-            <h3 class="heading-4">查「${esc(rev.originalQuery)}」前，先确认两件事</h3>
+            <h3 class="heading-4">查「${esc(rev.originalQuery)}」前，先确认 ${confirmCount || '一'} 件事</h3>
             <p class="body-6 muted mt-xs">${esc(rev.reason)}</p>
           </div>
 
@@ -820,7 +822,7 @@ export function mountAskWorkspace(container) {
             ` : ''}
           </div>
 
-          ${rev.questions.filter(q => q.type === 'choice').map((q, idx) => `
+          ${choiceQs.map((q, idx) => `
             <div class="reverse-q-group">
               <div class="title-4">${needAskSchool ? idx + 2 : idx + 1}. ${esc(q.label)}</div>
               <div class="reverse-choice-row">
@@ -935,7 +937,14 @@ export function mountAskWorkspace(container) {
       for (const [re, title] of rules) {
         if (re.test(text) && !used.has(title)) return title;
       }
-      return idx === 0 ? '核心规定要点' : `补充要点 ${idx + 1}`;
+      // 兜底：从该句正文提取 6–10 字核心短语作小标题，不再输出「补充要点 N」占位词
+      const lead = String(text || '').replace(/^[，。；：、\s]+/, '');
+      const clause = lead.split(/[，。；;！？!?\n]/).map(x => x.trim()).find(x => x.length >= 4) || lead;
+      if (clause) {
+        const short = clause.length > 10 ? clause.slice(0, 10) : clause;
+        if (short && !used.has(short)) return short;
+      }
+      return '';
     };
 
     const usedTitles = new Set();
@@ -1330,11 +1339,19 @@ export function mountAskWorkspace(container) {
     return true;
   };
 
-  bus.on('filters:change', () => {
+  // 仅当问答页仍挂载在文档中时才响应筛选变化，避免离开 #ask 后误触发 history.replaceState 把 URL 改回 #ask
+  const offFilters = bus.on('filters:change', () => {
+    if (!container.isConnected || appState.view !== 'ask') return;
     if (lastQuestion && container.querySelector('#askResultPanel[data-route="answered"]')) {
       executeAnswer(lastQuestion, { ...lastOpts, skipReverse: true });
     }
   });
 
-  return { ask: executeAnswer, replayArchive };
+  const destroy = () => {
+    try { offFilters(); } catch {}
+    activeRequestSeq += 1;
+    lastQuestion = '';
+  };
+
+  return { ask: executeAnswer, replayArchive, destroy };
 }
