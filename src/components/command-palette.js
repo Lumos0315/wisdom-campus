@@ -63,6 +63,8 @@ export function openCommandPalette(initialQuery = '') {
   let entries = [];
   let selectedIdx = 0;
   let schoolsCache = [];
+  let lastQuery = '';
+  let updateSeq = 0;
 
   getSchoolPickerList().then(list => {
     schoolsCache = list;
@@ -90,6 +92,8 @@ export function openCommandPalette(initialQuery = '') {
 
   const updateList = async () => {
     const q = input.value.trim();
+    const mySeq = ++updateSeq;
+    lastQuery = q;
     const qLower = q.toLowerCase();
     const groups = [];
     entries = [];
@@ -134,6 +138,8 @@ export function openCommandPalette(initialQuery = '') {
       if (schHits.length) groups.push({ title: '切换学校', items: schHits });
 
       const ansHits = await searchHandbookAnswers(q, { school: appState.school, limit: 5 });
+      // 输入已变化或已关闭面板时，丢弃过期的异步检索结果
+      if (mySeq !== updateSeq || !dlg.isConnected) return;
       if (ansHits.length) {
         groups.push({
           title: '公开规定原文直达',
@@ -185,8 +191,18 @@ export function openCommandPalette(initialQuery = '') {
   };
 
   let timer = null;
-  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(updateList, 80); });
-  input.addEventListener('keydown', (e) => {
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    selectedIdx = 0;
+    const q = input.value.trim();
+    // 斜杠命令与清空输入同步匹配，避免防抖未落地时回车执行旧列表
+    if (q.startsWith('/') || !q) {
+      updateList();
+      return;
+    }
+    timer = setTimeout(updateList, 80);
+  });
+  input.addEventListener('keydown', async (e) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (entries.length) { selectedIdx = (selectedIdx + 1) % entries.length; highlight(); }
@@ -195,6 +211,11 @@ export function openCommandPalette(initialQuery = '') {
       if (entries.length) { selectedIdx = (selectedIdx - 1 + entries.length) % entries.length; highlight(); }
     } else if (e.key === 'Enter') {
       e.preventDefault();
+      const curQ = input.value.trim();
+      if (curQ !== lastQuery) {
+        clearTimeout(timer);
+        await updateList();
+      }
       executeSelected();
     } else if (e.key === 'Escape') {
       close();
@@ -204,7 +225,9 @@ export function openCommandPalette(initialQuery = '') {
   dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });
   dlg.addEventListener('close', () => {
     dlg.remove();
-    if (prevFocus && document.contains(prevFocus)) { try { prevFocus.focus(); } catch {} }
+    if (prevFocus && document.contains(prevFocus)) {
+      try { prevFocus.focus({ preventScroll: true }); } catch { try { prevFocus.focus(); } catch {} }
+    }
   });
 
   updateList();

@@ -22,7 +22,7 @@ import {
   listCommunityPosts,
   replyCommunityPost
 } from '../lib/community-store.js';
-import { getActiveAnswers } from '../lib/handbook-db.js';
+import { fetchHandbookPage } from '../lib/handbook-db.js';
 import { iconSvg } from '../lib/icons.js';
 import { applyThemePreference, getThemePreference, scrollToTopInstant } from '../lib/master-ux.js';
 import {
@@ -247,6 +247,7 @@ export function renderForumPage(host, routeParams = {}) {
           <label class="row-sm caption-3">
             <input type="checkbox" id="fpAnon" checked> 匿名发表（取消勾选则展示你的昵称与已验证身份）
           </label>
+          <div class="caption-4 text-danger" id="fpErr" hidden></div>
         </div>
       `,
       footerHtml: `
@@ -265,10 +266,14 @@ export function renderForumPage(host, routeParams = {}) {
           const school = dlg.querySelector('#fpSchool').value.trim() || '全国高校通用';
           const postType = typeEl.value;
           const anon = dlg.querySelector('#fpAnon').checked;
+          const errEl = dlg.querySelector('#fpErr');
           if (title.length < 5 || body.length < 6) {
-            showToast('标题至少 5 字，正文至少 6 字', 'error');
+            const msg = '标题至少 5 字，正文至少 6 字';
+            if (errEl) { errEl.textContent = msg; errEl.hidden = false; }
+            showToast(msg, 'error');
             return;
           }
+          if (errEl) errEl.hidden = true;
           submitBtn.disabled = true;
           const origText = submitBtn.textContent;
           submitBtn.textContent = '发布中…';
@@ -567,9 +572,10 @@ export function renderForumPage(host, routeParams = {}) {
       let schoolRealServices = [];
       if (curSchool) {
         try {
-          const schoolRows = await getActiveAnswers(curSchool);
+          // 直接按学校分页查询（单校 114 条一次拉回，且 bypassCache 保证与政策手册同源同新鲜度）
+          const page = await fetchHandbookPage({ school: curSchool, limit: 200, bypassCache: true });
           if (seq !== bodyRenderSeq) return;
-          schoolRealServices = pickSchoolServiceRows(schoolRows);
+          schoolRealServices = pickSchoolServiceRows(page.rows || []);
         } catch {}
       }
       if (seq !== bodyRenderSeq) return;
@@ -1054,6 +1060,12 @@ export function renderTimetablePage(host) {
           syncStorage();
         }
         renderGrid();
+        // 渲染后把标题滚到顶栏下方安全区，避免被悬浮导航压住
+        const ttHead = host.querySelector('#timetableHeading');
+        if (ttHead) {
+          const top = Math.max(0, ttHead.getBoundingClientRect().top + window.scrollY - 96);
+          try { window.scrollTo({ top, behavior: 'smooth' }); } catch { window.scrollTo(0, top); }
+        }
       });
       return;
     }

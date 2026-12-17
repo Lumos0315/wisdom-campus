@@ -206,7 +206,7 @@ export async function fetchQuickStats() {
     if (!payload) return null;
 
     const quick = payload.quick || {};
-    const versionTag = `v9.2|a:${quick.answers || 0}|s:${quick.schools || 0}|t:${quick.topics || 0}|l:${payload.latestId}`;
+    const versionTag = `v9.4|a:${quick.answers || 0}|s:${quick.schools || 0}|t:${quick.topics || 0}|l:${payload.latestId}`;
     saveQuickStatsCache(quick);
     const m = setMetricsFromQuickStats(quick);
     bus.emit('stats:quick', { ...quick, versionTag, metrics: m });
@@ -332,7 +332,7 @@ export async function loadAllHandbookAnswers(force = false) {
       finalizeLiveStats(allRowsCache);
 
       // 写入 IndexedDB 缓存（仅公开条款，供下次秒开）
-      const finalTag = quick?.versionTag || `v9.1|a:${raw.length}|s:${appState.stats?.totalSchools || 0}|t:${appState.stats?.totalTopics || 0}`;
+      const finalTag = quick?.versionTag || `v9.4|a:${raw.length}|s:${appState.stats?.totalSchools || 0}|t:${appState.stats?.totalTopics || 0}`;
       writeHandbookCache(finalTag, raw).catch(() => {});
       return allRowsCache;
     } catch (err) {

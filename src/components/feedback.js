@@ -10,12 +10,17 @@ import { renderAnnotatedSkeleton } from './annotation-ui.js';
 let toastStack = null;
 
 function ensureToastStack() {
-  if (toastStack && document.body.contains(toastStack)) return toastStack;
+  // 原生 <dialog> 处于浏览器 Top Layer，挂在 body 上的 Toast 会被遮罩压住；
+  // 因此有打开的弹窗时把 Toast 容器挂进当前弹窗内，确保始终显示在最上层。
+  const openDialog = document.querySelector('dialog[open]');
+  const host = openDialog || document.body;
+  if (toastStack && toastStack.isConnected && toastStack.parentElement === host) return toastStack;
+  if (toastStack) toastStack.remove();
   toastStack = document.createElement('div');
   toastStack.id = 'wcToastStack';
   toastStack.className = 'wc-toast-stack';
   toastStack.setAttribute('aria-live', 'polite');
-  document.body.appendChild(toastStack);
+  host.appendChild(toastStack);
   return toastStack;
 }
 
@@ -135,7 +140,7 @@ export function openSheetDialog({ id, title, bodyHtml, footerHtml = '', onMount 
     setTimeout(() => {
       dialog.remove();
       if (prevFocus && document.contains(prevFocus)) {
-        try { prevFocus.focus(); } catch {}
+        try { prevFocus.focus({ preventScroll: true }); } catch { try { prevFocus.focus(); } catch {} }
       }
     }, 30);
   });

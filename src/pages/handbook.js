@@ -312,13 +312,18 @@ export function renderHandbookPage(host, routeParams = {}) {
       let rows = [];
       let total = 0;
 
-      // 加载保护：请求返回前保留上一次列表并轻微降透明度；没有旧列表时先显示加载态，150ms 后才出骨架屏，避免一闪而过
+      // 加载保护：请求返回前保留上一次列表并轻微降透明度；若上一次是空状态，则先撤掉「0 条 / 没有匹配」改为加载态
       clearTimeout(loadingTimer);
       if (!append) {
         const prevGrid = listSlot.querySelector('.handbook-grid');
-        if (prevGrid) prevGrid.style.opacity = '0.55';
+        if (prevGrid) {
+          prevGrid.style.opacity = '0.55';
+        } else if (listSlot.querySelector('.wc-empty')) {
+          listSlot.innerHTML = '';
+        }
         if (!listSlot.querySelector('.ev-card')) {
           countEl.textContent = '正在更新筛选结果…';
+          catRow.querySelectorAll('.hb-cat-item .tabular').forEach(el => { el.textContent = '…'; });
           loadingTimer = setTimeout(() => {
             if (seq === renderSeq && !listSlot.querySelector('.ev-card')) listSlot.innerHTML = renderSkeletonCards(4);
           }, 150);
