@@ -581,6 +581,21 @@
   line-height: 1.75;
   color: var(--text-primary);
 }
+/* 引文角标成组吸附在末句句尾，避免单独掉到下一行形成“空行角标” */
+.article-lead-tail {
+  white-space: nowrap;
+}
+.wc-cite-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  vertical-align: super;
+  white-space: nowrap;
+  margin-left: 2px;
+}
+.wc-cite-group .wc-cite {
+  margin-inline: 0;
+}
 .article-foot {
   display: flex;
   flex-wrap: wrap;
@@ -1624,7 +1639,18 @@ dialog.cmdk-dialog::backdrop {
     min-height: 44px;
     font-size: 14px;
   }
-  .wc-search-tools { display: none; }
+  /* 手机端保留语音与拍照入口，仅压缩为紧凑图标 */
+  .wc-search-tools {
+    display: inline-flex;
+    gap: 0;
+    flex-shrink: 0;
+  }
+  .wc-search-tools .btn.icon-only {
+    width: 34px;
+    min-width: 34px;
+    min-height: 44px;
+    padding: 0;
+  }
   .wc-search-submit {
     min-height: 44px;
     padding: 0 14px;
@@ -1832,4 +1858,99 @@ dialog.cmdk-dialog::backdrop {
     font-weight: 600;
     color: var(--text-tertiary);
   }
+}
+
+/* ---------- 11. PDF 导出进度 / 问学长卡片菜单 / 课表可编辑 / 窄屏筛选条 ---------- */
+.pdf-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-secondary);
+}
+.pdf-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+.pdf-progress-track {
+  height: 6px;
+  border-radius: 999px;
+  background-color: var(--bg-elevated);
+  overflow: hidden;
+}
+.pdf-progress-fill {
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background-color: var(--accent);
+  transition: width 180ms ease;
+}
+
+.feed-card-menu-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.feed-card-more {
+  width: 30px;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0;
+  font-size: 18px;
+  line-height: 1;
+}
+.feed-card-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  min-width: 108px;
+  padding: 4px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-secondary);
+  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.feed-card-menu[hidden] { display: none; }
+.feed-card-menu button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: var(--radius-xs);
+  font-size: var(--text-sm);
+  text-align: left;
+  color: var(--text-primary);
+}
+.feed-card-menu button:hover { background-color: var(--bg-elevated); }
+.feed-card-menu button.text-danger { color: var(--status-red); }
+
+.tt-course-card[data-tt-edit] { cursor: pointer; }
+.tt-course-card[data-tt-edit]:hover { border-color: var(--accent-border); }
+
+@media (max-width: 560px) {
+  .studio-filter-strip,
+  .forum-subnav-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    white-space: nowrap;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .studio-filter-strip::-webkit-scrollbar,
+  .forum-subnav-chips::-webkit-scrollbar { display: none; }
+  .studio-filter-strip > *,
+  .forum-subnav-chips > * { flex-shrink: 0; }
+  .studio-filter-strip #sfResetBtn { margin-left: 0 !important; }
 }

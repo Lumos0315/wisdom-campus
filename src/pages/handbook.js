@@ -237,6 +237,14 @@ export function renderHandbookPage(host, routeParams = {}) {
           </div>
         </header>
 
+        <div id="hbPdfProgress" class="pdf-progress" hidden role="status" aria-live="polite">
+          <div class="pdf-progress-head">
+            <span id="hbPdfProgressText">正在生成新生入学包 PDF…</span>
+            <span id="hbPdfProgressPct" class="mono">0%</span>
+          </div>
+          <div class="pdf-progress-track"><div class="pdf-progress-fill" id="hbPdfProgressFill"></div></div>
+        </div>
+
         <div class="seg" id="hbTabSeg" role="tablist" aria-label="手册与工具切换">
           <button type="button" class="${subTab === 'answers' ? 'on' : ''}" data-hb-tab="answers" role="tab">全部公开规定</button>
           <button type="button" class="${subTab === 'catalog' ? 'on' : ''}" data-hb-tab="catalog" role="tab">247 条通用目录</button>
@@ -724,6 +732,7 @@ export function renderHandbookPage(host, routeParams = {}) {
       `,
       footerHtml: `
         <form method="dialog"><button class="btn ghost sm" value="cancel">关闭</button></form>
+        <button type="button" class="btn ghost sm" id="modClearBtn">清空</button>
         <button type="button" class="btn ghost sm" id="modStopBtn" hidden>${iconSvg('pause', 'sm')} 停止生成</button>
         <button type="button" class="btn primary sm" id="modRunBtn">${iconSvg(tool.icon, 'sm')} 开始分析</button>
       `,
@@ -732,26 +741,45 @@ export function renderHandbookPage(host, routeParams = {}) {
         const out = dlg.querySelector('#modOutBox');
         const runBtn = dlg.querySelector('#modRunBtn');
         const stopBtn = dlg.querySelector('#modStopBtn');
+        const clearBtn = dlg.querySelector('#modClearBtn');
         let activeAbort = null;
+        let runSeq = 0;
 
-        dlg.addEventListener('close', () => { try { activeAbort?.abort(); } catch {} });
+        dlg.addEventListener('close', () => {
+          runSeq += 1;
+          try { activeAbort?.abort(); } catch {}
+        });
         dlg.querySelectorAll('[data-fill-prompt]').forEach(b => {
           b.addEventListener('click', () => { ta.value = b.getAttribute('data-fill-prompt'); ta.focus(); });
         });
         stopBtn.addEventListener('click', () => {
+          const titleEl = out.querySelector('#modStreamTitle');
+          if (titleEl) titleEl.textContent = `${tool.name} · 已停止生成`;
           if (activeAbort) activeAbort.abort();
+        });
+        clearBtn.addEventListener('click', () => {
+          runSeq += 1;
+          if (activeAbort) { try { activeAbort.abort(); } catch {} activeAbort = null; }
+          ta.value = '';
+          out.hidden = true;
+          out.innerHTML = '';
+          runBtn.disabled = false;
+          stopBtn.hidden = true;
+          ta.focus();
         });
         runBtn.addEventListener('click', async () => {
           const val = ta.value.trim();
           if (val.length < 4) { showToast('请先写下至少 4 个字', 'error'); ta.focus(); return; }
           const masked = window.WCCore?.maskPII ? window.WCCore.maskPII(val) : val;
-          activeAbort = new AbortController();
+          const myRun = ++runSeq;
+          const controller = new AbortController();
+          activeAbort = controller;
           runBtn.disabled = true;
           stopBtn.hidden = false;
           out.hidden = false;
           out.innerHTML = `
             <div class="row-between">
-              <strong class="title-4 text-accent">${esc(tool.name)} · 实时流式生成中</strong>
+              <strong class="title-4 text-accent" id="modStreamTitle">${esc(tool.name)} · 实时流式生成中</strong>
               <span class="caption-5 mono" id="modStreamStatus">SSE</span>
             </div>
             <div class="ev-card-body mt-sm" id="modStreamBody"><span class="caption-4 muted">正在连接服务端 AI…</span><span class="ai-stream-caret"></span></div>
@@ -761,12 +789,14 @@ export function renderHandbookPage(host, routeParams = {}) {
           let streamedSnapshot = '';
 
           const res = await invokeToolAiStream(tool, masked, {
-            externalSignal: activeAbort.signal,
+            externalSignal: controller.signal,
             onDelta(text) {
+              if (myRun !== runSeq) return;
               streamedSnapshot = text;
               if (bodyEl) bodyEl.innerHTML = `${esc(text)}<span class="ai-stream-caret"></span>`;
             }
           });
+          if (myRun !== runSeq) return;
           activeAbort = null;
           runBtn.disabled = false;
           stopBtn.hidden = true;
@@ -787,9 +817,11 @@ export function renderHandbookPage(host, routeParams = {}) {
             });
             return;
           }
-          if (res.reason === 'user_cancelled' && streamedSnapshot) {
+          if (res.reason === 'user_cancelled') {
+            const titleEl = out.querySelector('#modStreamTitle');
+            if (titleEl) titleEl.textContent = `${tool.name} · 已停止生成`;
             if (statusEl) statusEl.textContent = '已停止';
-            if (bodyEl) bodyEl.textContent = streamedSnapshot;
+            if (bodyEl) bodyEl.textContent = streamedSnapshot || '已停止生成（尚未收到内容）';
             return;
           }
           showToast(res.message, 'error', 4000);
@@ -812,15 +844,43 @@ export function renderHandbookPage(host, routeParams = {}) {
     btn.addEventListener('click', () => { subTab = btn.getAttribute('data-hb-tab'); scrollToTopInstant(); renderActive(); });
   });
   host.querySelector('#hbSwitchSchoolBtn').addEventListener('click', () => openSchoolSwitcherDialog(() => renderActive()));
-  host.querySelector('#hbExportPdfBtn').addEventListener('click', async () => {
+  const exportBtn = host.querySelector('#hbExportPdfBtn');
+  const pdfProgress = host.querySelector('#hbPdfProgress');
+  const pdfProgressText = host.querySelector('#hbPdfProgressText');
+  const pdfProgressPct = host.querySelector('#hbPdfProgressPct');
+  const pdfProgressFill = host.querySelector('#hbPdfProgressFill');
+  let pdfExporting = false;
+
+  const setPdfProgress = (percent, label) => {
+    if (!pdfProgress) return;
+    pdfProgress.hidden = false;
+    const p = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
+    if (pdfProgressText) pdfProgressText.textContent = label || '正在生成新生入学包 PDF…';
+    if (pdfProgressPct) pdfProgressPct.textContent = `${p}%`;
+    if (pdfProgressFill) pdfProgressFill.style.width = `${p}%`;
+  };
+
+  exportBtn?.addEventListener('click', async () => {
+    if (pdfExporting) return;
     const doExport = async (sch) => {
-      showToast(`正在生成「${sch}」新生入学包 PDF…`, 'info', 4000);
+      if (pdfExporting) return;
+      pdfExporting = true;
+      exportBtn.disabled = true;
+      setPdfProgress(4, `正在准备「${sch}」新生入学包 PDF…`);
       try {
         const { exportFreshmanPackPdf } = await import('../lib/pdf-export.js');
-        const res = await exportFreshmanPackPdf(sch);
-        showToast(`已导出 ${res.filename}（${res.summaryText}，共 ${res.pages} 页）`, 'success');
+        const res = await exportFreshmanPackPdf(sch, {
+          onProgress: ({ percent, label }) => setPdfProgress(percent, label)
+        });
+        setPdfProgress(100, '已触发下载，请查看浏览器下载列表');
+        showToast(`已导出 ${res.filename}（${res.summaryText}，共 ${res.pages} 页）`, 'success', 5000);
+        setTimeout(() => { if (pdfProgress) pdfProgress.hidden = true; }, 2600);
       } catch (err) {
+        if (pdfProgress) pdfProgress.hidden = true;
         showToast(err.message || '导出失败', 'error');
+      } finally {
+        pdfExporting = false;
+        exportBtn.disabled = false;
       }
     };
     if (appState.school) doExport(appState.school);

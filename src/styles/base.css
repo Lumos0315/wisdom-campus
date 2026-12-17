@@ -453,6 +453,16 @@ mark.wc-hl.is-sweeping.is-lit {
   color: var(--text-primary);
 }
 
+.btn.danger {
+  background-color: var(--status-red);
+  color: var(--bg-canvas);
+  box-shadow: var(--shadow-sm);
+}
+.btn.danger:hover:not(:disabled) {
+  filter: brightness(0.93);
+  box-shadow: var(--shadow-md);
+}
+
 .btn.link {
   min-height: auto;
   padding: 2px 0;
@@ -669,6 +679,32 @@ dialog.wc-dialog::backdrop {
   padding: 14px 22px;
   border-top: 1px solid var(--hairline);
   background-color: var(--bg-canvas);
+}
+
+/* 普通弹窗 <= 560px 窄屏适配：收窄内外边距并压缩底栏按钮，避免 375px 上按钮折行挤压 */
+@media (max-width: 560px) {
+  dialog.wc-dialog {
+    width: calc(100vw - 16px);
+    max-height: calc(100dvh - 24px);
+  }
+  .wc-dialog-shell {
+    max-height: calc(100dvh - 24px);
+  }
+  .wc-dialog-head {
+    padding: 12px 16px;
+  }
+  .wc-dialog-body {
+    padding: 14px 16px;
+    gap: 12px;
+  }
+  .wc-dialog-foot {
+    padding: 10px 14px;
+    gap: 4px;
+  }
+  .wc-dialog-foot .btn {
+    padding-inline: 10px;
+    min-width: 0;
+  }
 }
 
 /* [6] 骨架屏 Skeleton */

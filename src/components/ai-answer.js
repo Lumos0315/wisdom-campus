@@ -38,6 +38,16 @@ function formatDateTime(ts) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/* 导语清理：把单独成行的 [2][3] 角标并回上一句末尾，避免出现只含角标的孤立空行 */
+function normalizeLeadText(text = '') {
+  const raw = String(text || '').replace(/\r\n/g, '\n');
+  return raw
+    .replace(/\n+\s*((?:\[\d+\]\s*)+)(?=\n|$)/g, ' $1')
+    .replace(/^\s*((?:\[\d+\]\s*)+)\s*\n+/g, '$1')
+    .replace(/\n+/g, ' ')
+    .trim();
+}
+
 /* 顶部简洁学校上下文（与顶栏不同则显式对比，保留 #askActiveSchoolBadge 与「本次查询：」） */
 function renderQuerySchoolText(querySchool) {
   const qSch = String(querySchool || '').trim();
@@ -484,6 +494,13 @@ export function mountAskWorkspace(container) {
       sourceUrl: ev.source_url,
       rowId: ev.id
     })).join('');
+    const cleanLead = normalizeLeadText(leadText);
+    const citesGroupHtml = inlineCitesHtml ? `<span class="wc-cite-group">${inlineCitesHtml}</span>` : '';
+    // 角标统一收进 nowrap 组，并与末句最后 8 个字绑定，绝不单独掉到下一行
+    const leadTailLen = 8;
+    const leadHtml = citesGroupHtml
+      ? `${renderHighlightText(cleanLead.length > leadTailLen ? cleanLead.slice(0, -leadTailLen) : '')}<span class="article-lead-tail">${renderHighlightText(cleanLead.length > leadTailLen ? cleanLead.slice(-leadTailLen) : cleanLead)}${citesGroupHtml}</span>`
+      : renderHighlightText(cleanLead);
 
     const chainHtml = renderEvidenceChainHtml({
       stepStates: buildResultEvidenceChainStates({
@@ -533,9 +550,7 @@ export function mountAskWorkspace(container) {
               ` : ''}
 
               <!-- 核心回答 + 句末朱砂引文角标 -->
-              <p class="article-lead" id="aiTypewriterLead">
-                ${renderHighlightText(leadText)}${inlineCitesHtml}
-              </p>
+              <p class="article-lead" id="aiTypewriterLead">${leadHtml}</p>
 
               ${renderScheduleHitBox(scheduleHit)}
 

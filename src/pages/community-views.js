@@ -18,8 +18,11 @@ import { appState, bus, esc } from '../lib/bus.js';
 import {
   bumpCommunityCounter,
   createCommunityPost,
+  deleteCommunityPost,
   isCommunityCloudConfigured,
+  isMyCommunityPost,
   listCommunityPosts,
+  reportCommunityPost,
   replyCommunityPost
 } from '../lib/community-store.js';
 import { fetchHandbookPage } from '../lib/handbook-db.js';
@@ -34,7 +37,7 @@ import {
   roleLabel,
   submitSchoolClaim
 } from '../lib/roles.js';
-import { getCurrentActor, isCloudSyncEnabled, listAmbassadors, listCorrections } from '../lib/supabase-extra.js';
+import { getCurrentActor, getMyVerificationCount, getVoterKey, isCloudSyncEnabled, listAmbassadors, listCorrections } from '../lib/supabase-extra.js';
 
 const TT_PERSIST_KEY = 'wc-v8-tt-persist';
 const TT_DATA_KEY = 'wc-v8-tt-courses';
@@ -138,7 +141,7 @@ export function renderForumPage(host, routeParams = {}) {
             <button type="button" class="${subView === 'feed' && activeKind === 'team' ? 'on' : ''}" data-pkind="team">组队</button>
           </div>
 
-          <div class="row-wrap">
+          <div class="row-wrap forum-subnav-chips">
             <button type="button" class="wc-filter-chip" data-fmode="schedules" aria-pressed="${subView === 'schedules' ? 'true' : 'false'}">服务时间表</button>
             <button type="button" class="wc-filter-chip" data-fmode="graduation" aria-pressed="${subView === 'graduation' ? 'true' : 'false'}">毕业三封信</button>
             <button type="button" class="wc-filter-chip" data-fmode="salvage" aria-pressed="${subView === 'salvage' ? 'true' : 'false'}">群聊整理</button>
@@ -152,6 +155,100 @@ export function renderForumPage(host, routeParams = {}) {
   `;
 
   const slot = host.querySelector('#forumBodySlot');
+
+  // 点击卡片「…」菜单以外区域时自动收起菜单
+  slot.addEventListener('click', (e) => {
+    if (e.target.closest('.feed-card-menu-wrap')) return;
+    slot.querySelectorAll('.feed-card-menu').forEach(m => { m.hidden = true; });
+    slot.querySelectorAll('[data-fp-more]').forEach(b => b.setAttribute('aria-expanded', 'false'));
+  });
+
+  const openReportPostDialog = (post) => {
+    openSheetDialog({
+      id: 'wcForumReportDlg',
+      title: '举报这条动态',
+      bodyHtml: `
+        <div class="stack-sm">
+          <div class="ev-card-caveat"><strong>帖子：</strong>${esc(post.title)} · ${esc(post.school)}</div>
+          <div>
+            <label class="caption-3" for="reportReason">举报原因</label>
+            <select id="reportReason" class="field mt-xs">
+              <option value="垃圾广告或引流">垃圾广告或引流</option>
+              <option value="不实信息或误导">不实信息或误导</option>
+              <option value="人身攻击或骚扰">人身攻击或骚扰</option>
+              <option value="泄露他人隐私">泄露他人隐私</option>
+              <option value="其他">其他</option>
+            </select>
+          </div>
+          <div>
+            <label class="caption-3" for="reportDetail">补充说明（选填）</label>
+            <textarea id="reportDetail" class="field mt-xs" rows="3" placeholder="可补充具体问题，方便管理员核查…"></textarea>
+          </div>
+        </div>
+      `,
+      footerHtml: `
+        <form method="dialog"><button class="btn ghost sm" value="cancel">取消</button></form>
+        <button type="button" class="btn primary sm" id="reportSubmitBtn">提交举报</button>
+      `,
+      onMount(dlg) {
+        const btn = dlg.querySelector('#reportSubmitBtn');
+        btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          const orig = btn.textContent;
+          btn.textContent = '提交中…';
+          try {
+            const reason = dlg.querySelector('#reportReason').value;
+            const detail = dlg.querySelector('#reportDetail').value.trim();
+            const res = await reportCommunityPost({ post, reason, detail });
+            dlg.close();
+            showToast(res.mode === 'cloud' ? '举报已提交，我们会尽快核查处理' : '举报已记录在本机，感谢反馈', 'success', 3500);
+          } catch (err) {
+            showToast(err.message || '举报提交失败，请稍后再试', 'error');
+            btn.disabled = false;
+            btn.textContent = orig;
+          }
+        });
+      }
+    });
+  };
+
+  const openDeletePostDialog = (post) => {
+    openSheetDialog({
+      id: 'wcForumDeleteDlg',
+      title: '确认删除这条动态？',
+      bodyHtml: `
+        <div class="stack-sm">
+          <p class="body-6">将删除「<strong>${esc(post.title)}</strong>」，删除后无法恢复。</p>
+          <div class="ev-card-caveat">仅支持删除本机发布或本人发布的帖子；云端删除后其他同学也将不再看到。</div>
+        </div>
+      `,
+      footerHtml: `
+        <button type="button" class="btn ghost sm" id="postDeleteCancelBtn">取消</button>
+        <button type="button" class="btn danger sm" id="postDeleteConfirmBtn">确认删除</button>
+      `,
+      onMount(dlg) {
+        const cancelBtn = dlg.querySelector('#postDeleteCancelBtn');
+        try { cancelBtn?.focus(); } catch {}
+        cancelBtn?.addEventListener('click', () => dlg.close());
+        const confirmBtn = dlg.querySelector('#postDeleteConfirmBtn');
+        confirmBtn?.addEventListener('click', async () => {
+          confirmBtn.disabled = true;
+          confirmBtn.textContent = '删除中…';
+          const res = await deleteCommunityPost(post._channel || 'forum', post.id);
+          if (!res.ok) {
+            showToast(res.error || '删除失败，请稍后再试', 'error');
+            confirmBtn.disabled = false;
+            confirmBtn.textContent = '确认删除';
+            return;
+          }
+          dlg.close();
+          showToast('已删除这条动态', 'success');
+          forumFeedCache = null;
+          await renderBody(true);
+        });
+      }
+    });
+  };
 
   const openReplyDialog = (post, onDone) => {
     openSheetDialog({
@@ -503,6 +600,7 @@ export function renderForumPage(host, routeParams = {}) {
         slot.innerHTML = topBarHtml + `<div class="handbook-grid" data-active-kind="${esc(activeKind)}">${filtered.map(p => {
           const isHelp = p._kind === 'help';
           const isUnresolved = isHelp && !(p.replyCount > 0);
+          const canDelete = !p.synced || isMyCommunityPost(p.id) || (p.ownerKey && p.ownerKey === getVoterKey());
           return `
             <article class="ev-card feed-card ${p.isDemo ? 'is-sample-card' : ''}" data-post-id="${esc(p.id)}">
               ${p.isDemo ? `<span class="sample-corner-tag">示例</span>` : ''}
@@ -511,7 +609,16 @@ export function renderForumPage(host, routeParams = {}) {
                   <span class="badge">${esc(p.school)}</span>
                   <span class="caption-4">${esc(KIND_LABELS[p._kind] || '动态')}</span>
                 </div>
-                <span class="caption-5 mono">${esc(p.date)}</span>
+                <div class="row-sm shrink-0">
+                  <span class="caption-5 mono">${esc(p.date)}</span>
+                  <div class="feed-card-menu-wrap">
+                    <button type="button" class="btn quiet icon-only feed-card-more" data-fp-more="${esc(p.id)}" aria-label="更多操作" aria-haspopup="menu" aria-expanded="false">⋯</button>
+                    <div class="feed-card-menu" data-fp-menu="${esc(p.id)}" role="menu" hidden>
+                      <button type="button" role="menuitem" data-fp-report="${esc(p.id)}">举报</button>
+                      ${canDelete ? `<button type="button" role="menuitem" class="text-danger" data-fp-delete="${esc(p.id)}">删除</button>` : ''}
+                    </div>
+                  </div>
+                </div>
               </header>
 
               <h3 class="title-2 feed-card-title">
@@ -558,6 +665,32 @@ export function renderForumPage(host, routeParams = {}) {
             renderBody(true);
           });
         });
+        slot.querySelectorAll('[data-fp-more]').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const id = btn.getAttribute('data-fp-more');
+            const menu = Array.from(slot.querySelectorAll('.feed-card-menu')).find(m => m.getAttribute('data-fp-menu') === id);
+            const willOpen = Boolean(menu && menu.hidden);
+            slot.querySelectorAll('.feed-card-menu').forEach(m => { m.hidden = true; });
+            slot.querySelectorAll('[data-fp-more]').forEach(b => b.setAttribute('aria-expanded', 'false'));
+            if (menu && willOpen) {
+              menu.hidden = false;
+              btn.setAttribute('aria-expanded', 'true');
+            }
+          });
+        });
+        slot.querySelectorAll('[data-fp-report]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const post = filtered.find(x => String(x.id) === btn.getAttribute('data-fp-report'));
+            if (post) openReportPostDialog(post);
+          });
+        });
+        slot.querySelectorAll('[data-fp-delete]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const post = filtered.find(x => String(x.id) === btn.getAttribute('data-fp-delete'));
+            if (post) openDeletePostDialog(post);
+          });
+        });
       }
 
       slot.querySelector('#forumScopeToggleBtn')?.addEventListener('click', () => {
@@ -571,6 +704,27 @@ export function renderForumPage(host, routeParams = {}) {
       const curSchool = appState.school || '';
       let schoolRealServices = [];
       if (curSchool) {
+        // 已选校：先同步切出加载态，避免异步请求期间仍停留在上一屏被误判为“点了没反应”
+        slot.innerHTML = `
+          <div class="stack-lg">
+            <section class="stack-sm">
+              <div class="row-between">
+                <div>
+                  <h2 class="heading-4" id="scheduleRealHeading" data-anchor>${esc(curSchool)} · 校园服务规定</h2>
+                  <p class="caption-3 mt-xs">正在加载本校服务时间表，马上就好…</p>
+                </div>
+                <div class="row-wrap">
+                  <button type="button" class="btn ghost sm" id="schedSwitchSchoolBtn">${iconSvg('map-pin', 'sm')} 切换（${esc(curSchool)}）</button>
+                  <button type="button" class="btn primary sm" id="schedAddCustomBtn">${iconSvg('plus', 'sm')} 补充实测时间</button>
+                </div>
+              </div>
+              <div class="caption-4 text-accent" role="status" aria-live="polite">正在加载本校服务时间表…</div>
+              ${renderAnnotatedSkeleton('list', 3)}
+            </section>
+          </div>
+        `;
+        slot.querySelector('#schedSwitchSchoolBtn')?.addEventListener('click', () => openSchoolSwitcherDialog(() => renderBody()));
+        slot.querySelector('#schedAddCustomBtn')?.addEventListener('click', openAddScheduleDialog);
         try {
           // 直接按学校分页查询（单校 114 条一次拉回，且 bypassCache 保证与政策手册同源同新鲜度）
           const page = await fetchHandbookPage({ school: curSchool, limit: 200, bypassCache: true });
@@ -996,10 +1150,11 @@ export function renderTimetablePage(host) {
           <div>
             <span class="editorial-kicker"><span class="editorial-kicker-dot"></span>隐私优先 · 默认仅内存运行</span>
             <h1 class="heading-2 mt-xs" id="timetableHeading" data-anchor>智能课表</h1>
-            <p class="body-6 muted mt-xs">支持任意周次（1-2 周、5-7 周、单双周、集中短课）与截图识别导入；勾选暂存后才写入本机。</p>
+            <p class="body-6 muted mt-xs">支持任意周次（1-2 周、5-7 周、单双周、集中短课）与截图识别导入；点击课程卡片可编辑，勾选暂存后才写入本机。</p>
           </div>
           <div class="row-wrap">
             <button type="button" class="btn ghost sm" id="ttSampleBtn">载入示例课表</button>
+            <button type="button" class="btn ghost sm" id="ttClearBtn" hidden>清空课表</button>
             <button type="button" class="btn ghost sm" id="ttImportBtn">${iconSvg('sparkles', 'sm')} 从课表截图导入</button>
             <button type="button" class="btn primary sm" id="ttAddBtn">${iconSvg('plus', 'sm')} 添加课程</button>
           </div>
@@ -1026,6 +1181,8 @@ export function renderTimetablePage(host) {
   `;
 
   const renderGrid = () => {
+    const clearBtn = host.querySelector('#ttClearBtn');
+    if (clearBtn) clearBtn.hidden = !memoryTimetable.length;
     const shown = activeWeek === 'all'
       ? memoryTimetable
       : memoryTimetable.filter(c => c.weeks.includes(Number(activeWeek)));
@@ -1082,7 +1239,7 @@ export function renderTimetablePage(host) {
                 ${dayNum === todayIdx ? `<span class="caption-5 text-accent"><strong>今天</strong></span>` : ''}
               </div>
               ${cols.map(c => `
-                <div class="tt-course-card">
+                <div class="tt-course-card" data-tt-edit="${esc(c.id)}" role="button" tabindex="0" title="点击编辑这门课">
                   <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:nowrap;gap:4px;">
                     <span class="caption-5 mono text-accent truncate">${esc(c.slot)}</span>
                     <button type="button" class="btn quiet shrink-0" data-tt-del="${esc(c.id)}" aria-label="删除 ${esc(c.name)}" title="删除这门课" style="min-height:20px;width:20px;padding:0;opacity:0.55;">${iconSvg('x', 'sm')}</button>
@@ -1098,7 +1255,8 @@ export function renderTimetablePage(host) {
     `;
 
     gridSlot.querySelectorAll('[data-tt-del]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
         const cid = btn.getAttribute('data-tt-del');
         const removed = memoryTimetable.find(x => String(x.id) === cid);
         memoryTimetable = memoryTimetable.filter(x => String(x.id) !== cid);
@@ -1106,6 +1264,71 @@ export function renderTimetablePage(host) {
         renderGrid();
         if (removed) showToast(`已删除「${removed.name}」`, 'info', 2200);
       });
+    });
+    gridSlot.querySelectorAll('[data-tt-edit]').forEach(cardEl => {
+      const openEdit = (e) => {
+        if (e?.target?.closest?.('[data-tt-del]')) return;
+        const course = memoryTimetable.find(x => String(x.id) === cardEl.getAttribute('data-tt-edit'));
+        if (course) openCourseDialog(course);
+      };
+      cardEl.addEventListener('click', openEdit);
+      cardEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openEdit(e);
+        }
+      });
+    });
+  };
+
+  const openCourseDialog = (course = null) => {
+    const editing = Boolean(course);
+    const dayVal = editing ? course.day : 1;
+    const weeksVal = editing ? formatWeeks(course.weeks).replace(/\s*周$/, '') : '1-16';
+    openSheetDialog({
+      id: 'wcAddCourseDlg',
+      title: editing ? '编辑课程' : '添加课程',
+      bodyHtml: `
+        <div class="stack-sm">
+          <input id="cName" class="field" value="${editing ? esc(course.name) : ''}" placeholder="课程名称（如：概率论与数理统计）">
+          <div class="two-col-split">
+            <select id="cDay" class="field">${DAYS.map((d, i) => `<option value="${i + 1}" ${i + 1 === dayVal ? 'selected' : ''}>${d}</option>`).join('')}</select>
+            <input id="cWeeks" class="field" value="${esc(weeksVal)}" placeholder="周次：1-16 / 1-2,5-7 / 1-16单周">
+          </div>
+          <p class="caption-5">短课写 <code>3-4</code>；断续周写 <code>1-2,5-7</code>；单双周写 <code>1-16单周</code>。</p>
+          <input id="cSlot" class="field" value="${editing ? esc(course.slot) : '10:00–11:40'}" placeholder="上课时间">
+          <input id="cRoom" class="field" value="${editing ? esc(course.room) : ''}" placeholder="教学楼与教室（如：博学楼 302）">
+        </div>
+      `,
+      footerHtml: `
+        <form method="dialog"><button class="btn ghost sm" value="cancel">取消</button></form>
+        <button type="button" class="btn primary sm" id="cSaveBtn">${editing ? '保存修改' : '保存课程'}</button>
+      `,
+      onMount(dlg) {
+        dlg.querySelector('#cSaveBtn').addEventListener('click', () => {
+          const name = dlg.querySelector('#cName').value.trim();
+          if (!name) { showToast('请填写课程名称', 'error'); return; }
+          const weeksText = dlg.querySelector('#cWeeks').value.trim();
+          const payload = {
+            name,
+            day: Number(dlg.querySelector('#cDay').value),
+            slot: dlg.querySelector('#cSlot').value.trim() || '待定',
+            room: dlg.querySelector('#cRoom').value.trim() || '教室待定',
+            weeks: parseWeeksText(weeksText)
+          };
+          if (editing) {
+            const idx = memoryTimetable.findIndex(c => String(c.id) === String(course.id));
+            if (idx >= 0) memoryTimetable[idx] = normalizeCourse({ ...course, ...payload, id: course.id });
+            showToast(`已更新「${name}」`, 'success');
+          } else {
+            memoryTimetable.push(normalizeCourse({ ...payload, id: 'c-' + Date.now().toString(36) }));
+            showToast(`已添加「${name}」`, 'success');
+          }
+          syncStorage();
+          dlg.close();
+          renderGrid();
+        });
+      }
     });
   };
 
@@ -1127,42 +1350,32 @@ export function renderTimetablePage(host) {
     renderGrid();
   });
 
-  host.querySelector('#ttAddBtn').addEventListener('click', () => {
+  host.querySelector('#ttAddBtn').addEventListener('click', () => openCourseDialog());
+
+  host.querySelector('#ttClearBtn')?.addEventListener('click', () => {
+    if (!memoryTimetable.length) return;
     openSheetDialog({
-      id: 'wcAddCourseDlg',
-      title: '添加课程',
+      id: 'wcTtClearDlg',
+      title: '确认清空全部课程？',
       bodyHtml: `
         <div class="stack-sm">
-          <input id="cName" class="field" placeholder="课程名称（如：概率论与数理统计）">
-          <div class="two-col-split">
-            <select id="cDay" class="field">${DAYS.map((d, i) => `<option value="${i + 1}">${d}</option>`).join('')}</select>
-            <input id="cWeeks" class="field" value="1-16" placeholder="周次：1-16 / 1-2,5-7 / 1-16单周">
-          </div>
-          <p class="caption-5">短课写 <code>3-4</code>；断续周写 <code>1-2,5-7</code>；单双周写 <code>1-16单周</code>。</p>
-          <input id="cSlot" class="field" value="10:00–11:40" placeholder="上课时间">
-          <input id="cRoom" class="field" placeholder="教学楼与教室（如：博学楼 302）">
+          <p class="body-6">将清空当前课表中的 <strong>${memoryTimetable.length}</strong> 门课程，<strong>清空后无法恢复</strong>。</p>
+          <div class="ev-card-caveat">如已开启本机暂存，也会同步清除本机保存的课表数据。</div>
         </div>
       `,
       footerHtml: `
-        <form method="dialog"><button class="btn ghost sm" value="cancel">取消</button></form>
-        <button type="button" class="btn primary sm" id="cSaveBtn">保存课程</button>
+        <button type="button" class="btn ghost sm" id="ttClearCancelBtn">取消</button>
+        <button type="button" class="btn danger sm" id="ttClearConfirmBtn">确认清空</button>
       `,
       onMount(dlg) {
-        dlg.querySelector('#cSaveBtn').addEventListener('click', () => {
-          const name = dlg.querySelector('#cName').value.trim();
-          if (!name) { showToast('请填写课程名称', 'error'); return; }
-          const weeksText = dlg.querySelector('#cWeeks').value.trim();
-          memoryTimetable.push(normalizeCourse({
-            id: 'c-' + Date.now().toString(36),
-            name,
-            day: Number(dlg.querySelector('#cDay').value),
-            slot: dlg.querySelector('#cSlot').value.trim() || '待定',
-            room: dlg.querySelector('#cRoom').value.trim() || '教室待定',
-            weeks: parseWeeksText(weeksText)
-          }));
+        const cancelBtn = dlg.querySelector('#ttClearCancelBtn');
+        try { cancelBtn?.focus(); } catch {}
+        cancelBtn?.addEventListener('click', () => dlg.close());
+        dlg.querySelector('#ttClearConfirmBtn')?.addEventListener('click', () => {
+          memoryTimetable = [];
           syncStorage();
-          showToast(`已添加「${name}」`, 'success');
           dlg.close();
+          showToast('已清空课表', 'info');
           renderGrid();
         });
       }
@@ -1423,7 +1636,7 @@ export function renderMePage(host) {
   const render = () => {
     const actor = getCurrentActor();
     const archive = window.WCLiving?.loadProblemArchive ? window.WCLiving.loadProblemArchive() : [];
-    const myVotes = readLS('wc-v85-my-votes', {});
+    const myVoteCount = getMyVerificationCount();
     const corrCount = listCorrections().length;
     const ambCount = listAmbassadors().length;
     const themePref = getThemePreference();
@@ -1456,7 +1669,7 @@ export function renderMePage(host) {
             </div>
             <div class="me-stat-cell">
               <span class="caption-5">核对准确次数</span>
-              <strong class="heading-3 tabular">${Object.keys(myVotes).length}</strong>
+              <strong class="heading-3 tabular">${myVoteCount}</strong>
             </div>
             <div class="me-stat-cell">
               <span class="caption-5">提交纠错</span>
@@ -1566,10 +1779,32 @@ export function renderMePage(host) {
     });
 
     host.querySelector('#meClearArchive')?.addEventListener('click', () => {
-      if (window.WCLiving?.clearProblemArchive) window.WCLiving.clearProblemArchive();
-      else if (window.WCLiving?.saveProblemArchive) window.WCLiving.saveProblemArchive([]);
-      showToast('已清空本机历史回答', 'info');
-      render();
+      openSheetDialog({
+        id: 'wcClearArchiveDlg',
+        title: '确认清空全部本机历史回答？',
+        bodyHtml: `
+          <div class="stack-sm">
+            <p class="body-6">将清空本机保存的 <strong>${archive.length}</strong> 条历史回答与离线快照，<strong>清空后无法恢复</strong>。</p>
+            <div class="ev-card-caveat">建议先关闭本弹窗并点击「导出 JSON 备份」保存一份副本，再执行清空。</div>
+          </div>
+        `,
+        footerHtml: `
+          <button type="button" class="btn ghost sm" id="clearArchiveCancelBtn">取消</button>
+          <button type="button" class="btn danger sm" id="clearArchiveConfirmBtn">确认清空</button>
+        `,
+        onMount(dlg) {
+          const cancelBtn = dlg.querySelector('#clearArchiveCancelBtn');
+          try { cancelBtn?.focus(); } catch {}
+          cancelBtn?.addEventListener('click', () => dlg.close());
+          dlg.querySelector('#clearArchiveConfirmBtn')?.addEventListener('click', () => {
+            if (window.WCLiving?.clearProblemArchive) window.WCLiving.clearProblemArchive();
+            else if (window.WCLiving?.saveProblemArchive) window.WCLiving.saveProblemArchive([]);
+            dlg.close();
+            showToast('已清空本机历史回答', 'info');
+            render();
+          });
+        }
+      });
     });
 
     host.querySelector('#meExportArchiveBtn')?.addEventListener('click', () => {

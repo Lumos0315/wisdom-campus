@@ -1,5 +1,5 @@
 /* ==========================================================================
-   WisdomCampus v9.2.0 · 新生入学包 PDF 一键导出（jsPDF + 高清紧凑分页 + 防孤页与体积压缩）
+   WisdomCampus v9.4.0 · 新生入学包 PDF 一键导出（jsPDF + 高清紧凑分页 + 防孤页与体积压缩）
    - D-3：统一两数格式「收录 N 条 · 整理为 M 条指南」，封面、toast、页脚完全一致
    - P0-07：来源名称与官网域名拆分自动换行（允许最多 3 行），杜绝域名省略号截断
    - P1-06：历史年份条款（如 2025 级）明确标注「历史版本，仅供对照」，不出现「已超 552 天」
@@ -9,7 +9,7 @@
 
 import { drawEvidenceChainOnCanvas } from '../components/evidence-chain.js';
 import { APP_VERSION } from '../data/metrics.js';
-import { getActiveAnswers, getSchoolCompletenessList } from './handbook-db.js';
+import { fetchHandbookPage, getActiveAnswers, getSchoolCompletenessList } from './handbook-db.js';
 
 function wrapChineseLines(ctx, text, maxWidth) {
   const lines = [];
@@ -60,7 +60,31 @@ function truncateClean(text, maxLen) {
 
 export async function exportFreshmanPackPdf(schoolName, options = {}) {
   const targetSchool = String(schoolName || '').trim() || '清华大学';
-  const rows = await getActiveAnswers(targetSchool);
+  const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
+  const report = (stage, percent, label) => {
+    if (!onProgress) return;
+    try { onProgress({ stage, percent, label }); } catch {}
+  };
+  const yieldToPaint = () => new Promise(resolve => setTimeout(resolve, 0));
+
+  report('fetch', 5, '正在拉取本校公开条款…');
+  // 单校直查（通常 1 次请求即可拿全），避免为了导出 PDF 下载全站 1.4 万行导致长时间无响应
+  let rows = [];
+  try {
+    let offset = 0;
+    while (offset < 1000) {
+      const page = await fetchHandbookPage({ school: targetSchool, limit: 200, offset, bypassCache: true });
+      if (page.error) break;
+      const batch = Array.isArray(page.rows) ? page.rows : [];
+      rows.push(...batch);
+      if (batch.length < 200) break;
+      offset += batch.length;
+      report('fetch', 10, '正在继续拉取本校公开条款…');
+    }
+  } catch {}
+  if (!rows.length) {
+    try { rows = await getActiveAnswers(targetSchool); } catch { rows = []; }
+  }
   const effectiveCount = rows.length;
 
   const abRows = rows
@@ -80,6 +104,7 @@ export async function exportFreshmanPackPdf(schoolName, options = {}) {
   const guideCount = selectedItems.length;
   const summaryText = `收录 ${effectiveCount} 条 · 整理为 ${guideCount} 条指南`;
 
+  report('layout', 14, '正在整理场景分类与版式…');
   const schoolsMeta = await getSchoolCompletenessList();
   const meta = schoolsMeta.find(s => s.school === targetSchool);
 
@@ -117,7 +142,9 @@ export async function exportFreshmanPackPdf(schoolName, options = {}) {
   exportCanvas.height = EXPORT_H;
   const exportCtx = exportCanvas.getContext('2d');
 
+  report('render', 22, '正在加载 PDF 排版引擎…');
   const { jsPDF } = await import('jspdf');
+  report('layout', 28, '正在规划分页与版式…');
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
   let pageNo = 0;
   const capturedPages = [];
@@ -288,6 +315,7 @@ export async function exportFreshmanPackPdf(schoolName, options = {}) {
   const lastPageCardCount = pages.length ? countCards(pages[pages.length - 1]) : 0;
 
   /* ---------- 第 1 页：高质感杂志封面 ---------- */
+  report('render', 32, '正在渲染封面与证据链…');
   {
     const { canvas, ctx } = newPageCanvas();
     const HEADER_H = 640;
@@ -391,6 +419,8 @@ export async function exportFreshmanPackPdf(schoolName, options = {}) {
 
     commitPage(canvas);
   }
+  await yieldToPaint();
+  report('render', 38, '正在渲染条款正文…');
 
   /* ---------- 第 2 页：全站统一 5 步证据链说明（I-8） ---------- */
   {
@@ -432,11 +462,13 @@ export async function exportFreshmanPackPdf(schoolName, options = {}) {
 
     commitPage(canvas);
   }
+  await yieldToPaint();
 
   /* ---------- 第 3 页起：按规划好的页块精确绘制 ---------- */
   let renderedCount = 0;
 
-  pages.forEach((pgBlocks, pIdx) => {
+  for (let pIdx = 0; pIdx < pages.length; pIdx += 1) {
+    const pgBlocks = pages[pIdx];
     const { canvas, ctx } = newPageCanvas();
     drawHeaderFooter(ctx, 3 + pIdx, totalPageCount);
 
@@ -526,14 +558,29 @@ export async function exportFreshmanPackPdf(schoolName, options = {}) {
     }
 
     commitPage(canvas);
-  });
+    const pagePct = 40 + Math.round(((pIdx + 1) / Math.max(1, pages.length)) * 50);
+    report('render', pagePct, `正在渲染第 ${pIdx + 1}/${pages.length} 页…`);
+    await yieldToPaint();
+  }
 
   const safeName = targetSchool.replace(/[\\/:*?"<>|]/g, '');
-  const filename = `${safeName}-新生入学生存包-WisdomCampus-v${APP_VERSION}.pdf`;
-  if (!options.skipSave) {
-    doc.save(filename);
-  }
+  const filename = `${safeName}-新生入学包-WisdomCampus-v${APP_VERSION}.pdf`;
   const pdfBlob = doc.output('blob');
+  if (!options.skipSave) {
+    report('save', 95, '正在生成文件并触发下载…');
+    // 单次显式 Blob 下载，避免重复 a.click() 触发浏览器“下载多个文件”拦截
+    const url = URL.createObjectURL(pdfBlob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.rel = 'noopener';
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => { try { URL.revokeObjectURL(url); } catch {} }, 5000);
+  }
+  report('done', 100, '已生成并触发下载');
   const result = {
     filename,
     pages: pageNo,

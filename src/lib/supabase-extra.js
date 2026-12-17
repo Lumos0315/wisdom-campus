@@ -61,12 +61,13 @@ export async function syncCloudExtraTables(force = false) {
   const voterKey = getVoterKey();
 
   try {
+    // 三个扩展表互不阻塞：任一端点网络抖动时，其余端点仍正常更新，避免核对数停在旧值
     const [vRes, cRes, aRes] = await Promise.all([
-      fetch(`${base}/rest/v1/answer_verifications?select=answer_id,voter_key,vote&limit=5000`, { headers }),
-      fetch(`${base}/rest/v1/corrections?select=*&order=created_at.desc&limit=100`, { headers }),
-      fetch(`${base}/rest/v1/school_ambassadors?select=*&order=created_at.desc&limit=200`, { headers })
+      fetch(`${base}/rest/v1/answer_verifications?select=answer_id,voter_key,vote&limit=5000`, { headers }).catch(() => null),
+      fetch(`${base}/rest/v1/corrections?select=*&order=created_at.desc&limit=100`, { headers }).catch(() => null),
+      fetch(`${base}/rest/v1/school_ambassadors?select=*&order=created_at.desc&limit=200`, { headers }).catch(() => null)
     ]);
-    if (vRes.ok) {
+    if (vRes && vRes.ok) {
       const vRows = await vRes.json();
       cloudCountsByAnswerId = new Map();
       cloudMyVoteByAnswerId = new Map();
@@ -77,8 +78,12 @@ export async function syncCloudExtraTables(force = false) {
         cloudCountsByAnswerId.set(r.answer_id, cur);
         if (r.voter_key === voterKey) cloudMyVoteByAnswerId.set(r.answer_id, r.vote);
       });
+      // 把云端「我的核对」镜像到本机，保证 /#me 与公开透明账本即时可见
+      const localVotes = readLS(KEY_MY_VOTES, {});
+      cloudMyVoteByAnswerId.forEach((v, id) => { localVotes[id] = v; });
+      writeLS(KEY_MY_VOTES, localVotes);
     }
-    if (cRes.ok) {
+    if (cRes && cRes.ok) {
       const cRows = await cRes.json();
       cloudCorrectionsCache = (cRows || []).map(r => ({
         id: r.id,
@@ -93,7 +98,7 @@ export async function syncCloudExtraTables(force = false) {
         synced: true
       }));
     }
-    if (aRes.ok) {
+    if (aRes && aRes.ok) {
       const aRows = await aRes.json();
       cloudAmbassadorsCache = (aRows || []).map(r => ({
         school: r.school_name,
@@ -162,26 +167,75 @@ export function getCurrentActor() {
 /* #14 获取真实学长认证统计（0 假数据！） */
 export function getVerificationInfo(row) {
   const key = answerKeyOf(row);
-  if (isCloudSyncEnabled() && cloudSyncedOnce && row?.id) {
-    const c = cloudCountsByAnswerId.get(row.id) || { up: 0, down: 0 };
-    return {
-      key,
-      up: c.up,
-      down: c.down,
-      myVote: cloudMyVoteByAnswerId.get(row.id) || 0,
-      synced: true
-    };
+  const localVotes = readLS(KEY_MY_VOTES, {});
+  if (isCloudSyncEnabled() && row?.id) {
+    const c = cloudCountsByAnswerId.get(row.id);
+    const cloudVote = cloudMyVoteByAnswerId.get(row.id) || 0;
+    if (c || cloudVote) {
+      const counts = c ? { up: c.up, down: c.down } : { up: 0, down: 0 };
+      const hasLocalVote = Object.prototype.hasOwnProperty.call(localVotes, key);
+      const localVote = hasLocalVote ? localVotes[key] : cloudVote;
+      // 本机回退票（如云端写入失败）叠加到云端计数上，避免点击后数字停在旧值
+      if (localVote !== cloudVote) {
+        if (cloudVote === 1) counts.up = Math.max(0, counts.up - 1);
+        if (cloudVote === -1) counts.down = Math.max(0, counts.down - 1);
+        if (localVote === 1) counts.up += 1;
+        else if (localVote === -1) counts.down += 1;
+      }
+      return {
+        key,
+        up: counts.up,
+        down: counts.down,
+        myVote: localVote || cloudVote || 0,
+        synced: localVote === cloudVote
+      };
+    }
+    // 云端缓存尚无该条记录时，若本机有暂存票则先展示本机统计，避免数字停在 0
+    if (cloudSyncedOnce) {
+      const store = readLS(KEY_VERIFS, {});
+      const localCur = store[key];
+      if (localCur && (localCur.up || localCur.down || localVotes[key])) {
+        return {
+          key,
+          up: localCur.up || 0,
+          down: localCur.down || 0,
+          myVote: localVotes[key] || 0,
+          synced: false
+        };
+      }
+      return { key, up: 0, down: 0, myVote: localVotes[key] || 0, synced: true };
+    }
   }
   const store = readLS(KEY_VERIFS, {});
-  const myVotes = readLS(KEY_MY_VOTES, {});
   const cur = store[key] || { up: 0, down: 0 };
   return {
     key,
     up: cur.up || 0,
     down: cur.down || 0,
-    myVote: myVotes[key] || 0,
+    myVote: localVotes[key] || 0,
     synced: false
   };
+}
+
+/* 我的「核对准确」次数：云端与本地镜像合并统计，供 /#me 与透明账本统一读取 */
+export function getMyVerificationCount() {
+  const merged = { ...readLS(KEY_MY_VOTES, {}) };
+  if (isCloudSyncEnabled()) {
+    cloudMyVoteByAnswerId.forEach((v, id) => { merged[id] = v; });
+  }
+  return Object.values(merged).filter(v => v === 1).length;
+}
+
+/* 把最新票数同时写回本机镜像，保证离线/云端切换时统计一致 */
+function mirrorVerificationToLocal(key, myVote, counts) {
+  const myVotes = readLS(KEY_MY_VOTES, {});
+  myVotes[key] = myVote;
+  writeLS(KEY_MY_VOTES, myVotes);
+  if (counts) {
+    const store = readLS(KEY_VERIFS, {});
+    store[key] = { up: counts.up || 0, down: counts.down || 0 };
+    writeLS(KEY_VERIFS, store);
+  }
 }
 
 /* #14 提交认证（云端表就绪则直接 upsert 跨设备持久化；否则诚实落本机并提示） */
@@ -212,9 +266,21 @@ export async function submitVerification(row, vote) {
         })
       });
       if (res.ok) {
-        await syncCloudExtraTables(true);
+        // 乐观更新内存计数：不等待全量同步返回，点击后立即从 (n) 变成 (n+1)
+        const cur = cloudCountsByAnswerId.get(row.id) || { up: 0, down: 0 };
+        const next = { up: cur.up, down: cur.down };
+        if (prev === 1) next.up = Math.max(0, next.up - 1);
+        if (prev === -1) next.down = Math.max(0, next.down - 1);
+        if (v === 1) next.up += 1;
+        else next.down += 1;
+        cloudCountsByAnswerId.set(row.id, next);
+        cloudMyVoteByAnswerId.set(row.id, v);
+        mirrorVerificationToLocal(key, v, next);
+
         const info = getVerificationInfo(row);
         bus.emit('verification:updated', { key, info });
+        // 后台静默与云端对账；即使对账请求失败也不影响已写入的计数
+        syncCloudExtraTables(true).catch(() => {});
         return { changed: true, info, message: v === 1 ? `已写入云端认证，当前共 ${info.up} 人确认准确` : '已写入云端存疑标记，欢迎提交纠错' };
       }
     } catch {}
@@ -363,7 +429,7 @@ export function getRealContributors() {
     return map.get(k);
   };
 
-  const voteN = Object.keys(myVotes).length;
+  const voteN = getMyVerificationCount();
   if (voteN > 0) {
     const me = getCurrentActor();
     const row = touch(me.name, localStorage.getItem('wc-v8-school') || '共建高校');

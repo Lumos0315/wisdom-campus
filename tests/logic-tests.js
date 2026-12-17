@@ -304,7 +304,7 @@ async function main() {
     const sqlStats = fs.readFileSync(path.join(root, 'supabase', 'migration-v9-query-stats.sql'), 'utf8');
     const geoJson = JSON.parse(fs.readFileSync(path.join(root, 'src', 'data', 'china-provinces-geo.json'), 'utf8'));
 
-    assert.strictEqual(pkg.version, '9.2.0', 'package.json 版本号必须统一为 9.2.0');
+    assert.strictEqual(pkg.version, '9.4.0', 'package.json 版本号必须统一为 9.4.0');
     assert.ok(html.includes('./src/main.js') && html.includes('data-theme="light"') && html.includes('og-cover-v9.png'), 'index.html 必须启用亮色默认主题、新版 OG 分享图与 Vite 入口');
     const staleNum = ['8', '178'].join(',');
     assert.ok(!html.includes(staleNum) && !dbJs.includes(staleNum), '严禁残留过期旧数字');

@@ -6,8 +6,12 @@
    - 云端不可用时诚实降级到 localStorage，并明确提示「仅本机可见」。
    ========================================================================== */
 
+import { getVoterKey } from './supabase-extra.js';
+
 const FORUM_POSTS_KEY = 'wc-v8-forum-posts';
 const PLAZA_POSTS_KEY = 'wc-v8-plaza-posts';
+const MY_POSTS_KEY = 'wc-v8-my-posts';
+const REPORTS_KEY = 'wc-v8-community-reports';
 const RECENT_TTL = 10 * 60 * 1000;
 const LIST_CACHE_TTL = 10 * 60 * 1000;
 
@@ -57,6 +61,35 @@ function readLS(key, fb) {
   } catch {
     return fb;
   }
+}
+
+/* 记录本机发布过的帖子 ID：用于展示「删除」入口（云端表通过 owner_key 校验归属） */
+function rememberMyPost(id) {
+  if (!id) return;
+  const list = readLS(MY_POSTS_KEY, []);
+  const next = [String(id), ...(Array.isArray(list) ? list : []).filter(x => String(x) !== String(id))].slice(0, 100);
+  writeLS(MY_POSTS_KEY, next);
+}
+
+export function isMyCommunityPost(id) {
+  if (!id) return false;
+  const list = readLS(MY_POSTS_KEY, []);
+  return Array.isArray(list) && list.some(x => String(x) === String(id));
+}
+
+function removeLocalPost(id) {
+  for (const key of [FORUM_POSTS_KEY, PLAZA_POSTS_KEY]) {
+    const list = readLS(key, []);
+    if (!Array.isArray(list)) continue;
+    const next = list.filter(x => String(x?.id) !== String(id));
+    if (next.length !== list.length) writeLS(key, next);
+  }
+  const mine = readLS(MY_POSTS_KEY, []);
+  if (Array.isArray(mine)) writeLS(MY_POSTS_KEY, mine.filter(x => String(x) !== String(id)));
+  for (let i = recentCreated.length - 1; i >= 0; i -= 1) {
+    if (String(recentCreated[i]?.row?.id) === String(id)) recentCreated.splice(i, 1);
+  }
+  lastGoodRows.clear();
 }
 
 function writeLS(key, val) {
@@ -114,6 +147,7 @@ function normalizePost(raw, channel) {
     likes: Number(raw?.likes ?? 0),
     replyCount: Number(raw?.reply_count ?? raw?.replyCount ?? replies.length),
     replies,
+    ownerKey: String(raw?.owner_key || raw?.ownerKey || '').trim(),
     date: dateStr,
     synced: Boolean(raw?.synced)
   };
@@ -217,7 +251,8 @@ export async function createCommunityPost(channel, payload) {
         author_name: author,
         source_note: sourceNote,
         year_label: String(new Date().getFullYear()),
-        is_demo: false
+        is_demo: false,
+        owner_key: getVoterKey()
       };
       if (authorBadge) payload.author_badge = authorBadge;
       const opts = {
@@ -232,12 +267,13 @@ export async function createCommunityPost(channel, payload) {
         body: JSON.stringify(payload)
       };
       let res = await fetchWithTimeout(`${base}/rest/v1/community_posts`, opts, 15000);
-      if (!res.ok && res.status === 400 && payload.author_badge) {
-        // 身份字段迁移尚未执行时，自动退回不带 author_badge 的请求，保证发帖不被阻断
+      if (!res.ok && res.status === 400) {
+        // 身份/归属字段迁移尚未执行时，自动退回不带扩展字段的请求，保证发帖不被阻断
         let errText = '';
         try { errText = await res.text(); } catch {}
-        if (/author_badge|column/i.test(errText)) {
+        if (/author_badge|owner_key|column/i.test(errText)) {
           delete payload.author_badge;
+          delete payload.owner_key;
           res = await fetchWithTimeout(`${base}/rest/v1/community_posts`, { ...opts, body: JSON.stringify(payload) }, 15000);
         }
       }
@@ -245,6 +281,7 @@ export async function createCommunityPost(channel, payload) {
         const arr = await res.json();
         const created = Array.isArray(arr) ? arr[0] : arr;
         rememberCreated(created);
+        rememberMyPost(created?.id);
         return { mode: 'cloud', item: normalizePost({ ...created, synced: true }, ch) };
       }
     } catch {}
@@ -277,7 +314,87 @@ export async function createCommunityPost(channel, payload) {
   if (!saved) {
     return { mode: 'failed', error: '浏览器存储不可用，请检查隐私模式或存储权限后重试' };
   }
+  rememberMyPost(row.id);
   return { mode: 'local', item: normalizePost(row, ch) };
+}
+
+/* 删除帖子：云端仅允许删除本机发布（owner_key 校验）；本机帖子直接移除 */
+export async function deleteCommunityPost(channel, postId) {
+  const ch = channel === 'plaza' ? 'plaza' : 'forum';
+  const id = String(postId || '');
+  if (!id) return { mode: 'local', ok: false, error: '缺少帖子编号' };
+
+  if (isCommunityCloudConfigured() && /^[0-9a-f-]{36}$/i.test(id)) {
+    try {
+      const base = SUPABASE_URL();
+      const key = SUPABASE_KEY();
+      const res = await fetchWithTimeout(`${base}/rest/v1/rpc/delete_community_post`, {
+        method: 'POST',
+        headers: {
+          apikey: key,
+          Authorization: `Bearer ${key}`,
+          'Content-Type': 'application/json'
+        },
+        cache: 'no-store',
+        body: JSON.stringify({ p_post_id: id, p_owner_key: getVoterKey() })
+      }, 12000);
+      if (res.ok) {
+        const ok = await res.json().catch(() => false);
+        if (ok === true) {
+          removeLocalPost(id);
+          return { mode: 'cloud', ok: true };
+        }
+        return { mode: 'cloud', ok: false, error: '只能删除本机发布的云端帖子' };
+      }
+    } catch {}
+  }
+
+  const existedLocally = readLocalChannelItems(ch).some(x => String(x.id) === id)
+    || [FORUM_POSTS_KEY, PLAZA_POSTS_KEY].some(k => (readLS(k, []) || []).some(x => String(x?.id) === id));
+  removeLocalPost(id);
+  return existedLocally
+    ? { mode: 'local', ok: true }
+    : { mode: 'local', ok: false, error: '删除失败：仅支持删除本机发布或本人发布的帖子' };
+}
+
+/* 举报帖子：云端写入 community_reports；未配置/失败时落本机待核查队列 */
+export async function reportCommunityPost({ post, reason = '其他', detail = '' } = {}) {
+  const cleanReason = String(reason || '其他').trim().slice(0, 40) || '其他';
+  const cleanDetail = String(detail || '').trim().slice(0, 500);
+  const rawId = String(post?.id || '');
+  const row = {
+    post_id: /^[0-9a-f-]{36}$/i.test(rawId) ? rawId : null,
+    post_title: String(post?.title || '').slice(0, 120),
+    post_school: String(post?.school || '').slice(0, 60),
+    reason: cleanReason,
+    detail: cleanDetail,
+    reporter_key: getVoterKey()
+  };
+
+  if (isCommunityCloudConfigured()) {
+    try {
+      const base = SUPABASE_URL();
+      const key = SUPABASE_KEY();
+      const res = await fetchWithTimeout(`${base}/rest/v1/community_reports`, {
+        method: 'POST',
+        headers: {
+          apikey: key,
+          Authorization: `Bearer ${key}`,
+          'Content-Type': 'application/json',
+          Prefer: 'return=minimal'
+        },
+        cache: 'no-store',
+        body: JSON.stringify(row)
+      }, 12000);
+      if (res.ok) return { mode: 'cloud', ok: true };
+    } catch {}
+  }
+
+  const list = readLS(REPORTS_KEY, []);
+  const next = Array.isArray(list) ? list : [];
+  next.unshift({ ...row, id: 'report-' + Date.now().toString(36), created_at: new Date().toISOString() });
+  writeLS(REPORTS_KEY, next.slice(0, 100));
+  return { mode: 'local', ok: true };
 }
 
 export async function bumpCommunityCounter(channel, postId, field = 'likes') {
