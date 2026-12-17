@@ -1060,10 +1060,10 @@ export function renderTimetablePage(host) {
           syncStorage();
         }
         renderGrid();
-        // 渲染后把标题滚到顶栏下方安全区，避免被悬浮导航压住
+        // 渲染后把标题滚到顶栏下方安全区，并给眉标留出呼吸空间
         const ttHead = host.querySelector('#timetableHeading');
         if (ttHead) {
-          const top = Math.max(0, ttHead.getBoundingClientRect().top + window.scrollY - 96);
+          const top = Math.max(0, ttHead.getBoundingClientRect().top + window.scrollY - 108);
           try { window.scrollTo({ top, behavior: 'smooth' }); } catch { window.scrollTo(0, top); }
         }
       });
