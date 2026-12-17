@@ -128,7 +128,7 @@ async function initTransparencyPage() {
       logsEl.innerHTML = `
         <div class="wc-empty">
           <strong class="title-3">当前本机还没有核验或纠错记录</strong>
-          <p class="body-6 muted">在站内任意证据卡片点击「本校认证对」或提交「纠错」后，这里会实时显示你的本机可追溯记录。</p>
+          <p class="body-6 muted">在站内任意证据卡片点击「核对准确」或提交「纠错」后，这里会实时显示你的可追溯记录。</p>
           <a class="btn primary sm" href="../">回到首页去查一条规定</a>
         </div>
       `;

@@ -57,8 +57,9 @@
   padding: 6px 14px 6px 16px;
   border-radius: var(--radius-lg);
   background-color: var(--nav-glass);
-  backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(12px) saturate(140%);
   border: 1px solid var(--border);
+  border-bottom-color: var(--border-strong);
   box-shadow: var(--shadow-sm);
   display: flex;
   align-items: center;

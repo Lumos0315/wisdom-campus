@@ -129,7 +129,10 @@ export function getCurrentActor() {
         email: bound.email,
         userId: bound.userId || '',
         isEdu,
-        badge: isEdu ? '高校邮箱已验证' : '邮箱已验证'
+        badge: isEdu ? '高校邮箱已验证' : '邮箱已验证',
+        badgeHint: isCloudSyncEnabled()
+          ? '已登录：核对准确、纠错与社区发帖均同步到云端，可跨设备查看。'
+          : '已登录：记录暂存本机，开启云端同步后可跨设备查看。'
       };
     }
     return {
@@ -138,7 +141,8 @@ export function getCurrentActor() {
       name: bound.nickname || bound.email.split('@')[0],
       email: bound.email,
       isEdu: false,
-      badge: '邮箱未验证'
+      badge: '邮箱未验证',
+      badgeHint: '邮箱尚未验证：个人记录仅保存在本机；完成邮箱验证码验证后可跨设备同步。'
     };
   }
   const localNick = (() => {
@@ -150,7 +154,8 @@ export function getCurrentActor() {
     name: localNick || '在校体验同学',
     email: '',
     isEdu: false,
-    badge: isCloudSyncEnabled() ? '云端同步' : '本机游客'
+    badge: '仅本机保存',
+    badgeHint: '游客身份：提问历史与核对/纠错记录保存在本机浏览器；社区发帖与回复会同步到云端。登录并验证邮箱后可跨设备同步。'
   };
 }
 
@@ -333,7 +338,7 @@ export async function applySchoolAmbassador({ school, name, role }) {
 
   const actor = getCurrentActor();
   if (!actor.verified) {
-    throw new Error('请先在「我的档案」完成邮箱验证码验证；未验证邮箱不能认领学校大使');
+    throw new Error('请先在「我的」完成邮箱验证码验证；未验证邮箱不能认领学校大使');
   }
   const focus = String(role || '本校信息维护大使').trim();
   await submitSchoolClaim({

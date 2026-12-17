@@ -25,7 +25,7 @@ import {
   searchHandbookAnswers
 } from '../lib/handbook-db.js';
 import { iconSvg } from '../lib/icons.js';
-import { syncSegmentedIndicator } from '../lib/master-ux.js';
+import { scrollToTopInstant, syncSegmentedIndicator } from '../lib/master-ux.js';
 import { staggerCards } from '../lib/motion.js';
 
 const AI_TOOLS = [
@@ -277,7 +277,7 @@ export function renderHandbookPage(host, routeParams = {}) {
           </div>
 
           <div class="caption-4" id="hbResultCount">正在读取公开规定…</div>
-          <div id="hbListSlot">${renderSkeletonCards(4)}</div>
+          <div id="hbListSlot"></div>
           <div class="row" style="justify-content:center;" id="hbMoreWrap"></div>
         </div>
       </div>
@@ -301,6 +301,7 @@ export function renderHandbookPage(host, routeParams = {}) {
 
     let serverRows = [];
     let renderSeq = 0;
+    let loadingTimer = 0;
 
     const refreshList = async (append = false) => {
       const seq = ++renderSeq;
@@ -310,6 +311,19 @@ export function renderHandbookPage(host, routeParams = {}) {
       let serverPaged = false;
       let rows = [];
       let total = 0;
+
+      // 加载保护：请求返回前保留上一次列表并轻微降透明度；没有旧列表时先显示加载态，150ms 后才出骨架屏，避免一闪而过
+      clearTimeout(loadingTimer);
+      if (!append) {
+        const prevGrid = listSlot.querySelector('.handbook-grid');
+        if (prevGrid) prevGrid.style.opacity = '0.55';
+        if (!listSlot.querySelector('.ev-card')) {
+          countEl.textContent = '正在更新筛选结果…';
+          loadingTimer = setTimeout(() => {
+            if (seq === renderSeq && !listSlot.querySelector('.ev-card')) listSlot.innerHTML = renderSkeletonCards(4);
+          }, 150);
+        }
+      }
 
       if (!needsFullLoad) {
         const page = await fetchHandbookPage({
@@ -343,6 +357,8 @@ export function renderHandbookPage(host, routeParams = {}) {
       }
 
       if (seq !== renderSeq) return;
+      clearTimeout(loadingTimer);
+      listSlot.style.opacity = '';
       if (serverPaged) serverRows = rows;
 
       // 分类计数：服务端分页时用轻量 RPC，避免为了统计再下载整张 4 万行表
@@ -528,10 +544,13 @@ export function renderHandbookPage(host, routeParams = {}) {
       debounce = setTimeout(() => { searchQ = inputEl.value; pageSize = 18; refreshList(); }, 180);
     });
     contentSlot.querySelector('#hbResetBtn').addEventListener('click', () => {
+      // 一键重置关键词、分类与全部筛选条件（与筛选栏「清除」统一）
       searchQ = '';
       activeCategory = 'ALL';
       inputEl.value = '';
       pageSize = 18;
+      Object.keys(appState.filters).forEach(k => { appState.filters[k] = false; });
+      bus.emit('filters:change', { ...appState.filters });
       refreshList();
     });
 
@@ -785,7 +804,7 @@ export function renderHandbookPage(host, routeParams = {}) {
   };
 
   host.querySelectorAll('[data-hb-tab]').forEach(btn => {
-    btn.addEventListener('click', () => { subTab = btn.getAttribute('data-hb-tab'); renderActive(); });
+    btn.addEventListener('click', () => { subTab = btn.getAttribute('data-hb-tab'); scrollToTopInstant(); renderActive(); });
   });
   host.querySelector('#hbSwitchSchoolBtn').addEventListener('click', () => openSchoolSwitcherDialog(() => renderActive()));
   host.querySelector('#hbExportPdfBtn').addEventListener('click', async () => {

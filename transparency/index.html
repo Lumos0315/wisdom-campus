@@ -169,10 +169,10 @@
                 <td data-label="用户控制权与边界">只记录时间、学校、议题编号和是否拒答，绝不保存问题原文或个人标识</td>
               </tr>
               <tr>
-                <td data-label="数据类型"><strong>认证记录 / 纠错记录 / 问题档案</strong></td>
-                <td data-label="留存位置"><span class="badge grade-b">仅本机浏览器</span></td>
-                <td data-label="公开可见性">仅本人设备可见</td>
-                <td data-label="用户控制权与边界">纠错与认证记录目前只保存在本机，暂未同步到网络；可在「我的档案」一键清空</td>
+                <td data-label="数据类型"><strong>核对记录 / 纠错记录 / 本机历史回答</strong></td>
+                <td data-label="留存位置"><span class="badge grade-b">云端共享表 + 本机</span></td>
+                <td data-label="公开可见性">核对与纠错写入云端共享表（仅匿名标识与提交内容，不含手机号）；本机历史回答仅本人设备可见</td>
+                <td data-label="用户控制权与边界">本机历史回答可在「我的」一键清空；未登录时以本机设备标识参与云端核对</td>
               </tr>
               <tr>
                 <td data-label="数据类型"><strong>智能课表数据</strong></td>
@@ -200,7 +200,7 @@
         <section class="wc-card" aria-label="本机核验与纠错记录" style="display:flex;flex-direction:column;gap:16px;">
           <div>
             <h2 class="heading-2">本机核验与纠错记录</h2>
-            <p class="body-6 muted" style="margin-top:8px;">你在站内点击「本校认证对」或提交「纠错」后会实时显示在此处。</p>
+            <p class="body-6 muted" style="margin-top:8px;">你在站内点击「核对准确」或提交「纠错」后会实时显示在此处。</p>
           </div>
           <div id="recentLogs"></div>
         </section>

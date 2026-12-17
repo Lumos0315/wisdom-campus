@@ -136,8 +136,8 @@ html[data-theme="light"] {
   --status-info-border: rgba(44, 82, 130, 0.24);
 
   /* 悬浮顶栏与遮罩 */
-  --nav-glass: rgba(253, 251, 247, 0.86);
-  --nav-glass-scrolled: rgba(255, 255, 255, 0.95);
+  --nav-glass: rgba(253, 251, 247, 0.92);
+  --nav-glass-scrolled: rgba(255, 255, 255, 0.97);
   --backdrop-scrim: rgba(22, 21, 19, 0.44);
   --backdrop-drawer: rgba(22, 21, 19, 0.30);
   --shimmer-highlight: rgba(255, 255, 255, 0.48);
@@ -199,8 +199,8 @@ html[data-theme="dark"] {
   --status-info-bg: rgba(125, 164, 220, 0.14);
   --status-info-border: rgba(125, 164, 220, 0.32);
 
-  --nav-glass: rgba(26, 25, 23, 0.86);
-  --nav-glass-scrolled: rgba(26, 25, 23, 0.96);
+  --nav-glass: rgba(26, 25, 23, 0.93);
+  --nav-glass-scrolled: rgba(26, 25, 23, 0.98);
   --backdrop-scrim: rgba(0, 0, 0, 0.72);
   --backdrop-drawer: rgba(0, 0, 0, 0.56);
   --shimmer-highlight: rgba(255, 255, 255, 0.07);

@@ -13,6 +13,27 @@ import { APP_VERSION, fmtCount, getMetrics, setMetricsFromQuickStats } from './d
 import { esc } from './lib/bus.js';
 import { applyThemePreference, getThemePreference, initThemeSync } from './lib/master-ux.js';
 
+const SUBPAGE_QUICK_CACHE_KEY = 'wc-subpage-quick-v1';
+const SUBPAGE_QUICK_CACHE_TTL = 10 * 60e3;
+
+function readSubpageQuickCache() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SUBPAGE_QUICK_CACHE_KEY) || 'null');
+    if (!raw || !raw.quick || Date.now() - Number(raw.savedAt || 0) > SUBPAGE_QUICK_CACHE_TTL) return false;
+    if (Number(raw.quick.answers) > 0) {
+      setMetricsFromQuickStats(raw.quick);
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
+function writeSubpageQuickCache(quick) {
+  try {
+    localStorage.setItem(SUBPAGE_QUICK_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), quick }));
+  } catch {}
+}
+
 export async function fetchSubpageQuickStats() {
   const sbUrl = (typeof window !== 'undefined' && window.WC_SUPABASE_URL)
     ? String(window.WC_SUPABASE_URL).replace(/\/$/, '')
@@ -33,6 +54,7 @@ export async function fetchSubpageQuickStats() {
     if (res.ok) {
       const data = await res.json();
       if (data && Number(data.answers) > 0) {
+        writeSubpageQuickCache(data);
         return setMetricsFromQuickStats(data);
       }
     }
@@ -108,6 +130,12 @@ export function mountSubpageChrome({ active = 'transparency' } = {}) {
   };
 
   renderNav();
+  // 命中 10 分钟内本地缓存时立即返回数字，后台静默刷新，避免子页面每次进来都先闪「正在同步」
+  if (readSubpageQuickCache()) {
+    renderFooter();
+    fetchSubpageQuickStats().then(() => renderFooter()).catch(() => {});
+    return Promise.resolve(getMetrics());
+  }
   renderFooter();
 
   return fetchSubpageQuickStats().then((m) => {

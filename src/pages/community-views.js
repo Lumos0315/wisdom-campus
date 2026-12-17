@@ -24,7 +24,7 @@ import {
 } from '../lib/community-store.js';
 import { getActiveAnswers } from '../lib/handbook-db.js';
 import { iconSvg } from '../lib/icons.js';
-import { applyThemePreference, getThemePreference } from '../lib/master-ux.js';
+import { applyThemePreference, getThemePreference, scrollToTopInstant } from '../lib/master-ux.js';
 import {
   clearAuthSession,
   fetchMyRoles,
@@ -104,6 +104,9 @@ const KIND_LABELS = {
   team: '组队',
   chitchat: '情报'
 };
+
+/* 跨页面实例保留的轻量内存缓存：同一会话内切回问学长时先展示上次列表，后台静默刷新 */
+let forumFeedCache = null;
 
 /* ==================== 1. 问学长（合并原「传承馆」+「广场」统一信息流） ==================== */
 export function renderForumPage(host, routeParams = {}) {
@@ -368,7 +371,7 @@ export function renderForumPage(host, routeParams = {}) {
   };
 
   let bodyRenderSeq = 0;
-  let cachedFeed = null;
+  let feedSkelTimer = 0;
 
   const syncHeaderControls = () => {
     host.querySelectorAll('[data-pkind]').forEach(b => {
@@ -384,8 +387,16 @@ export function renderForumPage(host, routeParams = {}) {
     syncHeaderControls();
 
     if (subView === 'feed') {
-      if (forceRefresh || !cachedFeed) {
-        slot.innerHTML = renderAnnotatedSkeleton('list', 4);
+      if (forceRefresh || !forumFeedCache) {
+        // 延迟 150ms 再显示骨架屏：若请求很快返回，避免一闪而过的视觉抖动
+        clearTimeout(feedSkelTimer);
+        if (!forumFeedCache) {
+          feedSkelTimer = setTimeout(() => {
+            if (seq === bodyRenderSeq && !slot.querySelector('.ev-card')) {
+              slot.innerHTML = renderAnnotatedSkeleton('list', 4);
+            }
+          }, 150);
+        }
         try {
           const [forumRes, plazaRes] = await Promise.all([
             listCommunityPosts('forum').catch(() => ({ mode: 'local', items: [] })),
@@ -406,14 +417,16 @@ export function renderForumPage(host, routeParams = {}) {
           (plazaRes.items || []).forEach(it => pushItem(it, 'plaza'));
           const items = Array.from(mergedMap.values()).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
           const mode = (forumRes.mode === 'cloud' || plazaRes.mode === 'cloud') ? 'cloud' : 'local';
-          cachedFeed = { mode, items };
+          forumFeedCache = { mode, items };
         } catch {
           if (seq !== bodyRenderSeq) return;
-          cachedFeed = { mode: 'local', items: [] };
+          forumFeedCache = { mode: 'local', items: [] };
+        } finally {
+          clearTimeout(feedSkelTimer);
         }
       }
 
-      const { mode: storeMode, items: allItems } = cachedFeed;
+      const { mode: storeMode, items: allItems } = forumFeedCache;
       const activeScope = scopeSchool === 'ALL' ? '' : (scopeSchool || appState.school || '');
       const schoolMatched = activeScope
         ? allItems.filter(p => p.school === activeScope || p.school === '全国高校通用')
@@ -787,6 +800,7 @@ export function renderForumPage(host, routeParams = {}) {
     btn.addEventListener('click', () => {
       subView = 'feed';
       activeKind = btn.getAttribute('data-pkind');
+      scrollToTopInstant();
       renderBody(false);
     });
   });
@@ -795,6 +809,7 @@ export function renderForumPage(host, routeParams = {}) {
     btn.addEventListener('click', () => {
       const target = btn.getAttribute('data-fmode');
       subView = subView === target ? 'feed' : target;
+      scrollToTopInstant();
       renderBody(false);
     });
   });
@@ -803,7 +818,13 @@ export function renderForumPage(host, routeParams = {}) {
   host.querySelector('#forumHelpPostBtn').addEventListener('click', () => openNewPostDialog({ draftType: 'help' }));
 
   const offSchool = bus.on('school:change', () => renderBody(false));
-  renderBody(true);
+  // 同一会话内再次进入问学长：先用内存缓存秒开，再静默刷新
+  if (forumFeedCache) {
+    renderBody(false);
+    setTimeout(() => { if (host.isConnected) renderBody(true); }, 60);
+  } else {
+    renderBody(true);
+  }
 
   if (routeParams.draftTitle || routeParams.draftBody) {
     openNewPostDialog({
@@ -1403,9 +1424,11 @@ export function renderMePage(host) {
               <span class="editorial-kicker"><span class="editorial-kicker-dot"></span>个人档案与设置 · 绝不收集手机号</span>
               <h1 class="heading-2 mt-xs" id="meHeading" data-anchor>我的</h1>
               <div class="row-wrap mt-xs">
-                <span class="badge ${actor.isEdu ? 'accent' : ''}">${esc(actor.badge)}</span>
+                <span class="badge ${actor.isEdu ? 'accent' : ''}" title="${esc(actor.badgeHint || '')}">${esc(actor.badge)}</span>
                 <span id="meRoleBadge"></span>
-                <span class="body-6 muted">${esc(actor.name)}${actor.email ? ` · ${esc(actor.email)}` : ' · 游客身份，记录仅保存在本机浏览器'}</span>
+                <span class="body-6 muted">${esc(actor.name)}${actor.email
+                  ? ` · ${esc(actor.email)}`
+                  : ' · 游客身份：提问与核对记录仅保存在本机，社区发帖会同步云端'}</span>
               </div>
             </div>
             <div class="row-wrap">

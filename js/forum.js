@@ -719,7 +719,7 @@
       if (!reason) return;
       try {
         await window.WCCommunity.reportContent('question', detail.id, reason);
-        notify('已提交举报，进入「我的档案 → 社区审核队列」处理');
+        notify('已提交举报，进入「我的 → 社区审核队列」处理');
       } catch (e) { notify((e && e.message) || '举报提交失败'); }
     });
     host.querySelectorAll('[data-freport-a]').forEach(btn => btn.addEventListener('click', async () => {

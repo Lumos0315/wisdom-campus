@@ -13,7 +13,7 @@ import { REGION_GROUPS } from '../data/city-coords.js';
 import { getMetrics } from '../data/metrics.js';
 import { appState, bus, esc } from '../lib/bus.js';
 import { iconSvg } from '../lib/icons.js';
-import { syncSegmentedIndicator } from '../lib/master-ux.js';
+import { scrollToTopInstant, syncSegmentedIndicator } from '../lib/master-ux.js';
 
 const MAIN_TABS = [
   { id: 'map', label: '各校分布地图', icon: 'map' },
@@ -146,6 +146,7 @@ export function renderDiscoverPage(host, routeParams = {}) {
       btn.setAttribute('aria-pressed', btn.getAttribute('data-map-layer') === mapLayer ? 'true' : 'false');
     });
     requestAnimationFrame(() => syncSegmentedIndicator(tabBar));
+    scrollToTopInstant();
 
     bodyEl.innerHTML = '';
     if (tabId === 'map') {

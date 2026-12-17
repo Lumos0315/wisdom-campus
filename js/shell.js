@@ -1083,7 +1083,7 @@ async function openPostDetail(r){
       if (!reason) return;
       try {
         if (window.WCCommunity && WCCommunity.reportContent) await WCCommunity.reportContent('question', r.id, reason);
-        toast('已提交举报至「我的档案 → 社区审核队列」');
+        toast('已提交举报至「我的 → 社区审核队列」');
       } catch (e) { toast((e && e.message) || '举报提交失败'); }
     });
   }

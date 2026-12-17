@@ -141,11 +141,36 @@ export function enrichRow(row, peerRows = []) {
 
 /* C-2 极速统计 RPC（< 300ms 填满首页统计区与页脚，不等全量数据下载完成） */
 let quickStatsPromise = null;
+const QUICK_STATS_CACHE_KEY = 'wc-quick-stats-v1';
+const QUICK_STATS_CACHE_TTL = 10 * 60e3;
+
+function applyQuickStatsCache() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(QUICK_STATS_CACHE_KEY) || 'null');
+    if (!raw || !raw.quick || Date.now() - Number(raw.savedAt || 0) > QUICK_STATS_CACHE_TTL) return;
+    if (Number(raw.quick.answers) > 0 && Number(raw.quick.schools) > 0) {
+      const m = setMetricsFromQuickStats(raw.quick);
+      bus.emit('stats:quick', { ...raw.quick, metrics: m, fromCache: true });
+    }
+  } catch {}
+}
+
+function saveQuickStatsCache(quick) {
+  try {
+    if (Number(quick?.answers) > 0) {
+      localStorage.setItem(QUICK_STATS_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), quick }));
+    }
+  } catch {}
+}
+
 export async function fetchQuickStats() {
   if (quickStatsPromise) return quickStatsPromise;
   const base = SUPABASE_URL();
   const key = SUPABASE_KEY();
   if (!base || !key) return null;
+
+  // 命中 10 分钟内本地缓存：先秒填全站数字，再由下方实时请求静默刷新
+  applyQuickStatsCache();
 
   quickStatsPromise = (async () => {
     const requestStats = async () => {
@@ -182,6 +207,7 @@ export async function fetchQuickStats() {
 
     const quick = payload.quick || {};
     const versionTag = `v9.2|a:${quick.answers || 0}|s:${quick.schools || 0}|t:${quick.topics || 0}|l:${payload.latestId}`;
+    saveQuickStatsCache(quick);
     const m = setMetricsFromQuickStats(quick);
     bus.emit('stats:quick', { ...quick, versionTag, metrics: m });
     return { ...quick, versionTag };

@@ -99,9 +99,10 @@ export function initPrecisionCursor() {
 }
 
 export function scrollToTopInstant() {
-  if (typeof window !== 'undefined') {
-    window.scrollTo({ top: 0, behavior: 'instant' });
-  }
+  if (typeof window === 'undefined') return;
+  try { window.scrollTo({ top: 0, behavior: 'instant' }); } catch { window.scrollTo(0, 0); }
+  try { document.documentElement.scrollTop = 0; } catch {}
+  try { document.body.scrollTop = 0; } catch {}
 }
 
 export function scrollToElement(el, offset = -84) {
@@ -114,40 +115,16 @@ export function pauseSmoothScroll() {
   // 原生滚动下无需暂停 Lenis
 }
 
-/* Shared-Element 弹簧跟手滑块：自动附加在 .seg 分段控件内 */
+/* 分段控件选中态统一由 CSS `.seg button.on` 胶囊负责：
+   不再插入绝对定位滑块，避免重渲染/字体加载/过渡动画期间滑块错位或与焦点框重叠 */
 export function syncSegmentedIndicator(segEl) {
   if (!segEl) return;
-  let indicator = segEl.querySelector(':scope > .seg-indicator');
-  if (!indicator) {
-    indicator = document.createElement('span');
-    indicator.className = 'seg-indicator';
-    indicator.setAttribute('aria-hidden', 'true');
-    segEl.prepend(indicator);
-  }
-  const activeBtn = segEl.querySelector('button.on, button.is-active, button[aria-selected="true"]');
-  if (!activeBtn) {
-    indicator.style.opacity = '0';
-    return;
-  }
-  const segRect = segEl.getBoundingClientRect();
-  const btnRect = activeBtn.getBoundingClientRect();
-  if (!btnRect.width) return;
-  indicator.style.opacity = '1';
-  indicator.style.width = `${btnRect.width}px`;
-  indicator.style.height = `${btnRect.height}px`;
-  indicator.style.transform = `translate3d(${btnRect.left - segRect.left + segEl.scrollLeft}px, ${btnRect.top - segRect.top}px, 0)`;
+  segEl.querySelectorAll(':scope > .seg-indicator').forEach(el => el.remove());
 }
 
 export function attachAllSegmentedIndicators(root = document) {
-  const segs = root.querySelectorAll('.seg');
-  segs.forEach(seg => {
-    requestAnimationFrame(() => syncSegmentedIndicator(seg));
-    if (!seg.dataset.segWired) {
-      seg.dataset.segWired = '1';
-      seg.addEventListener('click', () => {
-        requestAnimationFrame(() => syncSegmentedIndicator(seg));
-      });
-    }
+  root.querySelectorAll('.seg').forEach(seg => {
+    seg.querySelectorAll(':scope > .seg-indicator').forEach(el => el.remove());
   });
 }
 
