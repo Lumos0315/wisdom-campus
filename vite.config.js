@@ -4,7 +4,7 @@ import fs from 'fs';
 
 function copyStaticAssetsPlugin() {
   const dirsToCopy = ['assets', 'fonts', 'js'];
-  const filesToCopy = ['favicon.ico', 'robots.txt', '404.html'];
+  const filesToCopy = ['favicon.ico', 'robots.txt', 'manifest.json', 'sitemap.xml', '404.html'];
   const evalJsonFiles = [
     'eval/ai-draft-baseline-results.json',
     'eval/ai-draft-eval-results.json',

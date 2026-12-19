@@ -5,7 +5,7 @@
    ========================================================================== */
 
 import { bus, esc } from '../lib/bus.js';
-import { normalizeGrade, sourceGradeTitle } from '../lib/grading.js';
+import { describeGradeBadge, normalizeGrade } from '../lib/grading.js';
 import { iconSvg } from '../lib/icons.js';
 import { getVerificationInfo, isCloudSyncEnabled, submitVerification } from '../lib/supabase-extra.js';
 import { describeSourceLink, describeSourceUnit, extractDomain, renderHighlightText, smartExcerpt } from './annotation-ui.js';
@@ -15,17 +15,9 @@ import { openEvidenceInspector } from './inspector-drawer.js';
 import { renderLifespanNote, renderTrafficLight } from './traffic-light.js';
 import { openCorrectionDialog } from './verify-crowd.js';
 
-const GRADE_SR_LABELS = {
-  A: 'A 级，高可信官方出处',
-  B: 'B 级，官方或机构出处',
-  C: 'C 级，参考出处，建议核对最新通知',
-  D: 'D 级，没有可靠出处'
-};
-
 export function renderEvidenceCardHtml(row, opts = {}) {
   const grade = normalizeGrade(row.effectiveGrade);
-  const gradeSr = GRADE_SR_LABELS[grade] || `来源 ${grade} 级`;
-  const gradeTitle = `${sourceGradeTitle(grade)}（与可信度分不是同一维度）`;
+  const gradeBadge = describeGradeBadge(row);
   const verif = getVerificationInfo(row);
   const compact = !!opts.compact;
   const domain = extractDomain(row.source_url) || row.source_type || '学校公开渠道';
@@ -44,8 +36,8 @@ export function renderEvidenceCardHtml(row, opts = {}) {
           ${row.category ? `<span class="caption-5 truncate">${esc(row.category)}</span>` : ''}
         </div>
         <div class="row-sm shrink-0">
-          ${renderTrafficLight(row.trafficLight)}
-          <span class="caption-5" aria-label="${esc(gradeSr)}" title="${esc(gradeTitle)}">来源 ${grade} 级</span>
+          ${gradeBadge.historical ? '' : renderTrafficLight(row.trafficLight)}
+          <span class="caption-5 grade-badge ${gradeBadge.cls}" aria-label="${esc(gradeBadge.text)}" title="${esc(gradeBadge.title)}">${esc(gradeBadge.text)}</span>
         </div>
       </header>
 

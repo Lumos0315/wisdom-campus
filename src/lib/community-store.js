@@ -185,7 +185,8 @@ export async function listCommunityPosts(channel = 'forum') {
       const filterQs = ch === 'plaza'
         ? 'or=(channel.eq.plaza,and(channel.eq.forum,post_type.eq.help))'
         : `channel=eq.${encodeURIComponent(ch)}`;
-      const url = `${base}/rest/v1/community_posts?${filterQs}&order=created_at.desc&limit=100`;
+      // 列表读取脱敏视图（不含 owner_key 设备标识）
+      const url = `${base}/rest/v1/community_posts_public?${filterQs}&order=created_at.desc&limit=100`;
       const res = await fetchWithTimeout(url, {
         headers: { apikey: key, Authorization: `Bearer ${key}` },
         cache: 'no-store'
@@ -242,7 +243,15 @@ export async function createCommunityPost(channel, payload) {
     try {
       const base = SUPABASE_URL();
       const key = SUPABASE_KEY();
+      // 原表已收回匿名 SELECT，插入改用 return=minimal + 客户端生成 UUID，避免回读整行失败
+      const newId = (typeof crypto !== 'undefined' && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+            const r = Math.random() * 16 | 0;
+            return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+          });
       const payload = {
+        id: newId,
         channel: ch,
         post_type: postType,
         school,
@@ -261,7 +270,7 @@ export async function createCommunityPost(channel, payload) {
           apikey: key,
           Authorization: `Bearer ${key}`,
           'Content-Type': 'application/json',
-          Prefer: 'return=representation'
+          Prefer: 'return=minimal'
         },
         cache: 'no-store',
         body: JSON.stringify(payload)
@@ -278,10 +287,18 @@ export async function createCommunityPost(channel, payload) {
         }
       }
       if (res.ok) {
-        const arr = await res.json();
-        const created = Array.isArray(arr) ? arr[0] : arr;
+        const created = {
+          ...payload,
+          author_name: author,
+          author_badge: authorBadge,
+          verified_count: 0,
+          likes: 0,
+          reply_count: 0,
+          replies: [],
+          created_at: new Date().toISOString()
+        };
         rememberCreated(created);
-        rememberMyPost(created?.id);
+        rememberMyPost(created.id);
         return { mode: 'cloud', item: normalizePost({ ...created, synced: true }, ch) };
       }
     } catch {}
@@ -328,7 +345,7 @@ export async function deleteCommunityPost(channel, postId) {
     try {
       const base = SUPABASE_URL();
       const key = SUPABASE_KEY();
-      const res = await fetchWithTimeout(`${base}/rest/v1/rpc/delete_community_post`, {
+      const res = await fetchWithTimeout(`${base}/rest/v1/rpc/delete_own_post`, {
         method: 'POST',
         headers: {
           apikey: key,
@@ -336,7 +353,7 @@ export async function deleteCommunityPost(channel, postId) {
           'Content-Type': 'application/json'
         },
         cache: 'no-store',
-        body: JSON.stringify({ p_post_id: id, p_owner_key: getVoterKey() })
+        body: JSON.stringify({ p_id: id, p_owner_key: getVoterKey() })
       }, 12000);
       if (res.ok) {
         const ok = await res.json().catch(() => false);

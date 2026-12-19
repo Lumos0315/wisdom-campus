@@ -39,3 +39,52 @@ export function sourceGradeTitle(grade) {
   const g = normalizeGrade(grade);
   return `来源 ${g} 级：${SOURCE_GRADE_LABELS[g]}`;
 }
+
+/* 历史出处判定：is_historical 标记、时效红绿灯判定历史版本，或来源年份 <= 2020 */
+export function isHistoricalSource(row) {
+  if (!row) return false;
+  if (row.is_historical || row.isHistorical) return true;
+  if (row.trafficLight?.isHistorical) return true;
+  const year = Number(String(row.source_date || row.sourceDate || '').slice(0, 4));
+  if (Number.isFinite(year) && year > 1900 && year <= 2020) return true;
+  return false;
+}
+
+/**
+ * 来源权威度与时效状态解耦后的统一徽章：
+ * - 历史出处（is_historical / 年份 <= 2020）：主徽章显示「历史出处 · 仅供对照」，悬停说明原出处等级；
+ * - 近 3 年有效 A 级官方文件：绿色「A 级 · 官方现行」；
+ * - 其余保持来源等级文案，不冒充现行官方。
+ */
+export function describeGradeBadge(row) {
+  const grade = normalizeGrade(row?.effectiveGrade || row?.grade);
+  const historical = isHistoricalSource(row);
+  if (historical) {
+    return {
+      grade,
+      historical: true,
+      text: '历史出处 · 仅供对照',
+      title: `原出处为${grade === 'A' ? '官方文件（A 级）' : `来源 ${grade} 级（${SOURCE_GRADE_LABELS[grade]}）`}，但年份较早，请以学校最新通知为准`,
+      cls: 'grade-historical'
+    };
+  }
+  const year = Number(String(row?.source_date || '').slice(0, 4));
+  const currentYear = new Date().getFullYear();
+  const within3y = !Number.isFinite(year) || year >= currentYear - 3;
+  if (grade === 'A' && within3y) {
+    return {
+      grade,
+      historical: false,
+      text: 'A 级 · 官方现行',
+      title: `${sourceGradeTitle(grade)}（近 3 年有效官方文件，与可信度分不是同一维度）`,
+      cls: 'grade-current'
+    };
+  }
+  return {
+    grade,
+    historical: false,
+    text: `来源 ${grade} 级`,
+    title: `${sourceGradeTitle(grade)}（与可信度分不是同一维度）`,
+    cls: grade === 'A' ? 'grade-current' : ''
+  };
+}

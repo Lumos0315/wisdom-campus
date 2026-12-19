@@ -7,7 +7,7 @@
    ========================================================================== */
 
 import { appState, bus, esc, setGlobalSchool } from '../lib/bus.js';
-import { normalizeGrade, sourceGradeTitle } from '../lib/grading.js';
+import { describeGradeBadge, normalizeGrade, sourceGradeTitle } from '../lib/grading.js';
 import { fetchTopicSliceFast, getSchoolPickerList, loadAllHandbookAnswers, searchHandbookAnswers } from '../lib/handbook-db.js';
 import { iconSvg } from '../lib/icons.js';
 import { classifyIntent } from '../lib/intent.js';
@@ -24,6 +24,7 @@ import {
   renderSeal,
   wireCitationHovercards
 } from './annotation-ui.js';
+import { findDemoSnapshot } from '../data/demo-snapshots.js';
 import { renderEvidenceCardHtml, wireEvidenceCards } from './evidence-card.js';
 import { renderEvidenceChainHtml, wireEvidenceChainToggle } from './evidence-chain.js';
 import { showToast } from './feedback.js';
@@ -360,12 +361,13 @@ export function mountAskWorkspace(container) {
                 `;
               }
               const grade = normalizeGrade(r.effectiveGrade || r.grade);
+              const gb = describeGradeBadge(r);
               const dom = extractDomain(r.source_url) || r.source_type || '学校官网';
               return `
                 <article class="inline-compare-col">
                   <div class="row-between">
                     <strong class="title-3">${idx + 1}. ${esc(it.school)}</strong>
-                    <span class="badge ${grade === 'A' ? 'grade-a' : 'grade-b'}">来源 ${esc(grade)} 级</span>
+                    <span class="badge ${gb.cls || (grade === 'A' ? 'grade-a' : 'grade-b')}" title="${esc(gb.title)}">${esc(gb.text)}</span>
                   </div>
                   <p class="body-6">${esc(String(r.answer || '').slice(0, 240))}${String(r.answer || '').length > 240 ? '…' : ''}</p>
                   <div class="row-between pt-sm border-t">
@@ -480,6 +482,7 @@ export function mountAskWorkspace(container) {
   }) => {
     const isMobile = typeof window !== 'undefined' && window.innerWidth <= 760;
     const primaryGrade = normalizeGrade(primaryRow?.effectiveGrade || primaryRow?.grade);
+    const primaryBadge = describeGradeBadge(primaryRow);
     const topSources = (evidenceList || []).slice(0, 3);
     const extraSources = (evidenceList || []).slice(3, 6);
 
@@ -512,7 +515,7 @@ export function mountAskWorkspace(container) {
       }),
       collapsible: true,
       expanded: false,
-      summaryLabel: `已完成 5 步核验 · 来源 ${primaryGrade} 级`,
+      summaryLabel: `已完成 5 步核验 · ${primaryBadge.text}`,
       idPrefix: archiveMeta ? 'archive-evc' : 'answer-evc'
     });
 
@@ -524,7 +527,8 @@ export function mountAskWorkspace(container) {
             <div class="meta-line min-w-0">
               ${renderQuerySchoolText(displaySchoolTag)}
               ${topicLabel ? `<span class="meta-sep">·</span><span>${esc(topicLabel)}</span>` : ''}
-              ${primaryRow?.trafficLight ? `<span class="meta-sep">·</span>${renderTrafficLight(primaryRow.trafficLight)}` : ''}
+              ${primaryRow?.trafficLight && !primaryBadge.historical ? `<span class="meta-sep">·</span>${renderTrafficLight(primaryRow.trafficLight)}` : ''}
+              ${primaryRow ? `<span class="meta-sep">·</span><span class="grade-badge ${primaryBadge.cls}" title="${esc(primaryBadge.title)}">${esc(primaryBadge.text)}</span>` : ''}
               ${archiveMeta ? `<span class="meta-sep">·</span><span class="text-accent">本机历史快照</span>` : ''}
             </div>
             <div class="row-sm shrink-0">
@@ -551,6 +555,7 @@ export function mountAskWorkspace(container) {
 
               <!-- 核心回答 + 句末朱砂引文角标 -->
               <p class="article-lead" id="aiTypewriterLead">${leadHtml}</p>
+              <div id="askAiEnhanceBar" class="ask-ai-bar" hidden></div>
 
               ${renderScheduleHitBox(scheduleHit)}
 
@@ -576,7 +581,7 @@ export function mountAskWorkspace(container) {
                   <span class="caption-5">共找到 ${evidenceList.length} 条可核验规定</span>
                 </div>
                 ${renderSeal({
-                  text: primaryGrade === 'A' ? '官方核验' : '出处可查',
+                  text: primaryBadge.historical ? '历史存档' : (primaryGrade === 'A' ? '官方核验' : '出处可查'),
                   sub: primaryRow?.source_date ? String(primaryRow.source_date).slice(0, 7) : '官网原文',
                   round: true,
                   stampAnim: !archiveMeta
@@ -999,18 +1004,20 @@ export function mountAskWorkspace(container) {
     };
   }
 
-  /* 2) 后台静默 AI 精炼增强（绝不阻塞首屏阅读，超时或限流时零打扰） */
+  /* 2) 后台 AI 精炼增强（不阻塞首屏阅读；20 秒超时，失败显式提示并支持重试） */
   async function fetchAiEnhancement(query, matchedRows, opts = {}) {
     const proxyUrl = window.WC_AI_PROXY_URL || '';
     const isLocalPreview = typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname);
-    if (!proxyUrl || isLocalPreview || navigator.onLine === false || !matchedRows.length) return null;
+    if (!proxyUrl || isLocalPreview || navigator.onLine === false || !matchedRows.length) {
+      return { ok: false, skipped: true };
+    }
 
     const basis = matchedRows.slice(0, 3).map(r => `[${r.school}·${r.effectiveGrade}级·${r.source_date || ''}] ${String(r.answer || '').slice(0, 320)}`).join('\n');
     const safeQuery = window.WCCore?.maskPII ? window.WCCore.maskPII(query) : query;
 
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 20000);
     try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 8000);
       const headers = { 'Content-Type': 'application/json' };
       if (window.WCCore?.getDeviceId) {
         try { headers['x-wc-device'] = String(window.WCCore.getDeviceId() || ''); } catch {}
@@ -1033,20 +1040,61 @@ export function mountAskWorkspace(container) {
           temperature: 0.2
         })
       });
-      clearTimeout(timer);
-      if (!res.ok) return null;
+      if (!res.ok) {
+        let serverMsg = '';
+        try {
+          const errJson = await res.json();
+          if (errJson?.error) serverMsg = String(errJson.error);
+        } catch {}
+        const reasonText = res.status === 429
+          ? '今日 AI 补答次数已用完，可明天再试；上方官网条款与证据链不受影响。'
+          : `AI 补答服务返回异常（${res.status}）${serverMsg ? `：${serverMsg}` : ''}`;
+        return { ok: false, reason: 'http', status: res.status, message: reasonText };
+      }
       const data = await res.json();
       const content = data?.choices?.[0]?.message?.content || data?.content || '';
       const m = String(content).match(/\{[\s\S]*\}/);
       if (m) {
         const parsed = JSON.parse(m[0]);
         if (parsed.lead && Array.isArray(parsed.steps) && parsed.steps.length) {
-          return { ...parsed, via: 'ai-proxy', model: data?.model || 'glm-4-flash' };
+          return { ok: true, ...parsed, via: 'ai-proxy', model: data?.model || 'glm-4-flash' };
         }
       }
-    } catch {}
-    return null;
+      return { ok: false, reason: 'parse', message: 'AI 返回内容格式异常，未采用未经核对的内容' };
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        return { ok: false, reason: 'timeout', message: 'AI 响应超时（已等待 20 秒），可点击重试；上方官网条款与证据链仍可正常核对。' };
+      }
+      return { ok: false, reason: 'network', message: `AI 补答暂时不可用：${err?.message || '网络波动'}，可点击重试；上方官网条款仍可正常核对。` };
+    } finally {
+      clearTimeout(timer);
+    }
   }
+
+  /* AI 补答状态条：失败时保留官方证据链并给出明显的重试入口 */
+  const renderAiEnhanceBar = ({ status = 'hidden', message = '', onRetry = null } = {}) => {
+    const bar = container.querySelector('#askAiEnhanceBar');
+    if (!bar) return;
+    if (status === 'hidden') {
+      bar.hidden = true;
+      bar.className = 'ask-ai-bar';
+      bar.innerHTML = '';
+      return;
+    }
+    bar.hidden = false;
+    bar.className = `ask-ai-bar is-${status}`;
+    if (status === 'pending') {
+      bar.innerHTML = `<span class="caption-4 text-accent">${iconSvg('sparkles', 'sm')} AI 正在基于官网原文补充要点（最长约 20 秒，不阻塞上方阅读）…</span>`;
+      return;
+    }
+    bar.innerHTML = `
+      <span class="caption-4">${esc(message || 'AI 补答暂时不可用')} 上方官网条款与 5 步证据链不受影响。</span>
+      <button type="button" class="btn ghost sm" id="askAiRetryBtn">${iconSvg('sparkles', 'sm')} 重新生成 AI 补答</button>
+    `;
+    bar.querySelector('#askAiRetryBtn')?.addEventListener('click', () => {
+      if (typeof onRetry === 'function') onRetry();
+    });
+  };
 
   /* 主检索链路 */
   const executeAnswer = async (query, opts = {}) => {
@@ -1069,12 +1117,14 @@ export function mountAskWorkspace(container) {
 
     const fromQuerySchool = Boolean(schoolHit.singleSchool) || Boolean(opts.fromQuerySchool);
     const activeSchool = schoolHit.singleSchool || opts.schoolOverride || appState.school || '';
+    const demoSnap = findDemoSnapshot(cleanQ, activeSchool);
 
     if (schoolHit.singleSchool && !opts.skipReverse && schoolHit.singleSchool !== appState.school) {
       showToast(`已按你的问题查询 ${schoolHit.singleSchool}`, 'info', 2800);
     }
 
-    if (!opts.skipReverse && !topicRes.unsupportedTopic) {
+    // 本地预置快照直接给出完整答案，不再被反向提问卡截断
+    if (!opts.skipReverse && !topicRes.unsupportedTopic && !demoSnap) {
       const rev = matchReverseAsk(cleanQ, activeSchool, false, { detectedSchool: schoolHit.singleSchool });
       if (rev) {
         renderReverseAskCard(rev, intent);
@@ -1083,7 +1133,7 @@ export function mountAskWorkspace(container) {
     }
 
     const topicHint = topicRes.unsupportedTopic?.label || topicRes.matched[0]?.label || (schoolHit.strippedText || cleanQ).slice(0, 20);
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false && !demoSnap) {
       renderNetworkErrorCard({
         query: opts.displayQuery || cleanQ,
         school: activeSchool,
@@ -1093,29 +1143,32 @@ export function mountAskWorkspace(container) {
       return;
     }
 
-    container.innerHTML = `
-      <div class="wc-workspace-panel" id="askLoadingPanel">
-        <div class="ask-progress-banner" id="askProgressBanner" role="status" aria-live="polite">
-          <span id="askProgressText">正在核对：<strong>${esc(activeSchool || '全国高校')}</strong> · ${esc(topicHint)}</span>
-          <button type="button" class="btn quiet sm" id="askCancelLoadingBtn">换个问题</button>
+    let slowTimer = null;
+    if (!demoSnap) {
+      container.innerHTML = `
+        <div class="wc-workspace-panel" id="askLoadingPanel">
+          <div class="ask-progress-banner" id="askProgressBanner" role="status" aria-live="polite">
+            <span id="askProgressText">正在核对：<strong>${esc(activeSchool || '全国高校')}</strong> · ${esc(topicHint)}</span>
+            <button type="button" class="btn quiet sm" id="askCancelLoadingBtn">换个问题</button>
+          </div>
+          ${renderAnnotatedSkeleton('article')}
         </div>
-        ${renderAnnotatedSkeleton('article')}
-      </div>
-    `;
-    container.querySelector('#askCancelLoadingBtn')?.addEventListener('click', () => {
-      activeRequestSeq += 1;
-      container.innerHTML = '';
-      lastQuestion = '';
-      bus.emit('search:focus');
-    });
+      `;
+      container.querySelector('#askCancelLoadingBtn')?.addEventListener('click', () => {
+        activeRequestSeq += 1;
+        container.innerHTML = '';
+        lastQuestion = '';
+        bus.emit('search:focus');
+      });
 
-    const slowTimer = setTimeout(() => {
-      if (mySeq !== activeRequestSeq) return;
-      const txtEl = container.querySelector('#askProgressText');
-      if (txtEl) {
-        txtEl.innerHTML = `正在逐条比对 <strong>${esc(activeSchool || '全国高校')}</strong> · ${esc(topicHint)} 的官网公开原文…`;
-      }
-    }, 8000);
+      slowTimer = setTimeout(() => {
+        if (mySeq !== activeRequestSeq) return;
+        const txtEl = container.querySelector('#askProgressText');
+        if (txtEl) {
+          txtEl.innerHTML = `正在逐条比对 <strong>${esc(activeSchool || '全国高校')}</strong> · ${esc(topicHint)} 的官网公开原文…`;
+        }
+      }, 8000);
+    }
 
     try {
       let scheduleHit = null;
@@ -1124,14 +1177,21 @@ export function mountAskWorkspace(container) {
         if (schHits && schHits.length) scheduleHit = schHits[0];
       }
 
-      const matched = await searchHandbookAnswers(cleanQ, {
-        school: activeSchool,
-        topicNos: topicRes.topicNos.length ? topicRes.topicNos : null,
-        unsupportedTopic: topicRes.unsupportedTopic,
-        excludeGradeD: true,
-        filters: appState.filters,
-        limit: 8
-      });
+      let matched;
+      if (demoSnap) {
+        // 本地真实快照秒开，后台继续同步云端最新条款
+        matched = demoSnap.rows;
+        if (appState.dbStatus !== 'live') loadAllHandbookAnswers().catch(() => {});
+      } else {
+        matched = await searchHandbookAnswers(cleanQ, {
+          school: activeSchool,
+          topicNos: topicRes.topicNos.length ? topicRes.topicNos : null,
+          unsupportedTopic: topicRes.unsupportedTopic,
+          excludeGradeD: true,
+          filters: appState.filters,
+          limit: 8
+        });
+      }
 
       if (mySeq !== activeRequestSeq) { clearTimeout(slowTimer); return; }
 
@@ -1314,23 +1374,45 @@ export function mountAskWorkspace(container) {
         onlyOneInSchool,
         isSampleSchool,
         archiveId: savedArchive?.id || '',
-        viaText: '直接摘录自学校官网公开原文 · 已保存至本机历史',
+        viaText: demoSnap
+          ? '本地真实快照秒开 · 后台正在与云端同步最新条款'
+          : '直接摘录自学校官网公开原文 · 已保存至本机历史',
         allowFilterBar: true
       };
       renderArticleView(baseRenderPayload);
 
-      // 后台静默请求 AI 精炼要点：若及时返回且用户仍在本条结果页则平滑升级，超时则零打扰
-      fetchAiEnhancement(cleanQ, matched, { ...opts, schoolOverride: activeSchool }).then((aiEnhanced) => {
-        if (!aiEnhanced || mySeq !== activeRequestSeq || !container.isConnected) return;
-        const panel = container.querySelector('#askResultPanel[data-route="answered"]');
-        if (!panel) return;
-        renderArticleView({
-          ...baseRenderPayload,
-          leadText: aiEnhanced.lead || groundedDraft.lead,
-          steps: aiEnhanced.steps || groundedDraft.steps,
-          viaText: '依据本校官网公开原文 AI 提炼 · 已保存至本机历史'
+      // 后台请求 AI 精炼要点：成功则平滑升级；超时/失败显式提示并保留重试按钮，不影响官方证据链
+      const triggerAiEnhance = () => {
+        renderAiEnhanceBar({ status: 'pending' });
+        fetchAiEnhancement(cleanQ, matched, { ...opts, schoolOverride: activeSchool }).then((aiRes) => {
+          if (mySeq !== activeRequestSeq || !container.isConnected) return;
+          if (!aiRes || aiRes.skipped) {
+            renderAiEnhanceBar({ status: 'hidden' });
+            return;
+          }
+          if (aiRes.ok) {
+            const panel = container.querySelector('#askResultPanel[data-route="answered"]');
+            if (!panel) return;
+            renderArticleView({
+              ...baseRenderPayload,
+              leadText: aiRes.lead || groundedDraft.lead,
+              steps: aiRes.steps || groundedDraft.steps,
+              viaText: '依据本校官网公开原文 AI 提炼 · 已保存至本机历史'
+            });
+            renderAiEnhanceBar({ status: 'hidden' });
+            return;
+          }
+          renderAiEnhanceBar({ status: 'error', message: aiRes.message, onRetry: triggerAiEnhance });
+        }).catch((err) => {
+          if (mySeq !== activeRequestSeq || !container.isConnected) return;
+          renderAiEnhanceBar({
+            status: 'error',
+            message: `AI 补答暂时不可用：${err?.message || '网络波动'}，可点击重试。`,
+            onRetry: triggerAiEnhance
+          });
         });
-      }).catch(() => {});
+      };
+      triggerAiEnhance();
     } catch (err) {
       clearTimeout(slowTimer);
       if (mySeq !== activeRequestSeq) return;

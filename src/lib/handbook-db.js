@@ -16,6 +16,8 @@ import { detectSchools, registerSchoolNames } from './school-mention.js';
 
 const SUPABASE_URL = () => String(window.WC_SUPABASE_URL || 'https://lwlbhfjfivczrhfmgwnw.supabase.co').replace(/\/+$/, '');
 const SUPABASE_KEY = () => String(window.WC_SUPABASE_ANON_KEY || '');
+/* 未选校且无本地快照时的默认样例校：A+B 级校级出处覆盖高（88/114），避免回落到信息量较薄的学校 */
+export const DEFAULT_SAMPLE_SCHOOL = '湖南文理学院';
 
 let allRowsCache = null;
 let loadPromise = null;
@@ -1154,7 +1156,7 @@ async function fetchRemoteSearchRows(rawQ, school, topicNos, limit) {
     select: 'id,school,city,question_no,answer,grade,source_type,source_url,source_date,caveat',
     question_no: `in.(${topicNos.slice(0, 8).join(',')})`,
     superseded_by: 'is.null',
-    limit: '500'
+    limit: '600'
   });
   if (school) params.set('school', `eq.${school}`);
   const ctrl = new AbortController();
@@ -1166,7 +1168,24 @@ async function fetchRemoteSearchRows(rawQ, school, topicNos, limit) {
     });
     if (!res.ok) return null;
     const raw = await res.json();
-    return hydrateRows(Array.isArray(raw) ? raw : []);
+    let rows = hydrateRows(Array.isArray(raw) ? raw : []);
+    // 未指定学校时，确保默认样例校（湖南文理学院）的条目在候选池中，避免只取到信息量较薄的学校
+    if (!school && !rows.some(r => r.school === DEFAULT_SAMPLE_SCHOOL)) {
+      try {
+        const prefParams = new URLSearchParams(params);
+        prefParams.set('school', `eq.${DEFAULT_SAMPLE_SCHOOL}`);
+        prefParams.set('limit', '30');
+        const prefRes = await fetch(`${base}/rest/v1/handbook_answers?${prefParams.toString()}`, {
+          headers: { apikey: key, Authorization: `Bearer ${key}` },
+          signal: ctrl.signal
+        });
+        if (prefRes.ok) {
+          const prefRaw = await prefRes.json();
+          rows = hydrateRows(Array.isArray(prefRaw) ? prefRaw : []).concat(rows);
+        }
+      } catch {}
+    }
+    return rows;
   } catch {
     return null;
   } finally {
@@ -1311,7 +1330,10 @@ export async function searchHandbookAnswers(query, opts = {}) {
       score += Math.max(0, (10 - orderIdx) * 8) + 20;
     }
 
-    const qualityBonus = (row.trustScore || 60) * 0.06 + (row.effectiveGrade === 'A' ? 3 : row.effectiveGrade === 'B' ? 1.5 : 0);
+    // 来源等级优先于单纯新鲜度：避免无校名查询时 C 级新帖压过 A/B 级官方出处
+    const gradeBonus = row.effectiveGrade === 'A' ? 18 : row.effectiveGrade === 'B' ? 10 : 0;
+    const preferredBonus = (!school && row.school === DEFAULT_SAMPLE_SCHOOL) ? 6 : 0;
+    const qualityBonus = (row.trustScore || 60) * 0.06 + gradeBonus + preferredBonus;
     scored.push({ row, score: score + qualityBonus });
   }
 

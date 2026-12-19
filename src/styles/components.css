@@ -596,6 +596,36 @@
 .wc-cite-group .wc-cite {
   margin-inline: 0;
 }
+
+/* AI 补答状态条：不阻塞正文，失败时可一键重试 */
+.ask-ai-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background-color: var(--bg-secondary);
+}
+.ask-ai-bar[hidden] { display: none; }
+.ask-ai-bar.is-error { border-color: var(--status-yellow-border); background-color: var(--status-yellow-bg); }
+
+/* 来源权威度徽章：历史出处 / 官方现行分开展示 */
+.grade-badge { white-space: nowrap; }
+.grade-badge.grade-historical {
+  color: var(--status-yellow);
+  background-color: var(--status-yellow-bg);
+  border: 1px solid var(--status-yellow-border);
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  font-weight: 600;
+}
+.grade-badge.grade-current {
+  color: var(--status-green);
+  font-weight: 600;
+}
 .article-foot {
   display: flex;
   flex-wrap: wrap;
@@ -789,9 +819,30 @@
 .evc-node.is-warn .evc-node-num { background-color: var(--status-yellow); border-color: var(--status-yellow); color: #fff; }
 .evc-node-line { width: 1px; flex: 1; min-height: 16px; margin-top: 4px; background-color: var(--border); }
 .evc-node-body { display: flex; flex-direction: column; gap: 2px; padding-bottom: 4px; }
-.evc-node-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.evc-node-title { font-size: var(--text-xs); font-weight: 600; color: var(--text-primary); }
-.evc-node-state { font-size: var(--text-xs); color: var(--text-tertiary); }
+.evc-node-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.evc-node-title {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-primary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.4;
+  white-space: normal;
+}
+.evc-node-state { font-size: var(--text-xs); color: var(--text-tertiary); flex-shrink: 0; }
+/* 回答步骤标题允许两行换行，避免长标题被省略号截断 */
+.article-step-row .title-3 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.4;
+  white-space: normal;
+}
 .evc-node-detail { font-size: var(--text-xs); color: var(--text-secondary); line-height: 1.5; }
 .evc-source-proof { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .evc-proof-chip {

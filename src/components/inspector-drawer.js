@@ -5,7 +5,7 @@
    ========================================================================== */
 
 import { bus, esc } from '../lib/bus.js';
-import { normalizeGrade, sourceGradeTitle } from '../lib/grading.js';
+import { describeGradeBadge, normalizeGrade, sourceGradeTitle } from '../lib/grading.js';
 import { fetchTopicSliceFast, getTimelineVersions } from '../lib/handbook-db.js';
 import { iconSvg } from '../lib/icons.js';
 import { getVerificationInfo, isCloudSyncEnabled, submitVerification } from '../lib/supabase-extra.js';
@@ -61,6 +61,7 @@ export async function openEvidenceInspector(row, opts = {}) {
 
   const drawShell = () => {
     const grade = normalizeGrade(row.effectiveGrade);
+    const gradeBadge = describeGradeBadge(row);
     root.innerHTML = `
       <div class="inspector-backdrop" id="wcInspectorBackdrop" role="dialog" aria-modal="true" aria-label="官网原文与核验详情">
         <aside class="inspector-drawer" id="wcInspectorDrawer">
@@ -68,7 +69,7 @@ export async function openEvidenceInspector(row, opts = {}) {
             <div class="min-w-0">
               <div class="meta-line">
                 <span class="badge">${esc(row.school || '通用目录')}</span>
-                <span title="${esc(sourceGradeTitle(grade))}（与可信度分不是同一维度）">来源 ${grade} 级</span>
+                <span class="grade-badge ${gradeBadge.cls}" title="${esc(gradeBadge.title)}">${esc(gradeBadge.text)}</span>
               </div>
               <h2 class="title-1 truncate mt-xs">${esc(row.title)}</h2>
             </div>

@@ -24,10 +24,9 @@ import { observeReveals } from '../lib/motion.js';
 import { startVoiceInput } from '../lib/speech-ocr.js';
 
 const HERO_SAMPLES = [
-  { label: '西藏大学 宿舍能不能养猫', query: '西藏大学 宿舍能不能养猫' },
-  { label: '华南农业大学 转专业要什么条件', query: '华南农业大学 转专业要什么条件' },
-  { label: '清华 vs 浙大 缓考怎么申请', query: '清华 vs 浙大 缓考怎么申请' },
-  { label: '四六级怎么报名', query: '四六级怎么报名' }
+  { label: '四六级怎么报名', query: '四六级怎么报名' },
+  { label: '宿舍能用吹风机吗', query: '宿舍能用吹风机吗' },
+  { label: '湖南文理学院 转专业要什么条件', query: '湖南文理学院 转专业要什么条件' }
 ];
 
 /* 第 4 屏：单色极简全国高校点阵小地图（惰性加载 ECharts + 容器 0 宽兜底重绘） */

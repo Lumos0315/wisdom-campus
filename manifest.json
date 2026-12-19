@@ -1,0 +1,18 @@
+{
+  "name": "WisdomCampus 智识校园",
+  "short_name": "WisdomCampus",
+  "description": "全国高校公开校规批注本与跨校对比工作台：每条答案可溯源到学校官网原文。",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#FAFAF7",
+  "theme_color": "#FAFAF7",
+  "icons": [
+    {
+      "src": "./assets/brand-mark-v7-64.png",
+      "sizes": "64x64",
+      "type": "image/png"
+    }
+  ]
+}
