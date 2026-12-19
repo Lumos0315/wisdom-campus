@@ -93,13 +93,8 @@ export function mountHeroDemo(container) {
         </ul>
       </div>
 
-      <!-- 角标到原文纸片的细连接线 -->
+      <!-- 角标到原文纸片的细连接线（由 JS 按实际位置动态绘制） -->
       <div class="hero-demo-connector" id="demoConnector" aria-hidden="true">
-        <svg viewBox="0 0 260 32" fill="none" preserveAspectRatio="none">
-          <path class="svg-trace-path" d="M 48 0 C 48 18, 120 12, 120 32" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="3 3" />
-          <circle cx="48" cy="3" r="3" fill="var(--accent)" />
-          <circle cx="120" cy="29" r="3" fill="var(--accent)" />
-        </svg>
         <span class="caption-5 text-accent">对应官网原文</span>
       </div>
 
@@ -112,6 +107,13 @@ export function mountHeroDemo(container) {
         <p class="body-6 mt-sm hero-demo-quote" id="demoPaperQuote"></p>
         <div class="hero-demo-stamp-slot" id="demoStampSlot"></div>
       </div>
+
+      <!-- 动态连线覆盖层：从当前角标精确连到原文纸片上沿 -->
+      <svg class="hero-demo-link-svg" id="demoLinkSvg" aria-hidden="true">
+        <path class="svg-trace-path" id="demoLinkPath" d="" stroke="var(--accent)" stroke-width="1.5" fill="none" stroke-linecap="round" />
+        <circle id="demoLinkStart" r="3" fill="var(--accent)" />
+        <circle id="demoLinkEnd" r="3" fill="var(--accent)" />
+      </svg>
     </div>
   `;
 
@@ -123,6 +125,54 @@ export function mountHeroDemo(container) {
   const titleEl = container.querySelector('#demoDocTitle');
   const domainEl = container.querySelector('#demoDocDomain');
   const stampEl = container.querySelector('#demoStampSlot');
+  const stageEl = container.querySelector('.hero-demo-stage');
+  const linkSvg = container.querySelector('#demoLinkSvg');
+  const linkPath = container.querySelector('#demoLinkPath');
+  const linkStart = container.querySelector('#demoLinkStart');
+  const linkEnd = container.querySelector('#demoLinkEnd');
+
+  /* 根据当前激活角标与原文纸片的真实位置绘制曲线箭头，避免固定坐标指到空白 */
+  const updateLinkPath = (animate = false) => {
+    if (!stageEl || !linkSvg || !linkPath || !paperEl) return;
+    const activeCite = container.querySelector(`[data-demo-cite="${activeClaim}"]`);
+    if (!activeCite) return;
+    const sRect = stageEl.getBoundingClientRect();
+    const cRect = activeCite.getBoundingClientRect();
+    const pRect = paperEl.getBoundingClientRect();
+    if (!sRect.width || !pRect.width || !cRect.width) return;
+    const x1 = cRect.left - sRect.left + cRect.width / 2;
+    const y1 = cRect.bottom - sRect.top + 3;
+    const x2 = Math.min(Math.max(x1 + 52, pRect.left - sRect.left + 28), pRect.right - sRect.left - 28);
+    const y2 = pRect.top - sRect.top - 3;
+    const bend = Math.max(22, Math.min(84, Math.abs(x2 - x1) * 0.45 + 26));
+    const d = `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${x1.toFixed(1)} ${(y1 + bend).toFixed(1)}, ${x2.toFixed(1)} ${(y2 - bend).toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+    linkPath.setAttribute('d', d);
+    linkStart.setAttribute('cx', x1.toFixed(1));
+    linkStart.setAttribute('cy', y1.toFixed(1));
+    linkEnd.setAttribute('cx', x2.toFixed(1));
+    linkEnd.setAttribute('cy', y2.toFixed(1));
+    const len = Math.max(48, Math.hypot(x2 - x1, y2 - y1) + bend);
+    linkPath.style.strokeDasharray = String(len);
+    if (animate) {
+      linkPath.style.transition = 'none';
+      linkPath.style.strokeDashoffset = String(len);
+      requestAnimationFrame(() => {
+        linkPath.style.transition = '';
+        linkPath.style.strokeDashoffset = '0';
+      });
+    } else {
+      linkPath.style.transition = '';
+      linkPath.style.strokeDashoffset = '0';
+    }
+  };
+  const hideLink = () => {
+    if (!linkSvg) return;
+    linkSvg.classList.remove('is-shown');
+    if (linkPath) {
+      linkPath.style.transition = 'none';
+      linkPath.style.strokeDashoffset = String(linkPath.style.strokeDasharray || 280);
+    }
+  };
 
   const renderPaperForClaim = (idx, animateHighlight = true) => {
     activeClaim = idx;
@@ -142,6 +192,9 @@ export function mountHeroDemo(container) {
         });
       });
     }
+    if (linkSvg?.classList.contains('is-shown')) {
+      requestAnimationFrame(() => updateLinkPath(false));
+    }
   };
 
   const showFinalStateInstant = () => {
@@ -154,6 +207,10 @@ export function mountHeroDemo(container) {
     paperEl.classList.add('is-shown');
     renderPaperForClaim(0, false);
     stampEl.innerHTML = renderSeal({ text: '已核验', sub: DEMO_CLAIMS[0].date, round: true, stampAnim: false });
+    if (linkSvg) {
+      linkSvg.classList.add('is-shown');
+      requestAnimationFrame(() => updateLinkPath(false));
+    }
   };
 
   const playSequence = () => {
@@ -168,6 +225,7 @@ export function mountHeroDemo(container) {
     container.querySelectorAll('.hero-demo-claim').forEach(el => el.classList.remove('is-shown'));
     container.querySelectorAll('.hero-demo-cite').forEach(el => el.classList.remove('is-shown', 'is-pop', 'is-active'));
     connectorEl.classList.remove('is-line-drawn', 'is-shown');
+    hideLink();
     paperEl.classList.remove('is-shown');
     stampEl.innerHTML = '';
 
@@ -196,12 +254,16 @@ export function mountHeroDemo(container) {
       later(() => cite1?.classList.add('is-shown', 'is-pop'), 260);
     }, 1850);
 
-    // 4. 2450ms：连线绘制，官网原文纸片滑入
+    // 4. 2450ms：官网原文纸片滑入，等纸片可见后再按真实位置绘制连线
     later(() => {
-      connectorEl.classList.add('is-shown');
-      requestAnimationFrame(() => connectorEl.classList.add('is-line-drawn'));
       paperEl.classList.add('is-shown');
       renderPaperForClaim(0, true);
+      connectorEl.classList.add('is-shown');
+      later(() => {
+        if (linkSvg) linkSvg.classList.add('is-shown');
+        updateLinkPath(true);
+      }, 320);
+      later(() => updateLinkPath(false), 560);
     }, 2450);
 
     // 5. 3550ms：荧光笔划完后，盖下朱砂圆印
@@ -223,10 +285,25 @@ export function mountHeroDemo(container) {
     bus.emit('home:trigger-ask', DEMO_QUESTION);
   });
 
+  const refreshLink = () => {
+    if (!disposed && linkSvg?.classList.contains('is-shown')) updateLinkPath(false);
+  };
+  window.addEventListener('resize', refreshLink);
+  let resizeObserver = null;
+  if (typeof ResizeObserver !== 'undefined' && stageEl) {
+    resizeObserver = new ResizeObserver(refreshLink);
+    resizeObserver.observe(stageEl);
+  }
+  if (typeof document !== 'undefined' && document.fonts?.ready) {
+    document.fonts.ready.then(refreshLink).catch(() => {});
+  }
+
   playSequence();
 
   return () => {
     disposed = true;
     clearTimers();
+    window.removeEventListener('resize', refreshLink);
+    try { resizeObserver?.disconnect(); } catch {}
   };
 }

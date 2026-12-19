@@ -493,6 +493,10 @@ export function renderForumPage(host, routeParams = {}) {
         // 延迟 150ms 再显示骨架屏：若请求很快返回，避免一闪而过的视觉抖动
         clearTimeout(feedSkelTimer);
         if (!forumFeedCache) {
+          // 首屏切换瞬间先给出轻量加载提示，避免筛选栏下方出现空白
+          if (!slot.querySelector('.ev-card') && !slot.querySelector('.skeleton')) {
+            slot.innerHTML = `<div class="caption-4 muted" role="status" aria-live="polite" style="padding:32px 0;text-align:center;">正在加载社区动态…</div>`;
+          }
           feedSkelTimer = setTimeout(() => {
             if (seq === bodyRenderSeq && !slot.querySelector('.ev-card')) {
               slot.innerHTML = renderAnnotatedSkeleton('list', 4);

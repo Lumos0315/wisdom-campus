@@ -957,13 +957,18 @@ export function mountAskWorkspace(container) {
       for (const [re, title] of rules) {
         if (re.test(text) && !used.has(title)) return title;
       }
-      // 兜底：从该句正文提取 6–10 字核心短语作小标题，不再输出「补充要点 N」占位词
+      // 兜底：优先取句首完整短语作小标题，避免在词语或数字中间硬截断
       const lead = String(text || '').replace(/^[，。；：、\s]+/, '');
-      const clause = lead.split(/[，。；;！？!?\n]/).map(x => x.trim()).find(x => x.length >= 4) || lead;
-      if (clause) {
-        const short = clause.length > 10 ? clause.slice(0, 10) : clause;
-        if (short && !used.has(short)) return short;
+      const parts = lead
+        .split(/[，。；;！？!?、\n：:]/)
+        .map(x => x.replace(/[，。；;！？!?、：:\s]+$/, '').trim())
+        .filter(x => x.length >= 4);
+      let clause = parts[0] || lead.replace(/[，。；;！？!?、：:\s]+$/, '').trim();
+      if (clause.length > 24) {
+        const shorter = clause.split(/[，。；;！？!?、\s]/).map(x => x.trim()).find(x => x.length >= 4 && x.length <= 24);
+        clause = shorter || clause.slice(0, 24).replace(/[，。；;！？!?、：:\s]+$/, '');
       }
+      if (clause && !used.has(clause)) return clause;
       return '';
     };
 

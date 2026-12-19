@@ -125,8 +125,13 @@ export function enrichRow(row, peerRows = []) {
     effectiveGrade = 'C';
   }
   const lifespan = predictLifespan(normalizedRow, title);
+  // 数据清洗兜底：历史数据中偶发残留英文词 snippet，统一替换为中文「摘要」
+  const cleanCaveat = String(normalizedRow.caveat || '').replace(/\s*snippet\s*/gi, '摘要').trim();
+  const cleanAnswer = String(normalizedRow.answer || '').replace(/\s*snippet\s*/gi, '摘要');
   return {
     ...normalizedRow,
+    answer: cleanAnswer,
+    caveat: cleanCaveat,
     id: normalizedRow.id || `hb-${normalizedRow.school || 'gen'}-${no}-v${normalizedRow.version || 1}`,
     question_no: no,
     title,
