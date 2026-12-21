@@ -1,5 +1,3 @@
-/* #10 场景化入口：面向评委和学生的零门槛分步引导工作流，直连 handbook_answers 真实 question_no */
-
 export const SCENARIOS = [
   {
     id: 'freshman-checkin',

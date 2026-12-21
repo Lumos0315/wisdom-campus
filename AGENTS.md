@@ -1,0 +1,83 @@
+# AGENTS.md — WisdomCampus（智识校园）开发与交接指南
+
+本项目为 **WisdomCampus（智识校园）**，2026 TRAE AI 全国大学生创造力大赛参赛作品（线上站点：`https://37ni49zdkqqnbtrl1t7.traesite.cn/`，技术栈：Vite 6 + 原生 ES Modules + ECharts + jsPDF + GSAP）。
+
+---
+
+## 1. 接手第一步：立刻运行全量回归与构建
+
+近期已连续完成多轮重构与功能升级，**接手后请先在本地终端运行以下 PowerShell 5.1 命令**，确认 40 项逻辑护栏、68 项引擎与组件单测与生产构建 100% 通过：
+
+```powershell
+Set-Location "D:\trae下载\temp_20261203_10\source"
+npm run test:logic; if ($?) { node tests/upgrade-v10-tests.mjs }; if ($?) { npm run build }
+```
+
+- `npm run test:logic`：`tests/logic-tests.js`（40 项静态与逻辑护栏，CommonJS）
+- `node tests/upgrade-v10-tests.mjs`：68 项引擎与组件单测（ESM，含 **#26 全仓动态导入符号一致性校验**）
+- `npm run build`：Vite 生产构建，输出至 `dist/`
+
+---
+
+## 2. 不可违背的铁律（Hard Guardrails）
+
+1. **严禁在 `package.json` 中添加 `"type": "module"`**：`tests/logic-tests.js` 依赖 CommonJS 运行，添加后会直接导致 40 项护栏失败。
+2. **视觉与适配底线**：
+   - 严格保持暖纸 `#F7F6F2` + 墨色 `#1A1A18` + 朱砂红 `#C23B22`「批注本」视觉体系（含 `pdf-export.js` 与 `share-card.js`）。
+   - 保持亮/暗双主题与 **390px 移动端适配**，不破坏既有交互与可达性。
+3. **循证与安全护栏**：
+   - **反幻觉 / 防串校**：查不到目标高校公开条文必须如实说明，严禁混入或编造外校规定。
+   - **本地隐私脱敏**：发帖、回复、AI 精修、群通知解析前必须经 `maskSensitiveInput`（`src/lib/action-kit-engine.js`）隐藏手机号、身份证号、邮箱与学号。
+4. **静态护栏红线（`tests/logic-tests.js` 强校验）**：
+   - `src/components/ai-answer.js`：必须保留 `发帖求助：把已核查范围告诉同学`、`draftType: 'help'`、`draftSchool:`、`buildGroundedDraft`、`fetchAiEnhancement`、`askShareCardBtn`；禁止出现 `网络偏慢，仍在核对`、`办理步骤 ${idx + 1}`。
+   - `src/lib/handbook-db.js`：禁止出现 `8,178`、`edu.cn/campus/`、`buildOfflineFallbackRows`、`buildPolicyHistoryNodes` 或写死旧校数。
+   - `src/components/conflict-map.js`：必须保留 `ResizeObserver`，禁止写死旧校数。
+5. **Windows PowerShell 5.1 语法**：串联命令请使用 `; if ($?) { ... }`，不要使用 `&&`。
+
+---
+
+## 3. 已沉淀的公共工具与纯逻辑层（优先复用，勿重复造轮子）
+
+| 模块路径 | 核心职责与已导出关键能力 |
+| :--- | :--- |
+| `src/lib/supabase-config.js` | 统一 Supabase 连接配置兜底层：`DEFAULT_SUPABASE_URL`、`DEFAULT_SUPABASE_ANON_KEY`、`getSupabaseUrl`、`getSupabaseAnonKey`、`getSupabaseHeaders`、`isSupabaseFeatureEnabled` |
+| `src/lib/handbook-db.js` | 数据库查询与缓存层（含暖缓存防误清空、`fetchSchoolRowsFast` 单校合并去重与 `noFullFallback` 保护） |
+| `src/lib/format-utils.js` | `readLS`、`writeLS`、`formatDateTime`、`extractDomain`、`sanitizeFilename`、`downloadBlobFile`（`action-kit.js`、`notice-auditor.js`、`pdf-export.js` 均已统一复用） |
+| `src/lib/handbook-analytics.js` | 从 `handbook-db.js` 拆出的 8 个纯分析函数：`extractSearchKeywords`、`verifyCrossSources`、`countSchoolsByTopic`、`computeSchoolCompleteness`、`buildYearCategoryHeatmap`、`matchConflictRowsByQuery`、`buildSingleSchoolTimelineNodes`、`buildTimelineYearNodes` |
+| `src/lib/answer-helpers.js` | `inferSimulatorScenario`、`renderQuerySchoolText`、`resolveCompareTopic`、`parseAiEnhancementPayload`、`formatAiEnhancementError`、`buildGroundedDraft` 等 |
+| `src/lib/action-kit-engine.js` | `maskSensitiveInput`、`buildActionChecklist`、`computeActionKitReadiness`（红线就绪度门禁）、`buildActionKitIcs`（RFC 5545 `.ics` 导出）、`parseCampusNotice`、`compareNoticeWithOfficialClause`、`formatNoticeAuditMarkdown` |
+| `src/lib/simulator-engine.js` | 5 大场景（`transfer`/`cet`/`defer`/`dorm`/`scholarship`）、`evaluateScenario`、`computeCounterfactualHints`（反事实一键破局路径）、`computeNationalBenchmark` |
+| `src/lib/factcheck-engine.js` | 9 条高危冲突规则 + 5 组打假预设、`auditClaimsAgainstCorpus`、`formatFactCheckMarkdownReport` |
+| `src/lib/campus-passport-engine.js` | 8 维本科校规护照体检与双校 PK 引擎 |
+| `src/lib/roadmap-engine.js` | 四年避坑路线图数据与推演 |
+| `src/lib/share-card.js` | 8 模式 2x PNG 批注分享卡（`SHARE_CARD_MODES`: `single` / `compare` / `factcheck` / `simulator` / `radar` / `passport` / `passportPk` / `noticeAudit`） |
+| `src/components/feedback.js` | `showToast`、`wireDialogLightDismiss`、`openSheetDialog`、`renderEmptyState`、`renderSkeletonCards`、`withBusyButton`（防连点提交）、`openConfirmDialog`（默认聚焦取消按钮的确认弹窗） |
+| `src/components/page-ui.js` | 零副作用公共纯渲染组件层：`renderPageHeaderHtml`、`renderFormFieldHtml`、`renderDialogFooterHtml`、`renderStatStripHtml`、`renderShortcutTileHtml`、`renderArchiveRowHtml`、`renderCourseCardHtml`、`renderCommunityPostCardHtml`、`renderScheduleCardHtml` |
+| `src/pages/me.js` | 个人中心页及纯函数 `filterArchiveItems`、`formatArchiveMarkdown` |
+| `src/pages/timetable.js` | 智能课表页及纯函数 `parseWeeksText`、`formatWeeks`、`normalizeCourse`、`normalizeAiDay`、`parseAiCourseJson`、`filterCoursesByWeek`、`buildAiCourseDrafts` |
+| `src/pages/community-views.js` | 问学长/广场页及纯函数 `resolvePostDraftDefaults` |
+| `src/lib/pdf-export.js` | 朱砂红批注本风格新生入学包 PDF 导出（复用 `downloadBlobFile` / `sanitizeFilename`） |
+
+---
+
+## 4. 五大核心引擎与事件总线约定
+
+事件总线位于 `src/lib/bus.js`（`bus`、`appState`、`esc`）：
+
+- **全局 8 维护照 PK 联动**：首页、多校对比（`ai-answer.js`）、双校六维雷达（`school-radar.js`）、全国冲突地图（`conflict-map.js`）以及 AI 幻觉照妖镜串校命中（`factcheck-arena.js`）均已打通：
+  ```js
+  bus.emit('navigate', 'home');
+  setTimeout(() => bus.emit('passport:open-pk', { schoolA, schoolB }), 120);
+  ```
+- **双校六维政策雷达（`src/components/school-radar.js`）**：支持一键左右互换（`#radarSwapBtn`）、最大分差高亮与单边缺口统计（`findRadarKeyDifferences`）、移动端「仅看有差异维度」筛选（`#radarDiffOnlyBtn`），5/6 维度直连资格决策沙盘。
+- **资格决策沙盘（`src/components/policy-simulator.js`）**：触发红线或待确认时自动渲染 `#simWhatIfBar`（**一键模拟破局路径**），点击即改条件重算。
+- **循证办事包 & 校园通知核验台（`action-kit.js` / `notice-auditor.js`）**：两者均支持一键导出 RFC 5545 `.ics` 日历提醒（提前 1 天 `VALARM` + 官网原文 `URL`），并双向打通。
+- **60 秒评委演示剧场（`src/components/showcase-theater.js`）**：`⌘K` 支持 `/demo`、`/pk`、`/passport`、`/roadmap` 快捷指令。
+
+---
+
+## 5. 后续优化建议
+
+- **高价值继续推进方向**：
+  1. 可将 `src/pages/handbook.js`、`src/pages/discover.js` 等其余页面的弹窗与表单逐步接入 `src/components/page-ui.js` 与 `openConfirmDialog` / `withBusyButton`。
+  2. 为每次新增引擎或公共组件纯逻辑同步在 `tests/upgrade-v10-tests.mjs` 追加单元测试，保持 `npm run test:logic` + `upgrade-v10-tests.mjs` + `npm run build` 全绿。

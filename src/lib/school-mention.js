@@ -1,13 +1,4 @@
-/* ==========================================================================
-   A-1 高校名称识别引擎（全称运行时动态最长匹配 + 无歧义简称对照表）
-   - 动态从数据库已加载的 168 所高校汇总全称名单，无需写死
-   - 仅收录无歧义简称（绝不收录"西大""华师""交大""农大""工大""师大""科大"等歧义词）
-   - 识别到 1 所高校 -> 返回单校；识别到 >= 2 所高校 -> 标记为跨校比较流程
-   ========================================================================== */
-
 let dynamicSchools = [];
-
-/* 严格无歧义高校简称对照表（不收录一词多校的歧义简称） */
 export const UNAMBIGUOUS_ALIASES = {
   '清华': '清华大学',
   '北大': '北京大学',
@@ -142,7 +133,6 @@ export const UNAMBIGUOUS_ALIASES = {
   '华侨': '华侨大学',
   '绍兴文理': '绍兴文理学院'
 };
-
 export function registerSchoolNames(names = []) {
   const uniq = new Set(dynamicSchools);
   for (const n of names) {
@@ -151,11 +141,7 @@ export function registerSchoolNames(names = []) {
   }
   dynamicSchools = Array.from(uniq).sort((a, b) => b.length - a.length);
 }
-
-export function getRegisteredSchoolNames() {
-  return dynamicSchools;
-}
-
+export function getRegisteredSchoolNames() { return dynamicSchools; }
 function getAllCandidateFullNames(extraSchools = []) {
   const set = new Set(dynamicSchools);
   for (const s of Object.values(UNAMBIGUOUS_ALIASES)) set.add(s);
@@ -165,26 +151,18 @@ function getAllCandidateFullNames(extraSchools = []) {
   }
   return Array.from(set).sort((a, b) => b.length - a.length);
 }
-
-/* 完整校名检测：返回全部识别到的高校、是否跨校比较、以及剔除校名后的问题文本 */
 export function detectSchools(text, extraSchools = []) {
   const raw = String(text || '').trim();
   if (!raw) {
     return { schools: [], isMultiSchool: false, singleSchool: '', matchedSpans: [], strippedText: '' };
   }
-
   const hits = [];
   const occupied = new Array(raw.length).fill(false);
-
   const canPlace = (start, end) => {
     for (let i = start; i < end; i++) if (occupied[i]) return false;
     return true;
   };
-  const markRange = (start, end) => {
-    for (let i = start; i < end; i++) occupied[i] = true;
-  };
-
-  // 1. 全称最长优先匹配
+  const markRange = (start, end) => { for (let i = start; i < end; i++) occupied[i] = true; };
   const fullNames = getAllCandidateFullNames(extraSchools);
   for (const full of fullNames) {
     let idx = raw.indexOf(full);
@@ -196,8 +174,6 @@ export function detectSchools(text, extraSchools = []) {
       idx = raw.indexOf(full, idx + full.length);
     }
   }
-
-  // 2. 先匹配未在已收录名单中的完整"XX大学/XX学院"字样，占住字符区间（防止"哥谭政法大学"被"法大"、"星际航空航天大学"被"天大"截胡串校）
   const genericRe = /([\u4e00-\u9fa5]{2,10}(?:大学|学院))/g;
   let m;
   while ((m = genericRe.exec(raw)) !== null) {
@@ -210,14 +186,11 @@ export function detectSchools(text, extraSchools = []) {
       hits.push({ start, end, school: span, span });
     }
   }
-
-  // 3. 无歧义简称最长优先匹配（仅扫描未被完整校名覆盖的区域）
   const aliasEntries = Object.entries(UNAMBIGUOUS_ALIASES).sort((a, b) => b[0].length - a[0].length);
   for (const [alias, canonical] of aliasEntries) {
     let idx = raw.indexOf(alias);
     while (idx !== -1) {
       if (canPlace(idx, idx + alias.length)) {
-        // 防误伤：如 "北大" 不误匹配 "华北大学" 片段，紧跟"学"字也不截胡未知校名
         const prevCh = idx > 0 ? raw[idx - 1] : '';
         const nextCh = raw[idx + alias.length] || '';
         const isMidWord = (nextCh === '学' && alias.endsWith('大'))
@@ -237,22 +210,12 @@ export function detectSchools(text, extraSchools = []) {
       idx = raw.indexOf(alias, idx + alias.length);
     }
   }
-
   hits.sort((a, b) => a.start - b.start);
-
   const uniqueSchools = [];
-  for (const h of hits) {
-    if (!uniqueSchools.includes(h.school)) uniqueSchools.push(h.school);
-  }
-
-  // 构造剔除校名后的干净问题字符串（服务 A-6 避免校名参与正文打分）
+  for (const h of hits) { if (!uniqueSchools.includes(h.school)) uniqueSchools.push(h.school); }
   let stripped = '';
-  for (let i = 0; i < raw.length; i++) {
-    if (!occupied[i]) stripped += raw[i];
-    else if (stripped && !stripped.endsWith(' ')) stripped += ' ';
-  }
+  for (let i = 0; i < raw.length; i++) { if (!occupied[i]) stripped += raw[i]; else if (stripped && !stripped.endsWith(' ')) stripped += ' '; }
   stripped = stripped.replace(/^[\s的与和跟对向在去到,，、]+/, '').replace(/\s+/g, ' ').trim();
-
   return {
     schools: uniqueSchools,
     isMultiSchool: uniqueSchools.length >= 2,
@@ -261,8 +224,4 @@ export function detectSchools(text, extraSchools = []) {
     strippedText: stripped
   };
 }
-
-/* A-1 计划书主导出函数：识别单个学校名，未识别或出现多所学校时返回空字符串 */
-export function detectSchool(text, extraSchools = []) {
-  return detectSchools(text, extraSchools).singleSchool;
-}
+export function detectSchool(text, extraSchools = []) { return detectSchools(text, extraSchools).singleSchool; }

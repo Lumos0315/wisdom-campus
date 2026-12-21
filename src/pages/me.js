@@ -1,0 +1,442 @@
+import { smartExcerpt } from '../components/annotation-ui.js';
+import { openConfirmDialog, openSheetDialog, showToast, withBusyButton } from '../components/feedback.js';
+import { renderArchiveRowHtml, renderDialogFooterHtml, renderFormFieldHtml, renderPageHeaderHtml, renderShortcutTileHtml, renderStatStripHtml } from '../components/page-ui.js';
+import { openSchoolSwitcherDialog } from '../components/school-switcher.js';
+import { appState, bus, esc } from '../lib/bus.js';
+import { downloadBlobFile, formatDateTime, readLS, sanitizeFilename, writeLS } from '../lib/format-utils.js';
+import { iconSvg } from '../lib/icons.js';
+import { applyThemePreference, getThemePreference } from '../lib/master-ux.js';
+import { clearAuthSession, fetchMyRoles, isSuperAdminEmail, listPendingClaims, reviewSchoolClaim, roleLabel, submitSchoolClaim } from '../lib/roles.js';
+import { getSupabaseAnonKey, getSupabaseUrl } from '../lib/supabase-config.js';
+import { getCurrentActor, getMyVerificationCount, listAmbassadors, listCorrections } from '../lib/supabase-extra.js';
+export function filterArchiveItems(archive = [], keyword = '') {
+  const list = Array.isArray(archive) ? archive : [];
+  const kw = String(keyword || '').trim().toLowerCase();
+  if (!kw) return list;
+  return list.filter(item => `${item?.q || ''} ${item?.school || ''}`.toLowerCase().includes(kw));
+}
+const ME_SHORTCUTS = [
+  { id: 'meGoPassport', title: '我的本科生校规护照', desc: '8 维并发体检本校红线、官网直达率，并支持双校 8 维 PK 导出海报', icon: 'shield-check' },
+  { id: 'meGoTheater', title: '60 秒沉浸式实测剧场', desc: '一键连播 4 幕真库实测：诚实拒答、照妖镜打假、双校 PK 与决策沙盘', icon: 'sparkles' },
+  { id: 'meGoTimetable', title: '智能课表（含截图导入）', desc: '支持任意周次组合、今日高亮与 AI 课表截图识别，默认仅存内存', icon: 'calendar' },
+  { id: 'meGoHandbook', title: '全部政策手册与 AI 工具', desc: '按分类查阅公开规定、247 条通用目录，或导出新生入学包 PDF', icon: 'book' }
+];
+export function formatArchiveMarkdown(archive = [], defaultSchool = '') {
+  const list = Array.isArray(archive) ? archive : [];
+  if (!list.length) return '# WisdomCampus 个人校规批注合集\n\n暂无本机保存的历史回答。';
+  const lines = [`# WisdomCampus 个人校规批注合集${defaultSchool ? ` · ${defaultSchool}` : ''}`, `> 共 ${list.length} 条记录 · 导出日期 ${new Date().toISOString().slice(0, 10)}（所有出处均附原始官网链接）`, ''];
+  list.forEach((item, idx) => {
+    const ans = item?.answer && typeof item.answer === 'object' ? item.answer : { lead: String(item?.answer || item?.summary || '') };
+    const when = formatDateTime(item?.updatedAt || item?.createdAt);
+    lines.push(`## ${idx + 1}. ${item?.q || '未命名问题'}`);
+    lines.push(`- 学校：${item?.school || '未指定'} ｜ 时间：${when || '未知'}${item?.refused ? ' ｜ 状态：诚实拒答（未查到公开出处）' : ''}`);
+    if (ans.lead) lines.push('', ans.lead);
+    (Array.isArray(item?.evidence) ? item.evidence : []).slice(0, 3).forEach(ev => {
+      lines.push(`- 依据：${ev.school || ''}《${ev.title || '公开条文'}》${ev.source_url ? ` (${ev.source_url})` : ''}`);
+    });
+    lines.push('');
+  });
+  return lines.join('\n').trim();
+}
+function persistAuthSession(data, { email, nickname, mode }) {
+  writeLS('wc-auth-session-v1', {
+    access_token: data?.access_token || '',
+    refresh_token: data?.refresh_token || '',
+    expires_at: data?.expires_at || Math.floor(Date.now() / 1000) + 3600,
+    user: data?.user || null
+  });
+  writeLS('wc-email-account-v7', {
+    email,
+    nickname: nickname || email.split('@')[0],
+    userId: data?.user?.id || '',
+    mode,
+    verified: true,
+    boundAt: Date.now()
+  });
+  if (nickname) try { localStorage.setItem('wc-v8-guest-nick', nickname); } catch {}
+}
+export function renderMePage(host) {
+  const openArchiveSnapshotDialog = (item) => {
+    const ans = item.answer && typeof item.answer === 'object' ? item.answer : { lead: String(item.answer || ''), steps: [] };
+    const evList = Array.isArray(item.evidence) ? item.evidence : [];
+    const when = formatDateTime(item.updatedAt || item.createdAt);
+    openSheetDialog({
+      id: 'wcArchiveSnapDlg',
+      title: `历史回答 · ${item.q}`,
+      bodyHtml: `
+        <div class="stack-sm"><div class="community-notice-bar"><span>保存于 <strong class="mono">${esc(when)}</strong>，学校规定可能已有更新（离线可直接查看）。</span> </div><div class="meta-line">
+            ${item.school ? `<span class="badge">${esc(item.school)}</span>` : ''}
+            ${item.refused ? `<span>未查到公开出处</span>` : ''}
+          </div><p class="body-2">${esc(ans.lead || item.summary || '（旧记录未保存正文，点击下方重新查询）')}</p>
+          ${Array.isArray(ans.steps) && ans.steps.length ? `
+            <ol class="article-step-list">
+              ${ans.steps.map((st, idx) => `
+                <li class="article-step-row"><span class="article-step-num">0${idx + 1}</span> <div class="stack-xs"><strong class="title-4">${esc(st.title)}</strong> <p class="body-6 muted">${esc(st.detail)}</p></div></li>
+              `).join('')}
+            </ol>
+          ` : ''}
+          ${evList.length ? `
+            <div class="stack-xs pt-sm border-t"><strong class="title-4">当时命中的出处（${evList.length} 条）</strong>
+              ${evList.map(ev => `
+                <div class="surface-paper stack-xs"><div class="row-between"><strong class="caption-3 text-primary">${esc(ev.school)} · ${esc(ev.title)}</strong> <span class="caption-5 mono">${esc(ev.source_date || '')}</span> </div><p class="caption-3">${esc(smartExcerpt(ev.answer, 150))}</p>
+                  ${ev.source_url ? `<a class="btn link caption-4" href="${esc(ev.source_url)}" target="_blank" rel="noopener noreferrer">${esc(ev.source_url)}</a>` : ''}
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+        </div>
+      `,
+      footerHtml: `
+        <form method="dialog"><button class="btn ghost sm" value="cancel">关闭</button></form>
+        ${evList[0] ? `<button type="button" class="btn ghost sm" id="snapActionKitBtn">生成办事包</button>` : ''}
+        <button type="button" class="btn ghost sm" id="snapOpenRouteBtn">在主页打开</button> <button type="button" class="btn primary sm" id="snapReaskBtn">重新联网核对</button>
+      `,
+      onMount(dlg) {
+        dlg.querySelector('#snapActionKitBtn')?.addEventListener('click', async () => {
+          dlg.close();
+          const { openActionKitDialog } = await import('../components/action-kit.js');
+          openActionKitDialog({ school: item.school || evList[0].school || '', topicLabel: evList[0].title || item.q, query: item.q, leadText: ans.lead || evList[0].answer || '', steps: ans.steps || [], row: evList[0] });
+        });
+        dlg.querySelector('#snapOpenRouteBtn')?.addEventListener('click', () => { dlg.close(); bus.emit('navigate', { view: 'ask', archiveId: item.id }); });
+        dlg.querySelector('#snapReaskBtn')?.addEventListener('click', () => { dlg.close(); bus.emit('navigate', { view: 'ask', q: item.q }); });
+      }
+    });
+  };
+  const render = () => {
+    const actor = getCurrentActor();
+    const archive = window.WCLiving?.loadProblemArchive ? window.WCLiving.loadProblemArchive() : [];
+    const myVoteCount = getMyVerificationCount();
+    const corrCount = listCorrections().length;
+    const ambCount = listAmbassadors().length;
+    const themePref = getThemePreference();
+    const headerHtml = renderPageHeaderHtml({
+      kicker: '个人档案与设置 · 绝不收集手机号',
+      title: '我的',
+      headingId: 'meHeading',
+      subtitleHtml: `<div class="row-wrap mt-xs"><span class="badge ${actor.isEdu ? 'accent' : ''}" title="${esc(actor.badgeHint || '')}">${esc(actor.badge)}</span> <span id="meRoleBadge"></span> <span class="body-6 muted">${esc(actor.name)}${actor.email ? ` · ${esc(actor.email)}` : ' · 游客身份：提问与核对记录仅保存在本机，社区发帖会同步云端'}</span> </div>`,
+      actionsHtml: `<button type="button" class="btn ghost sm" id="meSwitchSchool">${iconSvg('map-pin', 'sm')} ${esc(appState.school || '设置我的学校')}</button> <button type="button" class="btn primary sm" id="meBindEmailBtn">${iconSvg('shield-check', 'sm')} ${actor.verified ? '管理已验证邮箱' : (actor.email ? '去验证邮箱' : '邮箱验证')}</button>`
+    });
+    const statsHtml = renderStatStripHtml([
+      { label: '本机保存回答', value: archive.length },
+      { label: '核对准确次数', value: myVoteCount },
+      { label: '提交纠错', value: corrCount },
+      { label: '高校大使', value: ambCount }
+    ], '我的数据概览');
+    const shortcutsHtml = `<section class="two-col-split" aria-label="个人工具快捷入口">${ME_SHORTCUTS.map(renderShortcutTileHtml).join('')}</section>`;
+    host.innerHTML = `
+      <div class="wc-page page-enter page-shell-pad"><div class="wc-container stack-lg">${headerHtml}${statsHtml}${shortcutsHtml}<div class="two-col-split"><section class="wc-card stack-sm"><div><h2 class="heading-5">本机历史回答（${archive.length} 条）</h2><p class="caption-4 mt-xs">你在首页查过的规定会自动保存在此浏览器，断网也能回看；换设备可导出备份或 Markdown 批注合集。</p></div>
+              ${archive.length >= 4 ? renderFormFieldHtml({ id: 'meArchiveFilter', type: 'search', placeholder: '按学校或关键词筛选历史回答…', attrs: 'aria-label="筛选历史回答"' }) : ''}
+              ${archive.length ? `
+                <div class="stack-xs" id="meArchiveList" style="max-height:340px;overflow-y:auto;">
+                  ${archive.slice(0, 30).map(item => renderArchiveRowHtml(item, { timeText: formatDateTime(item.updatedAt || item.createdAt) })).join('')}
+                </div>
+              ` : `<p class="body-6 muted">还没有历史记录。去首页查一条校规，回答会自动保存在这里。</p>`}
+              <div class="row-wrap pt-sm border-t">${archive.length ? `<button type="button" class="btn ghost sm" id="meExportMdBtn">${iconSvg('download', 'xs')} 导出批注 .md</button>` : ''}<button type="button" class="btn ghost sm" id="meExportArchiveBtn">导出 JSON 备份</button> <button type="button" class="btn ghost sm" id="meImportArchiveBtn">导入备份</button>
+                ${archive.length ? `<button type="button" class="btn quiet sm text-danger" id="meClearArchive">清空全部</button>` : ''}
+              </div></section><section class="wc-card stack-md"><div class="stack-xs"><h2 class="heading-5">外观与偏好设置</h2><p class="caption-4">默认跟随你的系统深浅色设置，也可以手动固定暖纸亮色或暗色。</p></div><div class="seg" role="radiogroup" aria-label="界面外观" id="meThemeSeg"><button type="button" class="${themePref === 'system' ? 'on' : ''}" data-theme-pref="system">跟随系统</button>
+                <button type="button" class="${themePref === 'light' ? 'on' : ''}" data-theme-pref="light">暖纸亮色</button> <button type="button" class="${themePref === 'dark' ? 'on' : ''}" data-theme-pref="dark">暖墨暗色</button> </div><div class="stack-xs pt-sm border-t"><strong class="title-4">公开账本与评测</strong>
+                <p class="caption-4">随时核对我们存了哪些数据、绝不存哪些数据，以及回答准确率的原始测试集。</p><div class="row-wrap mt-xs"><a class="btn ghost sm" href="./transparency/" target="_blank" rel="noopener">公开透明账本 ${iconSvg('arrow-up-right', 'sm')}</a> <a class="btn ghost sm" href="./eval/" target="_blank" rel="noopener">回答评测报告 ${iconSvg('arrow-up-right', 'sm')}</a> </div></div>
+            </section></div><div id="meIdentitySlot"></div></div></div>
+    `;
+    const onClick = (id, fn) => host.querySelector(`#${id}`)?.addEventListener('click', fn);
+    onClick('meGoPassport', () => { bus.emit('navigate', { view: 'ask' }); setTimeout(() => document.getElementById('campusPassportHost')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120); });
+    onClick('meGoTheater', () => bus.emit('showcase:start', { step: 0 }));
+    onClick('meGoTimetable', () => bus.emit('navigate', { view: 'timetable' }));
+    onClick('meGoHandbook', () => bus.emit('navigate', { view: 'handbook' }));
+    onClick('meSwitchSchool', () => openSchoolSwitcherDialog(() => render()));
+    onClick('meBindEmailBtn', () => openEmailAuthDialog(render));
+    host.querySelector('#meArchiveFilter')?.addEventListener('input', (e) => {
+      const shownIds = new Set(filterArchiveItems(archive.slice(0, 30), e.target.value).map(x => `${x.q || ''} ${x.school || ''}`.toLowerCase()));
+      host.querySelectorAll('[data-arch-row]').forEach(row => { row.style.display = shownIds.has(row.getAttribute('data-arch-row')) ? '' : 'none'; });
+    });
+    host.querySelectorAll('[data-theme-pref]').forEach(btn => btn.addEventListener('click', () => {
+      const pref = btn.getAttribute('data-theme-pref');
+      applyThemePreference(pref, { persist: true });
+      host.querySelectorAll('[data-theme-pref]').forEach(b => b.classList.toggle('on', b === btn));
+      showToast(pref === 'system' ? '已恢复跟随系统外观' : (pref === 'dark' ? '已切换为暖墨暗色' : '已切换为暖纸亮色'), 'info', 2000);
+    }));
+    onClick('meClearArchive', () => openConfirmDialog({
+      id: 'wcClearArchiveDlg',
+      title: '确认清空全部本机历史回答？',
+      messageHtml: `将清空本机保存的 <strong>${archive.length}</strong> 条历史回答与离线快照，<strong>清空后无法恢复</strong>。`,
+      caveatHtml: '建议先关闭本弹窗并点击「导出 JSON 备份」保存一份副本，再执行清空。',
+      confirmLabel: '确认清空',
+      busyLabel: '清空中…',
+      onConfirm() {
+        if (window.WCLiving?.clearProblemArchive) window.WCLiving.clearProblemArchive();
+        else if (window.WCLiving?.saveProblemArchive) window.WCLiving.saveProblemArchive([]);
+        showToast('已清空本机历史回答', 'info');
+        render();
+      }
+    }));
+    onClick('meExportMdBtn', () => {
+      const md = formatArchiveMarkdown(archive, appState.school || '');
+      const fname = `${sanitizeFilename(`WisdomCampus-校规批注合集-${new Date().toISOString().slice(0, 10)}`)}.md`;
+      if (downloadBlobFile(fname, md, 'text/markdown;charset=utf-8')) showToast(`已导出 ${archive.length} 条批注合集`, 'success');
+    });
+    onClick('meExportArchiveBtn', () => {
+      const jsonStr = window.WCLiving?.exportProblemArchiveJson ? window.WCLiving.exportProblemArchiveJson() : JSON.stringify(archive, null, 2);
+      if (downloadBlobFile(`WisdomCampus-历史回答备份-${new Date().toISOString().slice(0, 10)}.json`, jsonStr, 'application/json;charset=utf-8')) showToast(`已导出 ${archive.length} 条记录`, 'success');
+    });
+    onClick('meImportArchiveBtn', () => {
+      const picker = Object.assign(document.createElement('input'), { type: 'file', accept: '.json,application/json' });
+      picker.onchange = async () => {
+        const f = picker.files?.[0];
+        if (!f) return;
+        try {
+          const res = window.WCLiving?.importProblemArchiveJson ? window.WCLiving.importProblemArchiveJson(await f.text()) : { total: 0, added: 0 };
+          showToast(`导入成功：新增 ${res.added} 条，共 ${res.total} 条`, 'success');
+          render();
+        } catch (err) { showToast(`导入失败：${err.message || 'JSON 格式不正确'}`, 'error'); }
+      };
+      picker.click();
+    });
+    host.querySelectorAll('[data-view-snap]').forEach(btn => btn.addEventListener('click', () => {
+      const hit = archive.find(x => String(x.id) === btn.getAttribute('data-view-snap'));
+      if (hit) openArchiveSnapshotDialog(hit);
+    }));
+    host.querySelectorAll('[data-reask]').forEach(btn => btn.addEventListener('click', () => bus.emit('navigate', { view: 'ask', q: btn.getAttribute('data-reask') })));
+    renderIdentityPanel();
+  };
+  const openEmailAuthDialog = (onDone) => {
+    const cur = getCurrentActor();
+    const alreadyVerified = cur.mode === 'email' && Boolean(cur.verified);
+    let pendingEmail = '';
+    let countdownTimer = null;
+    const supabaseUrl = getSupabaseUrl();
+    const anonKey = getSupabaseAnonKey();
+    const authPost = async (path, body) => {
+      const res = await fetch(`${supabaseUrl}/auth/v1/${path}`, {
+        method: 'POST',
+        headers: { apikey: anonKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const payload = await res.json().catch(() => ({}));
+      return { res, payload, rawErr: String(payload?.msg || payload?.error_description || payload?.message || payload?.error || '') };
+    };
+    return openSheetDialog({
+      id: 'wcEmailBindDlg',
+      title: '邮箱验证 · 绝不收集手机号',
+      bodyHtml: `
+        <div class="stack-sm"><p class="body-6 muted">
+            邮箱必须通过验证码验证。未验证的邮箱只作为联系方式保存，<strong>不会获得任何认证标识或审核权限</strong>。
+          </p>
+          ${alreadyVerified ? `
+            <div class="community-notice-bar is-cloud row-between"><span>当前已验证：<strong>${esc(cur.email)}</strong></span> <button type="button" class="btn quiet sm text-danger" id="bindLogoutBtn">退出登录</button> </div>
+          ` : ''}
+          ${renderFormFieldHtml({ id: 'bindEmailInput', label: '邮箱地址（推荐 .edu.cn 校园邮箱）', type: 'email', value: cur.email, placeholder: '例如：lin2023@tsinghua.edu.cn', attrs: 'autocomplete="email"' })}
+          ${renderFormFieldHtml({ id: 'bindNickInput', label: '社区显示昵称', type: 'text', value: cur.name, placeholder: '例如：2023级林同学', attrs: 'maxlength="16"' })}
+          <div><button type="button" class="btn primary sm" id="bindSendBtn">发送邮箱验证码</button> </div>
+          <div id="bindCodeBox" class="stack-sm" style="display:none;">
+            ${renderFormFieldHtml({ id: 'bindCodeInput', label: '6 位邮箱验证码', type: 'text', extraClass: 'mono', placeholder: '请输入邮件中的 6 位验证码', attrs: 'inputmode="numeric" maxlength="6" autocomplete="one-time-code"' })}
+            <div class="row-wrap"><button type="button" class="btn primary sm" id="bindVerifyBtn">验证并完成绑定</button> <button type="button" class="btn ghost sm" id="bindResendBtn" disabled>重新发送</button>
+              <span class="caption-5" id="bindCountdown"></span> </div></div><div class="caption-4 text-danger" id="bindErrMsg" hidden></div><div class="community-notice-bar" id="bindSpamNotice" style="display:none;"><span>验证码已发送。若收件箱没有，请检查<strong>垃圾邮件 / 广告邮件</strong>；发件人是 <strong>3534265414@qq.com（WisdomCampus）</strong>。同一邮箱 60 秒内只能发送一次。</span> </div>
+          <details><summary class="caption-3" style="cursor:pointer;">没收到验证码？点这里看排查步骤</summary><ol class="caption-5" style="margin:8px 0 0 18px;line-height:1.8;"><li>先检查垃圾邮件 / 广告邮件文件夹；</li><li>搜索发件人 <code>3534265414@qq.com</code> 或主题「WisdomCampus 邮箱验证码」；</li><li>同一邮箱 60 秒内只能发送一次，请等倒计时结束再重发；</li><li>仍收不到请联系站点管理员，不要连续点击消耗发送额度。</li></ol></details><details>
+            <summary class="caption-3 text-accent" style="cursor:pointer;">国内网络打不开邮件链接？用邮箱 + 密码登录</summary><div class="stack-xs mt-sm">${renderFormFieldHtml({ id: 'bindPasswordInput', type: 'password', placeholder: '管理员密码', attrs: 'autocomplete="current-password"' })}<div><button type="button" class="btn ghost sm" id="bindPasswordLoginBtn">邮箱 + 密码登录</button></div>
+              <p class="caption-5">仅用于部署方已设置密码的管理员账号；普通同学请使用邮箱验证码。</p></div></details></div>
+      `,
+      footerHtml: renderDialogFooterHtml({ cancelLabel: '关闭' }),
+      onMount(dialog) {
+        const emailEl = dialog.querySelector('#bindEmailInput');
+        const nickEl = dialog.querySelector('#bindNickInput');
+        const sendBtn = dialog.querySelector('#bindSendBtn');
+        const codeBox = dialog.querySelector('#bindCodeBox');
+        const codeEl = dialog.querySelector('#bindCodeInput');
+        const verifyBtn = dialog.querySelector('#bindVerifyBtn');
+        const resendBtn = dialog.querySelector('#bindResendBtn');
+        const countdownEl = dialog.querySelector('#bindCountdown');
+        const errEl = dialog.querySelector('#bindErrMsg');
+        const passwordEl = dialog.querySelector('#bindPasswordInput');
+        const passwordLoginBtn = dialog.querySelector('#bindPasswordLoginBtn');
+        dialog.querySelector('#bindLogoutBtn')?.addEventListener('click', () => {
+          clearAuthSession();
+          showToast('已退出邮箱登录，切回本机游客模式', 'info');
+          dialog.close();
+          onDone();
+        });
+        const showErr = (msg) => { errEl.textContent = msg || ''; errEl.hidden = !msg; };
+        const startCountdown = (seconds) => {
+          let left = Math.max(1, Math.ceil(seconds));
+          resendBtn.disabled = true;
+          sendBtn.disabled = true;
+          if (!sendBtn.dataset.originalText) sendBtn.dataset.originalText = sendBtn.textContent;
+          const syncLabel = () => { sendBtn.textContent = `已发送（${left}s）`; countdownEl.textContent = `${left} 秒后可重新发送`; };
+          syncLabel();
+          if (countdownTimer) clearInterval(countdownTimer);
+          countdownTimer = setInterval(() => {
+            left -= 1;
+            if (left <= 0) {
+              clearInterval(countdownTimer);
+              countdownTimer = null;
+              resendBtn.disabled = false;
+              sendBtn.disabled = false;
+              sendBtn.textContent = sendBtn.dataset.originalText || '发送邮箱验证码';
+              countdownEl.textContent = '';
+            } else { syncLabel(); }
+          }, 1000);
+        };
+        const last = readLS('wc-otp-last-sent', null);
+        if (last?.email && Date.now() - last.at < 60000) {
+          emailEl.value = last.email;
+          pendingEmail = last.email;
+          codeBox.style.display = 'flex';
+          sendBtn.dataset.originalText = sendBtn.textContent;
+          startCountdown((60000 - (Date.now() - last.at)) / 1000);
+        }
+        const sendCode = async () => {
+          showErr('');
+          const email = emailEl.value.trim().toLowerCase();
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showErr('请输入有效的邮箱格式（如 name@school.edu.cn）'); return; }
+          if (!supabaseUrl || !anonKey) { showErr('邮箱验证通道未配置，请先配置 Supabase URL 与 anon key。'); return; }
+          sendBtn.disabled = true;
+          const originalText = sendBtn.textContent;
+          sendBtn.textContent = '正在发送…';
+          let sent = false;
+          try {
+            const { res, rawErr } = await authPost('otp', { email, create_user: true });
+            if (!res.ok) {
+              if (res.status === 429 || /rate limit/i.test(rawErr)) throw new Error('验证码发送太频繁，请等 60 秒后再试。');
+              throw new Error(rawErr || `验证码发送失败（${res.status}）`);
+            }
+            pendingEmail = email;
+            codeBox.style.display = 'flex';
+            codeEl.value = '';
+            codeEl.focus();
+            sent = true;
+            if (!sendBtn.dataset.originalText) sendBtn.dataset.originalText = originalText;
+            startCountdown(60);
+            writeLS('wc-otp-last-sent', { email, at: Date.now() });
+            const notice = dialog.querySelector('#bindSpamNotice');
+            if (notice) notice.style.display = 'flex';
+            showToast('验证码已发送，请查收邮箱（含垃圾邮件）', 'success', 5000);
+          } catch (err) {
+            showErr(err?.message || '验证码发送失败，请稍后重试。');
+          } finally {
+            if (!sent) { sendBtn.disabled = false; sendBtn.textContent = originalText; }
+          }
+        };
+        const verifyCode = () => {
+          showErr('');
+          const email = pendingEmail || emailEl.value.trim().toLowerCase();
+          const token = codeEl.value.trim();
+          if (!email) { showErr('请先输入邮箱并发送验证码。'); return; }
+          if (!/^\d{6}$/.test(token)) { showErr('请输入邮件中的 6 位数字验证码。'); return; }
+          return withBusyButton(verifyBtn, '正在验证…', async () => {
+            try {
+              const { res, payload, rawErr } = await authPost('verify', { email, token, type: 'email' });
+              if (!res.ok) throw new Error(rawErr || '验证码无效或已过期，请重新发送。');
+              persistAuthSession(payload, { email, nickname: nickEl.value.trim(), mode: 'supabase' });
+              showToast(/\.edu\.cn$/i.test(email) ? '高校邮箱已验证，认证标识已解锁' : '邮箱已验证', 'success', 5000);
+              dialog.close(); onDone();
+            } catch (err) { showErr(err?.message || '验证失败，请重试。'); }
+          });
+        };
+        const loginWithPassword = () => {
+          showErr('');
+          const email = emailEl.value.trim().toLowerCase();
+          const password = passwordEl.value;
+          if (!email || !password) { showErr('请输入邮箱和密码'); return; }
+          return withBusyButton(passwordLoginBtn, '正在登录…', async () => {
+            try {
+              const { res, payload, rawErr } = await authPost('token?grant_type=password', { email, password });
+              if (!res.ok) throw new Error(/invalid/i.test(rawErr) ? '邮箱或密码不正确' : (rawErr || '登录失败'));
+              persistAuthSession(payload, { email, nickname: nickEl.value.trim(), mode: 'password' });
+              showToast('登录成功，邮箱已验证', 'success', 4000);
+              dialog.close(); onDone();
+            } catch (err) { showErr(err?.message || '登录失败，请检查邮箱和密码'); }
+          });
+        };
+        passwordLoginBtn.addEventListener('click', loginWithPassword);
+        passwordEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') loginWithPassword(); });
+        sendBtn.addEventListener('click', sendCode);
+        resendBtn.addEventListener('click', sendCode);
+        verifyBtn.addEventListener('click', verifyCode);
+        codeEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') verifyCode(); });
+        dialog.addEventListener('close', () => { if (countdownTimer) clearInterval(countdownTimer); });
+      }
+    });
+  };
+  const renderIdentityPanel = async () => {
+    const slot = host.querySelector('#meIdentitySlot');
+    if (!slot) return;
+    const actor = getCurrentActor();
+    const roleBadge = host.querySelector('#meRoleBadge');
+    if (!actor.verified) {
+      if (roleBadge) roleBadge.innerHTML = '';
+      slot.innerHTML = `<section class="wc-card row-between"><div><h2 class="heading-5">学校授权人 / 管理员</h2><p class="caption-4 mt-xs">邮箱未验证，不能申请或持有管理权限。完成邮箱验证码验证后即可申请本校核验授权。</p></div><button type="button" class="btn ghost sm shrink-0" id="meIdentityVerifyBtn">验证邮箱</button></section>`;
+      slot.querySelector('#meIdentityVerifyBtn')?.addEventListener('click', () => openEmailAuthDialog(render));
+      return;
+    }
+    let roles = [];
+    try { roles = await fetchMyRoles(); } catch {}
+    const active = roles.filter(r => !r.status || r.status === 'active');
+    const isSuper = active.some(r => r.role === 'super_admin') || isSuperAdminEmail(actor.email);
+    const mainRole = active.find(r => r.role !== 'user');
+    if (roleBadge) {
+      roleBadge.innerHTML = isSuper
+        ? `<span class="badge accent">超级管理员</span>`
+        : (mainRole ? `<span class="badge accent">${esc(roleLabel(mainRole.role))}${mainRole.school ? ` · ${esc(mainRole.school)}` : ''}</span>` : '');
+    }
+    if (!isSuper) {
+      slot.innerHTML = `
+        <section class="wc-card stack-sm"><div><h2 class="heading-5">申请学校授权人</h2><p class="caption-4 mt-xs">邮箱已验证。提交后由管理员审批；审批通过前不会获得审核权限。</p>
+            ${mainRole ? `<p class="caption-4 text-accent mt-xs">当前角色：${esc(roleLabel(mainRole.role))}${mainRole.school ? ` · ${esc(mainRole.school)}` : ''}</p>` : ''}
+          </div><div class="two-col-split">${renderFormFieldHtml({ id: 'meClaimSchool', value: appState.school || '', placeholder: '申请学校（如：华南农业大学）' })}${renderFormFieldHtml({ id: 'meClaimRole', type: 'select', value: 'school_admin', options: [{ value: 'school_admin', label: '学校授权人（本校审核）' }, { value: 'moderator', label: '纠错审核人' }] })}</div>
+          ${renderFormFieldHtml({ id: 'meClaimNote', type: 'textarea', rows: 3, placeholder: '说明你的身份与用途（如：本校教务处学生助理，负责核对转专业与学籍条款）' })}<div class="row-between"><span class="caption-5">权限由服务端严格校验，审批记录可追溯。</span> <button type="button" class="btn primary sm" id="meClaimSubmitBtn">提交授权申请</button> </div>
+        </section>`;
+      slot.querySelector('#meClaimSubmitBtn')?.addEventListener('click', (e) => {
+        const school = slot.querySelector('#meClaimSchool').value.trim();
+        const role = slot.querySelector('#meClaimRole').value;
+        const note = slot.querySelector('#meClaimNote').value.trim();
+        if (!school) { showToast('请填写申请学校', 'error'); return; }
+        withBusyButton(e.currentTarget, '提交中…', async () => {
+          try {
+            await submitSchoolClaim({ school, role, note });
+            showToast('授权申请已提交，等待管理员审批', 'success', 5000);
+            slot.querySelector('#meClaimNote').value = '';
+          } catch (err) {
+            showToast(err.status === 404 ? '身份表未初始化，请先在 Supabase 执行 migration-v9.3-identity.sql' : (err.message || '提交失败，请稍后重试'), 'error', 5000);
+          }
+        });
+      });
+      return;
+    }
+    slot.innerHTML = `
+      <section class="wc-card stack-sm"><div class="row-between"><div><h2 class="heading-5">管理与授权 · 超级管理员</h2><p class="caption-4 mt-xs">学校授权人、大使与纠错审核人的申请都在这里审批。</p></div><span class="badge accent">${esc(actor.email)}</span> </div><div id="meClaimsList"><p class="caption-4">正在加载待审批申请…</p></div>
+      </section>`;
+    const listEl = slot.querySelector('#meClaimsList');
+    const showSetup = (msg) => {
+      listEl.innerHTML = `<div class="surface-paper stack-xs"><p class="body-6 muted">${esc(msg)}</p><p class="caption-5">请在 Supabase SQL Editor 执行 <code>supabase/migration-v9.3-identity.sql</code>，然后刷新本页。</p></div>`;
+    };
+    let claims = [];
+    try {
+      claims = await listPendingClaims();
+    } catch (err) {
+      showSetup((err.status === 404 || /relation|does not exist/i.test(err.message || '')) ? '身份表尚未初始化，暂时无法审批。' : (err.message || '待审批列表加载失败。'));
+      return;
+    }
+    if (!claims.length) {
+      listEl.innerHTML = `<p class="body-6 muted surface-flat">当前没有待审批的授权申请。</p>`;
+      return;
+    }
+    listEl.innerHTML = `<div class="stack-xs">${claims.map(c => `
+      <div class="surface-flat stack-xs"><div class="row-wrap"><strong class="title-4">${esc(c.school)}</strong> <span class="badge">${esc(roleLabel(c.role_requested))}</span> <span class="caption-5 mono">${esc(c.email)}</span> <span class="caption-5">${esc(String(c.created_at || '').slice(0, 10))}</span> </div>
+        ${c.note ? `<p class="caption-3">${esc(c.note)}</p>` : ''}
+        <div class="row-sm" style="justify-content:flex-end;"><button type="button" class="btn ghost sm" data-claim-action="reject" data-claim-id="${esc(c.id)}">拒绝</button> <button type="button" class="btn primary sm" data-claim-action="approve" data-claim-id="${esc(c.id)}">通过</button> </div>
+      </div>`).join('')}</div>`;
+    listEl.querySelectorAll('[data-claim-action]').forEach(btn => btn.addEventListener('click', () => {
+      const action = btn.getAttribute('data-claim-action');
+      const claim = claims.find(x => String(x.id) === btn.getAttribute('data-claim-id'));
+      if (!claim) return;
+      withBusyButton(btn, action === 'approve' ? '通过中…' : '处理中…', async () => {
+        try {
+          await reviewSchoolClaim(claim, action);
+          showToast(action === 'approve' ? '已通过并写入角色' : '已拒绝该申请', action === 'approve' ? 'success' : 'info');
+          renderIdentityPanel();
+        } catch (err) { showToast(err.message || (action === 'approve' ? '审批失败' : '操作失败'), 'error'); }
+      });
+    }));
+  };
+  render();
+  return () => {};
+}

@@ -1,14 +1,5 @@
-/* #11 拍照提问（相机/相册压缩 + 智谱视觉 OCR） & #12 语音提问（Web Speech API） */
-
-export function isWeChatBrowser() {
-  return /MicroMessenger/i.test(navigator.userAgent || '');
-}
-
-export function supportsSpeechRecognition() {
-  return Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
-}
-
-/* #12 启动一次中文语音识别 */
+export function isWeChatBrowser() { return /MicroMessenger/i.test(navigator.userAgent || ''); }
+export function supportsSpeechRecognition() { return Boolean(window.SpeechRecognition || window.webkitSpeechRecognition); }
 export function startVoiceInput({ onInterim, onResult, onError, onEnd }) {
   if (isWeChatBrowser() && !supportsSpeechRecognition()) {
     onError?.('当前处于微信内置浏览器，语音接口受限，请直接输入文字或在系统浏览器打开。');
@@ -19,13 +10,11 @@ export function startVoiceInput({ onInterim, onResult, onError, onEnd }) {
     onError?.('当前浏览器暂不支持原生语音识别（推荐 Chrome / Edge / Safari），请直接文字提问。');
     return { stop() {} };
   }
-
   const recog = new SR();
   recog.lang = 'zh-CN';
   recog.continuous = false;
   recog.interimResults = true;
   recog.maxAlternatives = 1;
-
   let finalText = '';
   recog.onresult = (event) => {
     let interim = '';
@@ -44,21 +33,15 @@ export function startVoiceInput({ onInterim, onResult, onError, onEnd }) {
     else onError?.(`语音识别暂停（${code}），请重试或改为文字输入。`);
   };
   recog.onend = () => onEnd?.(finalText.trim());
-
   try {
     recog.start();
-  } catch (err) {
-    onError?.('启动语音识别失败，请稍后重试。');
-  }
-
+  } catch (err) { onError?.('启动语音识别失败，请稍后重试。'); }
   return {
     stop() {
       try { recog.stop(); } catch {}
     }
   };
 }
-
-/* 压缩通知图片为 JPEG DataURL（<= 1200px，脱敏低体积） */
 export function compressNoticeImage(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -83,12 +66,9 @@ export function compressNoticeImage(file) {
     reader.readAsDataURL(file);
   });
 }
-
-/* #11 识别拍摄的校园通知截图：复用现有智谱视觉代理（zhipu-proxy），异常时优雅降级提取关键词 */
 export async function recognizeNoticePhoto(file) {
   const dataUrl = await compressNoticeImage(file);
   const proxyUrl = window.WC_AI_PROXY_URL || '';
-
   if (proxyUrl) {
     try {
       const res = await fetch(proxyUrl, {
@@ -114,7 +94,6 @@ export async function recognizeNoticePhoto(file) {
           temperature: 0.2
         })
       });
-
       if (res.ok) {
         const json = await res.json();
         const rawText = json?.choices?.[0]?.message?.content || json?.content || '';
@@ -139,12 +118,8 @@ export async function recognizeNoticePhoto(file) {
           };
         }
       }
-    } catch (err) {
-      console.warn('[speech-ocr] 视觉接口暂不可用，切换本机文件名/人工补全模式:', err.message);
-    }
+    } catch (err) { console.warn('[speech-ocr] 视觉接口暂不可用，切换本机文件名/人工补全模式:', err.message); }
   }
-
-  // 优雅降级：基于文件名关键词推断（如 "四六级通知.jpg" / "宿舍断电.png"）并交由用户确认编辑后检索
   const fname = String(file.name || '').replace(/\.[^.]+$/, '');
   const guessed = /(四六级|补考|缓考|转专业|奖学金|宿舍|断电|报到|选课|快递|毕业)/.exec(fname);
   return {

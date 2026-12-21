@@ -1,9 +1,3 @@
-/* ==========================================================================
-   WisdomCampus · 本地预置高频演示快照 (demo-snapshots.js)
-   - 数据来自公开条款库真实快照（非编造），用于首页 3 个示例问题 0 延迟出结果；
-   - 页面加载后仍由 handbook-db.js 在后台静默与云端同步最新数据。
-   ========================================================================== */
-
 export const DEMO_SNAPSHOTS = [
   {
     "id": "cet44",
@@ -53,10 +47,7 @@ export const DEMO_SNAPSHOTS = [
           "message": ""
         },
         "trustScore": 71,
-        "trust": {
-          "grade": "A",
-          "score": 71
-        },
+        "trust": { "grade": "A", "score": 71 },
         "cross": {
           "uniqueSources": 1,
           "urls": [],
@@ -122,10 +113,7 @@ export const DEMO_SNAPSHOTS = [
           "message": ""
         },
         "trustScore": 67,
-        "trust": {
-          "grade": "B",
-          "score": 67
-        },
+        "trust": { "grade": "B", "score": 67 },
         "cross": {
           "uniqueSources": 1,
           "urls": [],
@@ -186,10 +174,7 @@ export const DEMO_SNAPSHOTS = [
           "message": ""
         },
         "trustScore": 71,
-        "trust": {
-          "grade": "A",
-          "score": 71
-        },
+        "trust": { "grade": "A", "score": 71 },
         "cross": {
           "uniqueSources": 1,
           "urls": [],
@@ -204,7 +189,6 @@ export const DEMO_SNAPSHOTS = [
     ]
   }
 ];
-
 export const WORKBENCH_SNAPSHOTS = {
   "44": [
     {
@@ -242,10 +226,7 @@ export const WORKBENCH_SNAPSHOTS = {
         "message": ""
       },
       "trustScore": 71,
-      "trust": {
-        "grade": "A",
-        "score": 71
-      },
+      "trust": { "grade": "A", "score": 71 },
       "cross": {
         "uniqueSources": 1,
         "urls": [],
@@ -291,10 +272,7 @@ export const WORKBENCH_SNAPSHOTS = {
         "message": ""
       },
       "trustScore": 93,
-      "trust": {
-        "grade": "C",
-        "score": 93
-      },
+      "trust": { "grade": "C", "score": 93 },
       "cross": {
         "uniqueSources": 1,
         "urls": [],
@@ -341,10 +319,7 @@ export const WORKBENCH_SNAPSHOTS = {
         "message": ""
       },
       "trustScore": 71,
-      "trust": {
-        "grade": "B",
-        "score": 71
-      },
+      "trust": { "grade": "B", "score": 71 },
       "cross": {
         "uniqueSources": 1,
         "urls": [],
@@ -358,11 +333,7 @@ export const WORKBENCH_SNAPSHOTS = {
     }
   ]
 };
-
-function normQuery(q) {
-  return String(q || '').toLowerCase().replace(/[\s，。？！、；：""''（）()\-—·?？!！]/g, '');
-}
-
+function normQuery(q) { return String(q || '').toLowerCase().replace(/[\s，。？！、；：""''（）()\-—·?？!！]/g, ''); }
 export function findDemoSnapshot(query, activeSchool = '') {
   const nq = normQuery(query);
   if (!nq) return null;
@@ -372,8 +343,4 @@ export function findDemoSnapshot(query, activeSchool = '') {
   if (school && school !== hit.school) return null;
   return hit;
 }
-
-export function getWorkbenchSnapshot(topicNo) {
-  const list = WORKBENCH_SNAPSHOTS[Number(topicNo)];
-  return Array.isArray(list) && list.length ? list : null;
-}
+export function getWorkbenchSnapshot(topicNo) { const list = WORKBENCH_SNAPSHOTS[Number(topicNo)]; return Array.isArray(list) && list.length ? list : null; }

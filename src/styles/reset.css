@@ -1,160 +1,27 @@
-/* ==========================================================================
-   WisdomCampus v9.1.0 · 现代样式重置与无障碍基线
-   ========================================================================== */
-
-*, *::before, *::after {
-  box-sizing: border-box;
-}
-
-html {
-  font-family: var(--font-sans);
-  font-size: var(--text-base);
-  line-height: 1.5;
-  background-color: var(--bg-canvas);
-  color: var(--text-primary);
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  text-rendering: optimizeLegibility;
-  scroll-behavior: smooth;
-  scroll-padding-top: calc(var(--nav-height) + 16px);
-  overflow-x: clip;
-}
-
+/* WisdomCampus · reset.css (compacted, lossless) */
+*, *::before, *::after { box-sizing: border-box; }
+html { font-family: var(--font-sans); font-size: var(--text-base); line-height: 1.5; background-color: var(--bg-canvas); color: var(--text-primary); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; scroll-behavior: smooth; scroll-padding-top: calc(var(--nav-height) + 16px); overflow-x: clip; }
 @media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
+  html { scroll-behavior: auto; }
 }
-
-body {
-  margin: 0;
-  min-height: 100dvh;
-  background-color: var(--bg-canvas);
-  color: var(--text-primary);
-  overflow-x: clip;
-}
-
-h1, h2, h3, h4, h5, h6 {
-  margin: 0;
-  font-weight: 600;
-  text-wrap: balance;
-  letter-spacing: -0.025em;
-}
-
-p {
-  margin: 0;
-  text-wrap: pretty;
-}
-
-/* B1 严格规则：全站禁用斜体 */
-em, i, cite, dfn, address {
-  font-style: normal;
-}
-
-ul, ol {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-a {
-  color: inherit;
-  text-decoration: none;
-}
-
-button, input, select, textarea {
-  font: inherit;
-  color: inherit;
-}
-
-button {
-  cursor: pointer;
-  background: none;
-  border: 0;
-  padding: 0;
-}
-
-img, svg {
-  display: block;
-  max-width: 100%;
-}
-
-/* 等宽表格数字 */
-.num, [data-stat], time, kbd, code {
-  font-variant-numeric: tabular-nums;
-}
-
-/* 键盘焦点可见环（I-10 / WCAG 2.4.7：2px 强调色实线边框，向外偏移 2px） */
-:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: 2px;
-}
-
-/* 跳过导航链接 */
-.skip-link {
-  position: fixed;
-  top: -80px;
-  left: var(--sp-200);
-  z-index: var(--z-modal);
-  padding: var(--sp-100) var(--sp-200);
-  background: var(--accent-bright);
-  color: var(--on-accent);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  transition: transform var(--dur-color) var(--ease-kinetic);
-}
-.skip-link:focus {
-  transform: translateY(96px);
-}
-
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  border: 0;
-}
-
-/* 原生 <dialog> Top-Layer 滚动隔离规范（modern-web-guidance: dialog） */
-dialog {
-  padding: 0;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
-  background: var(--bg-secondary);
-  color: var(--text-primary);
-  max-width: min(560px, calc(100vw - 32px));
-  max-height: calc(100dvh - 48px);
-  box-shadow: var(--shadow-lg);
-}
-
-dialog:modal {
-  overscroll-behavior: contain;
-}
-
-dialog::backdrop {
-  background: var(--overlay-backdrop);
-  backdrop-filter: blur(6px);
-  overflow: hidden;
-  overscroll-behavior: contain;
-}
-
-/* 手机端原生 <dialog> 自动演化为底部弹层（Apple HIG Bottom Sheet） */
+body { margin: 0; min-height: 100dvh; background-color: var(--bg-canvas); color: var(--text-primary); overflow-x: clip; }
+h1, h2, h3, h4, h5, h6 { margin: 0; font-weight: 600; text-wrap: balance; letter-spacing: -0.025em; }
+p { margin: 0; text-wrap: pretty; }
+em, i, cite, dfn, address { font-style: normal; }
+ul, ol { margin: 0; padding: 0; list-style: none; }
+a { color: inherit; text-decoration: none; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; background: none; border: 0; padding: 0; }
+img, svg { display: block; max-width: 100%; }
+.num, [data-stat], time, kbd, code { font-variant-numeric: tabular-nums; }
+:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+.skip-link { position: fixed; top: -80px; left: var(--sp-200); z-index: var(--z-modal); padding: var(--sp-100) var(--sp-200); background: var(--accent-bright); color: var(--on-accent); border-radius: var(--radius-sm); font-size: var(--text-sm); font-weight: 600; transition: transform var(--dur-color) var(--ease-kinetic); }
+.skip-link:focus { transform: translateY(96px); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+dialog { padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--bg-secondary); color: var(--text-primary); max-width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); box-shadow: var(--shadow-lg); }
+dialog:modal { overscroll-behavior: contain; }
+dialog::backdrop { background: var(--overlay-backdrop); backdrop-filter: blur(6px); overflow: hidden; overscroll-behavior: contain; }
 @media (max-width: 720px) {
-  dialog.wc-sheet {
-    margin: auto 0 0 0;
-    width: 100%;
-    max-width: 100%;
-    max-height: 86dvh;
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-    border-bottom: 0;
-  }
+  dialog.wc-sheet { margin: auto 0 0 0; width: 100%; max-width: 100%; max-height: 86dvh; border-radius: var(--radius-lg) var(--radius-lg) 0 0; border-bottom: 0; }
 }
-
-[hidden] {
-  display: none !important;
-}
+[hidden] { display: none !important; }

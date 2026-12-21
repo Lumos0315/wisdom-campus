@@ -1,9 +1,3 @@
-/* ==========================================================================
-   #9 反向提问多轮状态机（按计划书 A-5 & A-8 升级）
-   - A-5：将「转学」从「转专业」规则里拆出，成为独立规则 transfer-school
-   - A-8：接收问题中识别出的学校，直接预填并不再询问"你在哪所学校"
-   ========================================================================== */
-
 const REVERSE_RULES = [
   {
     id: 'makeup-exam',
@@ -59,24 +53,18 @@ const REVERSE_RULES = [
     ]
   }
 ];
-
-/* 检测是否应该触发反向提问（A-8：若问题里已明确校名，预填该校并不再询问"你在哪所学校"） */
 export function matchReverseAsk(query, currentSchool = '', alreadyClarified = false, opts = {}) {
   if (alreadyClarified) return null;
   const text = String(query || '').trim();
   if (!text || text.length < 3) return null;
-
   const detectedFromQuery = String(opts.detectedSchool || '').trim();
   const hasExplicitSchool = Boolean(detectedFromQuery) || /[\u4e00-\u9fa5]{2,10}(大学|学院)/.test(text);
   const hasExplicitGrade = /(大一|大二|大三|大四|研一|研二|研究生|本科)/.test(text);
   if (hasExplicitSchool && hasExplicitGrade) return null;
-
   const rule = REVERSE_RULES.find(r => r.pattern.test(text) && !(r.exclude && r.exclude.test(text)));
   if (!rule) return null;
-
   const prefill = detectedFromQuery || currentSchool || '';
   const schoolLockedFromQuery = Boolean(detectedFromQuery);
-
   return {
     ruleId: rule.id,
     originalQuery: text,
@@ -88,7 +76,6 @@ export function matchReverseAsk(query, currentSchool = '', alreadyClarified = fa
       : rule.questions
   };
 }
-
 export function buildClarifiedQuery(originalQuery, answers) {
   const parts = [];
   if (answers.school) parts.push(answers.school);

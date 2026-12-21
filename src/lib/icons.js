@@ -1,8 +1,3 @@
-/* ==========================================================================
-   Phosphor 风格统一线性 SVG 图标库（1.6px 统一描边，全站零 Emoji）
-   遵循 ai-design-skills B6 + 前端重构方案图标规范
-   ========================================================================== */
-
 const PATHS = {
   'search': '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/>',
   'sparkles': '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 3v3M20.5 4.5h-3"/>',
@@ -59,14 +54,11 @@ const PATHS = {
   'crown': '<path d="M3 18h18l-1.5-10-4.5 4-3-6-3 6-4.5-4L3 18z"/>',
   'globe': '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18"/>',
   'check': '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
-
-  /* ---- 手机底栏专用：Apple SF Symbols 风格（搜索为圆头粗描边，其余为实心字形） ---- */
   'tab-search': '<g style="stroke-width:2.1"><circle cx="10.7" cy="10.7" r="6.6"/><path d="M15.7 15.7 20.2 20.2"/></g>',
   'tab-discover': '<g style="stroke-width:2"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21 3 6"/><path d="M9 3v15M15 6v15"/></g>',
   'tab-handbook': '<path fill="currentColor" stroke="none" d="M7.6 2.6H5.4A1.8 1.8 0 0 0 3.6 4.4v15.2c0 1 .8 1.8 1.8 1.8h2.2V2.6z"/><path fill="currentColor" stroke="none" d="M8.8 2.6h7.2a3 3 0 0 1 3 3v13c0 1.5-1.2 2.8-2.8 2.8H8.8V2.6z"/>',
   'tab-me': '<path fill="currentColor" stroke="none" d="M12 12.4c2.7 0 4.9-2.2 4.9-4.9S14.7 2.6 12 2.6 7.1 4.8 7.1 7.5s2.2 4.9 4.9 4.9zM12 14.1c-4.3 0-7.8 2.4-7.8 5.4 0 .6.5 1.1 1.1 1.1h13.4c.6 0 1.1-.5 1.1-1.1 0-3-3.5-5.4-7.8-5.4z"/>'
 };
-
 export function iconSvg(name, sizeClass = '') {
   const path = PATHS[name] || PATHS['bolt'];
   const cls = sizeClass ? `wc-icon ph-icon ${sizeClass}` : 'wc-icon ph-icon';

@@ -1,14 +1,8 @@
-/* ==========================================================================
-   WisdomCampus · 历年变化时间轴 (timeline.js)
-   - 去后端字段名与内联样式，统一使用批注本纸片样式与荧光高亮
-   ========================================================================== */
-
 import { appState, esc } from '../lib/bus.js';
 import { getTimelineVersions, getTopicSchoolCounts } from '../lib/handbook-db.js';
 import { iconSvg } from '../lib/icons.js';
 import { renderHighlightText } from './annotation-ui.js';
 import { renderEmptyState } from './feedback.js';
-
 const TIMELINE_TOPICS = [
   { no: 44, label: '四六级报名' },
   { no: 74, label: '夏令营申请' },
@@ -17,48 +11,26 @@ const TIMELINE_TOPICS = [
   { no: 14, label: '转专业' },
   { no: 1, label: '新生报到材料' }
 ];
-
 export function mountTimeline(container, initialNo = 44, initialSchool = '') {
   if (!container) return;
-
   let currentNo = Number(initialNo) || 44;
   let scopeMode = initialSchool ? 'school' : 'all';
   let targetSchool = initialSchool || appState.school || '';
   let dataset = null;
   let activeIdx = 0;
-
   container.innerHTML = `
-    <div class="stack-md">
-      <div class="wc-card stack-sm">
-        <div class="row-between">
-          <div>
-            <h2 class="heading-4" id="timelineHeading" data-anchor>历年公开文件变化</h2>
-            <p class="caption-3 mt-xs" id="tlSubNote">按各校官网文件的实际发布年份整理，绝不虚构历史版本。</p>
-          </div>
-          <div class="seg" role="tablist">
-            <button type="button" class="${scopeMode === 'all' ? 'on' : ''}" data-tl-scope="all">全国多校</button>
-            <button type="button" class="${scopeMode === 'school' ? 'on' : ''}" data-tl-scope="school" ${targetSchool ? '' : 'disabled'}>
+    <div class="stack-md"><div class="wc-card stack-sm"><div class="row-between"><div><h2 class="heading-4" id="timelineHeading" data-anchor>历年公开文件变化</h2><p class="caption-3 mt-xs" id="tlSubNote">按各校官网文件的实际发布年份整理，绝不虚构历史版本。</p></div><div class="seg" role="tablist">
+            <button type="button" class="${scopeMode === 'all' ? 'on' : ''}" data-tl-scope="all">全国多校</button> <button type="button" class="${scopeMode === 'school' ? 'on' : ''}" data-tl-scope="school" ${targetSchool ? '' : 'disabled'}>
               ${targetSchool ? `仅看 ${esc(targetSchool)}` : '先选学校'}
-            </button>
-          </div>
-        </div>
-
-        <div class="row-wrap" id="tlTopicBar">
+            </button> </div></div><div class="row-wrap" id="tlTopicBar">
           ${TIMELINE_TOPICS.map(t => `
             <button type="button" class="wc-filter-chip" data-tl-no="${t.no}" aria-pressed="${t.no === currentNo ? 'true' : 'false'}">${esc(t.label)}</button>
           `).join('')}
-        </div>
-      </div>
-
-      <div class="timeline-track" id="tlTrack" role="tablist" aria-label="年份节点"></div>
-      <div id="tlSnapshotBox"></div>
-    </div>
+        </div></div><div class="timeline-track" id="tlTrack" role="tablist" aria-label="年份节点"></div><div id="tlSnapshotBox"></div></div>
   `;
-
   const trackEl = container.querySelector('#tlTrack');
   const snapBox = container.querySelector('#tlSnapshotBox');
   const subNote = container.querySelector('#tlSubNote');
-
   const renderSnapshot = (overrideRow = null) => {
     if (!dataset || !dataset.nodes.length) {
       snapBox.innerHTML = renderEmptyState({
@@ -75,22 +47,10 @@ export function mountTimeline(container, initialNo = 44, initialSchool = '') {
     const shownSourceType = overrideRow ? overrideRow.source_type : node.sourceType;
     const shownSourceUrl = overrideRow ? overrideRow.source_url : node.sourceUrl;
     const shownCaveat = overrideRow ? overrideRow.caveat : node.caveat;
-
     snapBox.innerHTML = `
-      <section class="surface-paper stack-sm">
-        <div class="row-between">
-          <div class="meta-line">
-            <span class="badge ${node.isCurrent ? 'accent' : ''}">${esc(node.version)}</span>
-            <strong class="text-primary">${esc(shownSchool)}</strong>
-            <span class="meta-sep">·</span>
-            <span class="mono">${esc(shownDate)}</span>
-          </div>
-          <span class="caption-4">${esc(node.diffNote)}</span>
-        </div>
-
+      <section class="surface-paper stack-sm"><div class="row-between"><div class="meta-line"><span class="badge ${node.isCurrent ? 'accent' : ''}">${esc(node.version)}</span> <strong class="text-primary">${esc(shownSchool)}</strong> <span class="meta-sep">·</span> <span class="mono">${esc(shownDate)}</span> </div><span class="caption-4">${esc(node.diffNote)}</span> </div>
         ${Array.isArray(node.peerSchools) && node.peerSchools.length > 1 ? `
-          <div class="row-wrap">
-            <span class="caption-5">同年收录学校：</span>
+          <div class="row-wrap"><span class="caption-5">同年收录学校：</span>
             ${node.peerSchools.map((p, pIdx) => `
               <button type="button" class="wc-filter-chip" data-peer-idx="${pIdx}" aria-pressed="${p.school === shownSchool ? 'true' : 'false'}">
                 ${esc(p.school)}
@@ -98,39 +58,22 @@ export function mountTimeline(container, initialNo = 44, initialSchool = '') {
             `).join('')}
           </div>
         ` : ''}
-
-        <h3 class="heading-4">${esc(dataset.title)}</h3>
-        <p class="ev-card-body">${renderHighlightText(shownAnswer)}</p>
+        <h3 class="heading-4">${esc(dataset.title)}</h3><p class="ev-card-body">${renderHighlightText(shownAnswer)}</p>
         ${shownCaveat ? `<p class="ev-card-caveat"><strong>适用范围：</strong>${esc(shownCaveat)}</p>` : ''}
-
-        <div class="row-between pt-sm border-t">
-          <span class="caption-4">来源：${esc(shownSourceType || '学校官方公告')}</span>
+        <div class="row-between pt-sm border-t"><span class="caption-4">来源：${esc(shownSourceType || '学校官方公告')}</span>
           ${shownSourceUrl ? `<a class="btn primary sm" href="${esc(shownSourceUrl)}" target="_blank" rel="noopener noreferrer">查看官网原文 ${iconSvg('arrow-up-right', 'sm')}</a>` : ''}
-        </div>
-      </section>
+        </div></section>
     `;
-
     snapBox.querySelectorAll('[data-peer-idx]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const p = node.peerSchools[Number(btn.getAttribute('data-peer-idx'))];
-        if (p?.row) renderSnapshot(p.row);
-      });
+      btn.addEventListener('click', () => { const p = node.peerSchools[Number(btn.getAttribute('data-peer-idx'))]; if (p?.row) renderSnapshot(p.row); });
     });
   };
-
   const renderTrack = () => {
     if (!dataset || !dataset.nodes.length) { trackEl.innerHTML = ''; return; }
     trackEl.innerHTML = dataset.nodes.map((n, idx) => `
-      <button type="button" class="timeline-node ${idx === activeIdx ? 'is-selected' : ''}" data-tl-idx="${idx}" role="tab" aria-selected="${idx === activeIdx ? 'true' : 'false'}">
-        <div class="timeline-node-top">
-          <span class="badge ${n.isCurrent ? 'accent' : ''}">${esc(n.version)}</span>
-          <span class="caption-5 tabular">${n.countInYear} 校</span>
-        </div>
-        <strong class="title-4">${esc(n.school)}</strong>
-        <span class="caption-5 mono">${esc(n.date)}</span>
-      </button>
+      <button type="button" class="timeline-node ${idx === activeIdx ? 'is-selected' : ''}" data-tl-idx="${idx}" role="tab" aria-selected="${idx === activeIdx ? 'true' : 'false'}"><div class="timeline-node-top"><span class="badge ${n.isCurrent ? 'accent' : ''}">${esc(n.version)}</span> <span class="caption-5 tabular">${n.countInYear} 校</span> </div>
+        <strong class="title-4">${esc(n.school)}</strong> <span class="caption-5 mono">${esc(n.date)}</span> </button>
     `).join('');
-
     trackEl.querySelectorAll('[data-tl-idx]').forEach(btn => {
       btn.addEventListener('click', () => {
         activeIdx = Number(btn.getAttribute('data-tl-idx'));
@@ -139,12 +82,9 @@ export function mountTimeline(container, initialNo = 44, initialSchool = '') {
       });
     });
   };
-
   const load = async (no) => {
     currentNo = Number(no) || 44;
-    container.querySelectorAll('[data-tl-no]').forEach(b => {
-      b.setAttribute('aria-pressed', Number(b.getAttribute('data-tl-no')) === currentNo ? 'true' : 'false');
-    });
+    container.querySelectorAll('[data-tl-no]').forEach(b => { b.setAttribute('aria-pressed', Number(b.getAttribute('data-tl-no')) === currentNo ? 'true' : 'false'); });
     const useSchool = scopeMode === 'school' ? targetSchool : '';
     dataset = await getTimelineVersions(currentNo, useSchool);
     subNote.textContent = dataset.note || '按各校官网文件的实际发布年份整理。';
@@ -152,11 +92,7 @@ export function mountTimeline(container, initialNo = 44, initialSchool = '') {
     renderTrack();
     renderSnapshot();
   };
-
-  container.querySelectorAll('[data-tl-no]').forEach(btn => {
-    btn.addEventListener('click', () => load(btn.getAttribute('data-tl-no')));
-  });
-
+  container.querySelectorAll('[data-tl-no]').forEach(btn => { btn.addEventListener('click', () => load(btn.getAttribute('data-tl-no'))); });
   container.querySelectorAll('[data-tl-scope]').forEach(btn => {
     btn.addEventListener('click', () => {
       if (btn.disabled) return;
@@ -165,7 +101,6 @@ export function mountTimeline(container, initialNo = 44, initialSchool = '') {
       load(currentNo);
     });
   });
-
   getTopicSchoolCounts().then(counts => {
     container.querySelectorAll('[data-tl-no]').forEach(btn => {
       const no = Number(btn.getAttribute('data-tl-no'));
@@ -174,6 +109,5 @@ export function mountTimeline(container, initialNo = 44, initialSchool = '') {
       if (item && cnt) btn.textContent = `${item.label} (${cnt}校)`;
     });
   }).catch(() => {});
-
   load(currentNo);
 }

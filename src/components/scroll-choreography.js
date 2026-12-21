@@ -4,15 +4,12 @@
      步骤数量、名称、顺序、颜色 100% 一致
    - 第 3 步「查找出处」重点呈现学校官网域名与发布日期
    ========================================================================== */
-
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { bus, esc } from '../lib/bus.js';
 import { prefersReducedMotion } from '../lib/motion.js';
 import { EVIDENCE_CHAIN_STEPS, renderEvidenceChainHtml } from './evidence-chain.js';
-
 gsap.registerPlugin(ScrollTrigger);
-
 const STAGE_DEMOS = [
   {
     stepNum: 1,
@@ -47,7 +44,6 @@ const STAGE_DEMOS = [
     ctaAction: () => bus.emit('home:trigger-ask', '四六级怎么报名')
   }
 ];
-
 function buildStepStates(activeIdx) {
   return EVIDENCE_CHAIN_STEPS.map((step, idx) => {
     const demo = STAGE_DEMOS[idx] || {};
@@ -60,60 +56,26 @@ function buildStepStates(activeIdx) {
     };
   });
 }
-
 export function mountScrollChoreography(container) {
   if (!container) return () => {};
   let activeIdx = 2; // 默认聚焦最核心的第 3 步「查找出处」展示域名和发布日期
   const triggers = [];
-
   container.innerHTML = `
-    <div class="wc-container">
-      <div class="wc-section-head">
-        <div>
-          <span class="editorial-kicker"><span class="editorial-kicker-dot"></span>全站统一五步循证链</span>
-          <h2 class="heading-2" style="margin-top:8px;">每一条答案，如何追到学校官网原文</h2>
-        </div>
-        <span class="caption-3">首页、结果页与导出 PDF 严格执行同一套 5 步核验标准</span>
-      </div>
-
-      <div class="choreo-grid">
-        <div class="choreo-sticky-wrap">
-          <div class="choreo-stage-card" id="choreoStageBox">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-              <span class="badge accent">全站统一 5 步证据链</span>
-              <span class="caption-4 mono" id="choreoCounter">步骤 0${activeIdx + 1} / 05</span>
-            </div>
-            <div id="choreoVisualSlot">
+    <div class="wc-container"><div class="wc-section-head"><div><span class="editorial-kicker"><span class="editorial-kicker-dot"></span>全站统一五步循证链</span> <h2 class="heading-2" style="margin-top:8px;">每一条答案，如何追到学校官网原文</h2></div><span class="caption-3">首页、结果页与导出 PDF 严格执行同一套 5 步核验标准</span> </div><div class="choreo-grid"><div class="choreo-sticky-wrap">
+          <div class="choreo-stage-card" id="choreoStageBox"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;"><span class="badge accent">全站统一 5 步证据链</span> <span class="caption-4 mono" id="choreoCounter">步骤 0${activeIdx + 1} / 05</span> </div><div id="choreoVisualSlot">
               ${renderEvidenceChainHtml({ stepStates: buildStepStates(activeIdx), collapsible: false, idPrefix: 'home-evc' })}
-            </div>
-            <div style="padding-top:12px;border-top:1px solid var(--hairline);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
-              <span class="caption-4">点击右侧任一步骤可切换当前检验焦点</span>
-              <button type="button" class="btn ghost sm" id="choreoStageActionBtn">${esc(STAGE_DEMOS[activeIdx].ctaLabel)}</button>
-            </div>
-          </div>
-        </div>
-
+            </div><div style="padding-top:12px;border-top:1px solid var(--hairline);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;"><span class="caption-4">点击右侧任一步骤可切换当前检验焦点</span> <button type="button" class="btn ghost sm" id="choreoStageActionBtn">${esc(STAGE_DEMOS[activeIdx].ctaLabel)}</button> </div></div></div>
         <div class="choreo-steps" id="choreoStepsCol">
           ${EVIDENCE_CHAIN_STEPS.map((st, idx) => `
-            <article class="choreo-step-item ${idx === activeIdx ? 'is-active' : ''}" data-choreo-idx="${idx}" tabindex="0">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
-                <span class="choreo-step-idx mono">0${st.num} / 05</span>
-                <span class="caption-4">${idx === 2 ? '核心核验' : '循证步骤'}</span>
-              </div>
-              <h3 class="heading-5">${st.num}. ${esc(st.title)}</h3>
-              <p class="body-6 muted" style="margin-top:8px;">${esc(STAGE_DEMOS[idx].detail)}</p>
-            </article>
+            <article class="choreo-step-item ${idx === activeIdx ? 'is-active' : ''}" data-choreo-idx="${idx}" tabindex="0"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;"><span class="choreo-step-idx mono">0${st.num} / 05</span> <span class="caption-4">${idx === 2 ? '核心核验' : '循证步骤'}</span> </div>
+              <h3 class="heading-5">${st.num}. ${esc(st.title)}</h3><p class="body-6 muted" style="margin-top:8px;">${esc(STAGE_DEMOS[idx].detail)}</p></article>
           `).join('')}
-        </div>
-      </div>
-    </div>
+        </div></div></div>
   `;
-
   const visualSlot = container.querySelector('#choreoVisualSlot');
   const counterEl = container.querySelector('#choreoCounter');
   const actionBtn = container.querySelector('#choreoStageActionBtn');
   const stepEls = Array.from(container.querySelectorAll('[data-choreo-idx]'));
-
   const setActive = (idx) => {
     if (idx < 0 || idx >= EVIDENCE_CHAIN_STEPS.length || idx === activeIdx) return;
     activeIdx = idx;
@@ -128,21 +90,13 @@ export function mountScrollChoreography(container) {
     }
     if (actionBtn) actionBtn.textContent = STAGE_DEMOS[idx].ctaLabel;
   };
-
   stepEls.forEach((el, idx) => {
     el.addEventListener('click', () => setActive(idx));
     el.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        setActive(idx);
-      }
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActive(idx); }
     });
   });
-
-  actionBtn?.addEventListener('click', () => {
-    STAGE_DEMOS[activeIdx]?.ctaAction?.();
-  });
-
+  actionBtn?.addEventListener('click', () => { STAGE_DEMOS[activeIdx]?.ctaAction?.(); });
   if (!prefersReducedMotion() && typeof window !== 'undefined' && window.innerWidth > 1080) {
     stepEls.forEach((el, idx) => {
       const trig = ScrollTrigger.create({
@@ -155,7 +109,6 @@ export function mountScrollChoreography(container) {
       triggers.push(trig);
     });
   }
-
   return () => {
     triggers.forEach(t => { try { t.kill(); } catch {} });
   };

@@ -1,19 +1,10 @@
-/* ==========================================================================
-   WisdomCampus v9.1.0 · 统一 5 步证据链溯源弹窗桥接 (evidence-animation.js)
-   - I-8：全部委托给 src/components/evidence-chain.js，确保弹窗、结果页、首页与 PDF 完全统一
-   ========================================================================== */
-
 import { renderEvidenceChainHtml, wireEvidenceChainToggle } from './evidence-chain.js';
 import { openSheetDialog } from './feedback.js';
-
 function domainOf(url = '') {
   try {
     return new URL(String(url || '').trim()).hostname.replace(/^www\./i, '');
-  } catch {
-    return '';
-  }
+  } catch { return ''; }
 }
-
 export function renderInlineTraceBar(row) {
   const grade = String(row?.effectiveGrade || 'B').toUpperCase();
   const domain = domainOf(row?.source_url) || row?.source_type || '高校官方渠道';
@@ -31,11 +22,7 @@ export function renderInlineTraceBar(row) {
     idPrefix: `trace-${row?.id || 'row'}`
   });
 }
-
-export function wireTraceControls(container) {
-  wireEvidenceChainToggle(container);
-}
-
+export function wireTraceControls(container) { wireEvidenceChainToggle(container); }
 export function openEvidenceTraceModal(row) {
   if (!row) return;
   const grade = String(row.effectiveGrade || 'B').toUpperCase();

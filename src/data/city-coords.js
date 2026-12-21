@@ -1,5 +1,3 @@
-/* 全国 63+ 数据库城市精确经纬度（C-4：86KB 省界 GeoJSON 仅在打开冲突地图时按需动态导入，零首页负担） */
-
 export const CITY_COORDS = {
   '北京': [116.4074, 39.9042],
   '天津': [117.2009, 39.0842],
@@ -67,7 +65,6 @@ export const CITY_COORDS = {
   '乌鲁木齐': [87.6168, 43.8256],
   '石河子': [86.0804, 44.3059]
 };
-
 export const REGION_GROUPS = [
   { id: 'ALL', label: '全国高校' },
   { id: '京津', label: '京津', cities: ['北京', '天津'] },
@@ -76,16 +73,12 @@ export const REGION_GROUPS = [
   { id: '西南', label: '川渝云贵藏', cities: ['成都', '雅安', '重庆', '贵阳', '昆明', '拉萨'] },
   { id: '北方西北', label: '东北与西北', cities: ['沈阳', '大连', '长春', '延吉', '哈尔滨', '西安', '咸阳', '杨凌', '兰州', '西宁', '银川', '乌鲁木齐', '石河子', '济南', '青岛', '太原', '石家庄', '呼和浩特'] }
 ];
-
 export function coordsForCity(city, schoolName = '') {
   const c = String(city || '').trim();
   if (CITY_COORDS[c]) return CITY_COORDS[c];
-  for (const [key, val] of Object.entries(CITY_COORDS)) {
-    if (c.includes(key) || schoolName.includes(key)) return val;
-  }
+  for (const [key, val] of Object.entries(CITY_COORDS)) { if (c.includes(key) || schoolName.includes(key)) return val; }
   return [113.5, 32.5];
 }
-
 export function matchRegionGroup(city, regionId) {
   if (!regionId || regionId === 'ALL') return true;
   const g = REGION_GROUPS.find(r => r.id === regionId);
@@ -93,8 +86,4 @@ export function matchRegionGroup(city, regionId) {
   const c = String(city || '');
   return g.cities.some(name => c.includes(name));
 }
-
-export async function loadChinaProvincesGeo() {
-  const mod = await import('./china-provinces-geo.json');
-  return mod.default || mod;
-}
+export async function loadChinaProvincesGeo() { const mod = await import('./china-provinces-geo.json'); return mod.default || mod; }

@@ -8,7 +8,7 @@
 |---|---|---|
 | ✅ 项目根目录 README | `README.md` | 含项目定位、架构、5 步证据链、三组评测口径、隐私边界、本地部署与「冲奖证据与提交材料」章节 |
 | ✅ 300 字项目简介 | `docs/submission/project-intro-300.md` | 已刷新为 365 校 40,485 条 + 批注本最新版口径 |
-| ✅ 参赛帖更新正文 | `docs/submission/topic-609750-v9.2-update.md` | 已统一为最新实时数据与功能口径，清除所有历史旧版本冲突 |
+| ✅ 参赛帖更新正文 | `docs/submission/topic-609750-v10-update.md` | 已统一为最新实时数据与功能口径（含五大引擎与 120 题评测），清除所有历史旧版本冲突 |
 | ✅ 3 分钟视频脚本 | `docs/submission/video-script-3min.md` | 时间轴、旁白、操作、备用口播 |
 | ✅ 评委 Q&A 10 问 | `docs/submission/qa-10.md` | 含「为什么用户较少」「评测是否自说自话」等关键追问应答 |
 | ✅ 一页纸 PDF 源文件 | `docs/submission/one-pager.html` / `one-pager.pdf` | A4 单页简介 |

@@ -1,7 +1,3 @@
-/* ==========================================================================
-   WisdomCampus · 地图与热力图集中配色表（批注本 · 朱砂与暖墨系）
-   ========================================================================== */
-
 export const MAP_THEME_PALETTE = {
   light: {
     regionArea: '#EFECE4',
@@ -28,8 +24,6 @@ export const MAP_THEME_PALETTE = {
     choropleth: ['#1E1C19', '#3D251F', '#6B3429', '#A84836', '#E2634B']
   }
 };
-
-/* 多校政策分簇配色（编辑刊物低饱和色系） */
 export const CONFLICT_CLUSTER_COLORS = [
   '#C23B22', // 朱砂红
   '#1B6B46', // 松石绿
@@ -38,9 +32,4 @@ export const CONFLICT_CLUSTER_COLORS = [
   '#6E4C7A', // 绛紫
   '#28666E'  // 青黛
 ];
-
-/* 年份 × 问题类别密度热力色阶 */
-export const HEATMAP_RAMP = {
-  light: ['#F4F2EC', '#EED9D2', '#E2A998', '#D16C52', '#C23B22'],
-  dark: ['#1A1917', '#3B231D', '#6E3529', '#AD4D39', '#E2634B']
-};
+export const HEATMAP_RAMP = { light: ['#F4F2EC', '#EED9D2', '#E2A998', '#D16C52', '#C23B22'], dark: ['#1A1917', '#3B231D', '#6E3529', '#AD4D39', '#E2634B'] };

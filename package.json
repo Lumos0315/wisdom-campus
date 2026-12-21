@@ -1,8 +1,8 @@
 {
   "name": "wisdom-campus",
-  "version": "9.4.0",
+  "version": "10.0.0",
   "private": true,
-  "description": "WisdomCampus v9.4.0 - 全国高校公开政策循证检索与对比工作台",
+  "description": "WisdomCampus v10.0.0 - 全国高校公开政策循证检索与对比工作台",
   "scripts": {
     "dev": "vite --port 3000",
     "build": "vite build",

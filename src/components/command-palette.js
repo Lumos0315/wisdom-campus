@@ -1,15 +1,18 @@
-/* ==========================================================================
-   WisdomCampus · 快捷命令面板 (Ctrl+K / ⌘K)
-   ========================================================================== */
-
 import { appState, bus, esc, setGlobalSchool } from '../lib/bus.js';
 import { getSchoolPickerList, searchHandbookAnswers } from '../lib/handbook-db.js';
 import { iconSvg } from '../lib/icons.js';
 import { toggleThemeWithTransition } from '../lib/master-ux.js';
 import { showToast } from './feedback.js';
 import { openEvidenceInspector } from './inspector-drawer.js';
-
 const SLASH_COMMANDS = [
+  { id: 'cmd-demo', label: '/demo 开启 60 秒沉浸式实测剧场', meta: '4 幕真库连播：拒答 · 照妖镜 · 双校 PK · 沙盘', run: () => bus.emit('showcase:start', { step: 0 }) },
+  { id: 'cmd-pk', label: '/pk 双校 8 维校规护照 PK', meta: '清华 vs 北大 8 维叠加指南针并排对决', run: () => { bus.emit('navigate', { view: 'ask' }); setTimeout(() => { bus.emit('passport:open-pk', { schoolA: '清华大学', schoolB: '北京大学' }); document.getElementById('campusPassportHost')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 120); } },
+  { id: 'cmd-passport', label: '/passport 我的本科生校规护照', meta: '一次并发体检本校 8 大高频校规与官网直达率', run: () => { bus.emit('navigate', { view: 'ask' }); setTimeout(() => document.getElementById('campusPassportHost')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120); } },
+  { id: 'cmd-roadmap', label: '/roadmap 本科四年校规防踩坑路线图', meta: '按大一至大四关键节点拉取本校官网红线', run: () => { bus.emit('navigate', { view: 'ask' }); setTimeout(() => document.getElementById('fourYearRoadmapRoot')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120); } },
+  { id: 'cmd-factcheck', label: '/factcheck AI 幻觉照妖镜', meta: '粘贴 AI 回答或群谣言，逐句朱砂打假与抓串校', run: async () => (await import('./factcheck-arena.js')).openFactCheckArenaDialog({ initialSchool: appState.school || '湖南文理学院' }) },
+  { id: 'cmd-simulate', label: '/simulate 资格决策沙盘', meta: '输入个人条件，0ms 推演转专业/四六级/缓考红线', run: async () => (await import('./policy-simulator.js')).openPolicySimulatorDialog({ initialSchool: appState.school || '湖南文理学院' }) },
+  { id: 'cmd-notice', label: '/notice 校园通知核验台', meta: '粘贴群通知，对照 365 校官网拆出可勾选清单', run: async () => (await import('./notice-auditor.js')).openNoticeAuditorDialog({ initialSchool: appState.school || '' }) },
+  { id: 'cmd-radar', label: '/radar 双校六维政策雷达', meta: '任选两所高校，6 大高频政策并排 SVG 雷达体检', run: () => bus.emit('navigate', { view: 'discover', tab: 'radar' }) },
   { id: 'cmd-diff', label: '/diff 清华大学 浙江大学', meta: '逐条对比各校规定', run: () => bus.emit('navigate', { view: 'discover', tab: 'diff', questionNo: 44, schools: ['清华大学', '浙江大学', '湖南文理学院'] }) },
   { id: 'cmd-map', label: '/map 四六级报名', meta: '打开全国各校分布地图', run: () => bus.emit('navigate', { view: 'discover', tab: 'map', query: '44' }) },
   { id: 'cmd-table', label: '/scores 学校收录列表', meta: '查看各校覆盖情况', run: () => bus.emit('navigate', { view: 'discover', tab: 'scores' }) },
@@ -22,14 +25,11 @@ const SLASH_COMMANDS = [
       const { exportFreshmanPackPdf } = await import('../lib/pdf-export.js');
       const res = await exportFreshmanPackPdf(sch);
       showToast(`已导出 ${res.filename}（${res.summaryText}，共 ${res.pages} 页）`, 'success');
-    } catch (err) {
-      showToast(err.message || '导出失败', 'error');
-    }
+    } catch (err) { showToast(err.message || '导出失败', 'error'); }
   } },
   { id: 'cmd-tools', label: '/tools 4 个 AI 专项工具', meta: '费曼镜子 / 错题诊断 / 论文审稿 / 申请助手', run: () => bus.emit('navigate', { view: 'handbook', subTab: 'tools' }) },
   { id: 'cmd-theme', label: '/theme 切换暖纸亮色 / 暖墨暗色', meta: '切换界面外观', run: () => toggleThemeWithTransition() }
 ];
-
 export function openCommandPalette(initialQuery = '') {
   const prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const existing = document.getElementById('wcCmdkDialog');
@@ -37,7 +37,6 @@ export function openCommandPalette(initialQuery = '') {
     if (existing.open) { try { existing.close(); } catch { existing.remove(); } }
     else existing.remove();
   }
-
   const dlg = document.createElement('dialog');
   dlg.id = 'wcCmdkDialog';
   dlg.className = 'cmdk-dialog';
@@ -45,19 +44,11 @@ export function openCommandPalette(initialQuery = '') {
   dlg.innerHTML = `
     <div class="cmdk-input-row">
       ${iconSvg('search', 'sm')}
-      <input type="text" id="cmdkInput" class="cmdk-input" value="${esc(initialQuery)}" placeholder="输入问题、学校名，或 /diff、/map、/theme…" autocomplete="off">
-      <kbd class="wc-kbd">Esc</kbd>
-    </div>
-    <div class="cmdk-results" id="cmdkResults" role="listbox"></div>
-    <div class="cmdk-foot">
-      <span class="caption-5">使用 <kbd class="wc-kbd">↑</kbd> <kbd class="wc-kbd">↓</kbd> 选择 · <kbd class="wc-kbd">↵</kbd> 打开</span>
-      <span class="caption-5">快捷跳转</span>
-    </div>
+      <input type="text" id="cmdkInput" class="cmdk-input" value="${esc(initialQuery)}" placeholder="输入问题、学校名，或 /diff、/map、/theme…" autocomplete="off"><kbd class="wc-kbd">Esc</kbd> </div><div class="cmdk-results" id="cmdkResults" role="listbox"></div><div class="cmdk-foot">
+      <span class="caption-5">使用 <kbd class="wc-kbd">↑</kbd> <kbd class="wc-kbd">↓</kbd> 选择 · <kbd class="wc-kbd">↵</kbd> 打开</span> <span class="caption-5">快捷跳转</span> </div>
   `;
-
   document.body.appendChild(dlg);
   dlg.showModal();
-
   const input = dlg.querySelector('#cmdkInput');
   const resultsEl = dlg.querySelector('#cmdkResults');
   let entries = [];
@@ -65,31 +56,26 @@ export function openCommandPalette(initialQuery = '') {
   let schoolsCache = [];
   let lastQuery = '';
   let updateSeq = 0;
-
   getSchoolPickerList().then(list => {
     schoolsCache = list;
     updateList();
   }).catch(() => {});
-
   const close = () => {
     try { dlg.close(); } catch {}
     dlg.remove();
   };
-
   const executeSelected = () => {
     const item = entries[selectedIdx];
     if (!item) return;
     close();
     item.run();
   };
-
   const highlight = () => {
     resultsEl.querySelectorAll('.cmdk-item').forEach((el, idx) => {
       el.classList.toggle('is-selected', idx === selectedIdx);
       if (idx === selectedIdx) el.scrollIntoView({ block: 'nearest' });
     });
   };
-
   const updateList = async () => {
     const q = input.value.trim();
     const mySeq = ++updateSeq;
@@ -97,7 +83,6 @@ export function openCommandPalette(initialQuery = '') {
     const qLower = q.toLowerCase();
     const groups = [];
     entries = [];
-
     if (/^\/diff\s+/i.test(q)) {
       const parts = q.replace(/^\/diff\s+/i, '').trim().split(/\s+/).filter(Boolean);
       const matchedSchools = parts.map(p => schoolsCache.find(s => s.school.includes(p))?.school).filter(Boolean);
@@ -111,7 +96,6 @@ export function openCommandPalette(initialQuery = '') {
         }]
       });
     }
-
     const cmdHits = !q
       ? SLASH_COMMANDS
       : q.startsWith('/')
@@ -120,7 +104,6 @@ export function openCommandPalette(initialQuery = '') {
     if (cmdHits.length) {
       groups.push({ title: '常用功能', items: cmdHits });
     }
-
     if (q && !q.startsWith('/')) {
       const schHits = schoolsCache
         .filter(s => `${s.school} ${s.city}`.toLowerCase().includes(qLower))
@@ -136,9 +119,7 @@ export function openCommandPalette(initialQuery = '') {
           }
         }));
       if (schHits.length) groups.push({ title: '切换学校', items: schHits });
-
       const ansHits = await searchHandbookAnswers(q, { school: appState.school, limit: 5 });
-      // 输入已变化或已关闭面板时，丢弃过期的异步检索结果
       if (mySeq !== updateSeq || !dlg.isConnected) return;
       if (ansHits.length) {
         groups.push({
@@ -150,7 +131,6 @@ export function openCommandPalette(initialQuery = '') {
           }))
         });
       }
-
       groups.push({
         title: '直接提问',
         items: [{
@@ -160,7 +140,6 @@ export function openCommandPalette(initialQuery = '') {
         }]
       });
     }
-
     let html = '';
     groups.forEach(g => {
       html += `<div class="cmdk-group-label">${esc(g.title)}</div>`;
@@ -168,38 +147,23 @@ export function openCommandPalette(initialQuery = '') {
         const idx = entries.length;
         entries.push(it);
         html += `
-          <button type="button" class="cmdk-item ${idx === 0 ? 'is-selected' : ''}" data-cmdk-idx="${idx}">
-            <span class="truncate">${esc(it.label)}</span>
-            <span class="caption-5 shrink-0">${esc(it.meta || '')}</span>
-          </button>
+          <button type="button" class="cmdk-item ${idx === 0 ? 'is-selected' : ''}" data-cmdk-idx="${idx}"><span class="truncate">${esc(it.label)}</span> <span class="caption-5 shrink-0">${esc(it.meta || '')}</span> </button>
         `;
       });
     });
-
-    if (!entries.length) {
-      html = `<div class="caption-3" style="padding:20px;text-align:center;">没有匹配项，试试输入「清华」「四六级」或「/theme」</div>`;
-    }
-
+    if (!entries.length) { html = `<div class="caption-3" style="padding:20px;text-align:center;">没有匹配项，试试输入「清华」「四六级」或「/theme」</div>`; }
     selectedIdx = 0;
     resultsEl.innerHTML = html;
     resultsEl.querySelectorAll('[data-cmdk-idx]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        selectedIdx = Number(btn.getAttribute('data-cmdk-idx'));
-        executeSelected();
-      });
+      btn.addEventListener('click', () => { selectedIdx = Number(btn.getAttribute('data-cmdk-idx')); executeSelected(); });
     });
   };
-
   let timer = null;
   input.addEventListener('input', () => {
     clearTimeout(timer);
     selectedIdx = 0;
     const q = input.value.trim();
-    // 斜杠命令与清空输入同步匹配，避免防抖未落地时回车执行旧列表
-    if (q.startsWith('/') || !q) {
-      updateList();
-      return;
-    }
+    if (q.startsWith('/') || !q) { updateList(); return; }
     timer = setTimeout(updateList, 80);
   });
   input.addEventListener('keydown', async (e) => {
@@ -212,16 +176,10 @@ export function openCommandPalette(initialQuery = '') {
     } else if (e.key === 'Enter') {
       e.preventDefault();
       const curQ = input.value.trim();
-      if (curQ !== lastQuery) {
-        clearTimeout(timer);
-        await updateList();
-      }
+      if (curQ !== lastQuery) { clearTimeout(timer); await updateList(); }
       executeSelected();
-    } else if (e.key === 'Escape') {
-      close();
-    }
+    } else if (e.key === 'Escape') { close(); }
   });
-
   dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });
   dlg.addEventListener('close', () => {
     dlg.remove();
@@ -229,7 +187,6 @@ export function openCommandPalette(initialQuery = '') {
       try { prevFocus.focus({ preventScroll: true }); } catch { try { prevFocus.focus(); } catch {} }
     }
   });
-
   updateList();
   input.focus();
 }

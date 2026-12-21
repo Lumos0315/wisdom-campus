@@ -1,5 +1,3 @@
-/* #7 来源可信度评分 + #8 时效性红绿灯 + #18 答案寿命预测引擎 */
-
 export const SOURCE_TRUST_RULES = [
   { key: 'moe.gov.cn', label: '教育部 / 国家政务平台', score: 98, official: true },
   { key: 'chsi.com.cn', label: '学信网官方平台', score: 98, official: true },
@@ -16,8 +14,6 @@ export const SOURCE_TRUST_RULES = [
   { key: 'xiaohongshu.com', label: '小红书校园分享', score: 48, official: false },
   { key: 'tieba.baidu.com', label: '百度贴吧讨论', score: 40, official: false }
 ];
-
-/* 周期性政策更新月份规律（支撑 #18 答案寿命预测） */
 const SEASONAL_CYCLES = [
   { pattern: /四六级|CET|英语等级/i, months: [3, 9], cycleName: '每年 3 月 / 9 月报名季更新', warnBeforeDays: 25 },
   { pattern: /报到|迎新|户口|绿色通道|体检|军训/i, months: [8], cycleName: '每年 8 月开学迎新季更新', warnBeforeDays: 30 },
@@ -28,31 +24,22 @@ const SEASONAL_CYCLES = [
   { pattern: /选课|缓考|补考|重修|挂科/i, months: [2, 6, 8, 12], cycleName: '每学期初/期末教务窗口更新', warnBeforeDays: 20 },
   { pattern: /宿舍|断电|电器|快递|食堂|场馆|报修/i, months: [3, 9], cycleName: '每学期后勤运营窗口复核', warnBeforeDays: 20 }
 ];
-
 export function extractOfficialUrl(rawUrl) {
   const s = String(rawUrl || '').trim();
   if (!s) return '';
   const parts = s.split(/[;；,\s]+/).map(x => x.trim()).filter(x => /^https?:\/\//i.test(x));
   if (!parts.length) return '';
-  const official = parts.find(u => {
-    const h = extractDomain(u);
-    return h.endsWith('.edu.cn') || h.endsWith('.gov.cn') || h.endsWith('.chsi.com.cn') || h.endsWith('.neea.edu.cn') || h.endsWith('.neea.cn');
-  });
+  const official = parts.find(u => { const h = extractDomain(u); return h.endsWith('.edu.cn') || h.endsWith('.gov.cn') || h.endsWith('.chsi.com.cn') || h.endsWith('.neea.edu.cn') || h.endsWith('.neea.cn'); });
   return official || parts[0];
 }
-
-/* 只给到站点首页（path 为 /）的记录，不能算“可直达具体条款页” */
 export function isBareHomepageUrl(url) {
   const clean = extractOfficialUrl(url);
   if (!clean) return false;
   try {
     const path = new URL(clean).pathname || '/';
     return path === '/' || path === '';
-  } catch {
-    return false;
-  }
+  } catch { return false; }
 }
-
 export function isOfficialSourceUrl(url) {
   const clean = extractOfficialUrl(url);
   if (!clean) return false;
@@ -60,28 +47,21 @@ export function isOfficialSourceUrl(url) {
   if (h.includes('shturl.cc')) return false;
   return h.endsWith('.edu.cn') || h.endsWith('.gov.cn') || h.endsWith('.chsi.com.cn') || h.endsWith('.neea.edu.cn') || h.endsWith('.neea.cn') || h.endsWith('.csc.edu.cn');
 }
-
 export function extractDomain(url) {
   if (!url) return '';
   try {
     const clean = String(url).trim();
     const u = new URL(clean.startsWith('http') ? clean : 'https://' + clean);
     return u.hostname.toLowerCase();
-  } catch {
-    return '';
-  }
+  } catch { return ''; }
 }
-
-/* #7 计算来源基础可信度分数（0-100） */
 export function evaluateSourceTrust(row, customScoreMap = null) {
   const url = extractOfficialUrl(row?.source_url || '').toLowerCase();
   const type = String(row?.source_type || '');
   const domain = extractDomain(url);
-
   if (domain.includes('shturl.cc')) {
     return { domain, score: 58, label: '第三方短链（待核验官网原文）', official: false };
   }
-
   if (customScoreMap && domain && customScoreMap[domain] != null) {
     return {
       domain,
@@ -90,13 +70,11 @@ export function evaluateSourceTrust(row, customScoreMap = null) {
       official: Number(customScoreMap[domain]) >= 85
     };
   }
-
   for (const rule of SOURCE_TRUST_RULES) {
     if (domain.includes(rule.key) || url.includes(rule.key)) {
       return { domain: domain || rule.key, score: rule.score, label: rule.label, official: rule.official };
     }
   }
-
   if (/教务处|学生处|保卫部|保卫处|研究生院|迎新网|官网|校历|官方网站|官方通知/.test(type)) {
     return { domain: domain || 'official-text', score: 92, label: '高校官方渠道公告', official: true };
   }
@@ -114,24 +92,18 @@ export function evaluateSourceTrust(row, customScoreMap = null) {
   }
   return { domain: domain || 'general', score: 66, label: type || '综合校园来源', official: false };
 }
-
-/* #8 计算时效性红绿灯（统一口径：绿 <=30天 / 黄 31–90天 / 留意 91–365天 / 历史版本 >365天） */
 export function getTrafficLight(row, nowTs = Date.now()) {
   const dateStr = row?.verified_at || row?.updated_at || row?.source_date || row?.created_at;
   const sourceDateStr = row?.source_date || row?.source_date_text || '';
   const refDate = parseSafeDate(sourceDateStr) || parseSafeDate(dateStr);
   const verifiedDate = parseSafeDate(row?.verified_at || row?.updated_at);
-
   const effectiveDate = refDate || verifiedDate || new Date(nowTs - 60 * 86400e3);
   const days = Math.max(0, Math.floor((nowTs - effectiveDate.getTime()) / 86400e3));
   const verifiedDays = verifiedDate ? Math.max(0, Math.floor((nowTs - verifiedDate.getTime()) / 86400e3)) : days;
-
-  // 若 30 天内来源或 30 天内经本校同学二次人工核验则绿灯；90 天内黄灯；91–365 天建议核对；>365 天标注历史版本
   const effectiveDays = row?._userVerifiedAt
     ? Math.max(0, Math.floor((nowTs - row._userVerifiedAt) / 86400e3))
     : days;
   const srcYear = effectiveDate.getFullYear();
-
   if (effectiveDays <= 30) {
     return {
       color: 'green',
@@ -181,8 +153,6 @@ export function getTrafficLight(row, nowTs = Date.now()) {
     dateText: formatDateShort(effectiveDate)
   };
 }
-
-/* 综合可信度 = 来源分数 × 内容新鲜度 + 多源/认证加成 */
 export function computeFinalTrust(row, opts = {}) {
   const source = evaluateSourceTrust(row, opts.customScoreMap);
   const light = getTrafficLight(row, opts.nowTs);
@@ -195,14 +165,10 @@ export function computeFinalTrust(row, opts = {}) {
     finalScore
   };
 }
-
-/* #18 答案寿命预测：与时效红绿灯统一口径，杜绝“历史版本/待复核”与“预计未来复核”自相矛盾 */
 export function predictLifespan(row, title = '', nowDate = new Date()) {
   const light = getTrafficLight(row, nowDate.getTime());
   const text = `${title} ${row?.source_type || ''} ${row?.answer || ''}`;
   const matched = SEASONAL_CYCLES.find(c => c.pattern.test(text));
-
-  // P1-06 统一口径：历史版本或已入待复核状态时，不再输出未来复核倒计时（二者只能出现一个）
   if (light.isHistorical) {
     return {
       nextDate: '',
@@ -225,15 +191,11 @@ export function predictLifespan(row, title = '', nowDate = new Date()) {
       message: ''
     };
   }
-
   const year = nowDate.getFullYear();
-
   if (matched) {
     const candidates = [];
     for (const y of [year, year + 1]) {
-      for (const m of matched.months) {
-        candidates.push(new Date(y, m - 1, 1));
-      }
+      for (const m of matched.months) { candidates.push(new Date(y, m - 1, 1)); }
     }
     const nextUpdate = candidates.find(d => d.getTime() > nowDate.getTime()) || candidates[candidates.length - 1];
     const daysLeft = Math.max(0, Math.ceil((nextUpdate.getTime() - nowDate.getTime()) / 86400e3));
@@ -250,7 +212,6 @@ export function predictLifespan(row, title = '', nowDate = new Date()) {
         : `预计 ${formatDateShort(nextUpdate)} 需复核（${matched.cycleName}）`
     };
   }
-
   const baseDate = parseSafeDate(row?.source_date) || parseSafeDate(row?.verified_at) || nowDate;
   const expireAt = new Date(baseDate.getTime() + 180 * 86400e3);
   const daysLeft = Math.ceil((expireAt.getTime() - nowDate.getTime()) / 86400e3);
@@ -269,7 +230,6 @@ export function predictLifespan(row, title = '', nowDate = new Date()) {
         : `预计保鲜至 ${formatDateShort(expireAt)}（剩 ${daysLeft} 天）`
   };
 }
-
 export function parseSafeDate(val) {
   if (!val) return null;
   const s = String(val).trim();
@@ -278,7 +238,6 @@ export function parseSafeDate(val) {
   const d = new Date(normalized);
   return Number.isNaN(d.getTime()) ? null : d;
 }
-
 export function formatDateShort(d) {
   if (!(d instanceof Date) || Number.isNaN(d.getTime())) return '日期未注';
   const y = d.getFullYear();

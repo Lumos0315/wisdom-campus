@@ -1,13 +1,4 @@
-/* ==========================================================================
-   A-5 议题识别词典（覆盖全部 114 个真实多校议题 + 互斥排斥词 + 未收录高危议题识别）
-   - 严格区分语义相近但完全不同的议题：
-     · 转专业 (#14) ≠ 转学 (#21)
-     · 缓考 (#42) ≠ 补考/重修 (#38, #39)
-     · 宿舍养宠物 (未收录 -> 拒答) ≠ 宿舍报修 (#131/#239) ≠ 宿舍电器 (#126) ≠ 换宿舍 (#125)
-   ========================================================================== */
-
 export const TOPIC_RULES = [
-  /* ---------- 明确未收录但学生常问的高危议题（优先识别并阻止误匹配到其他宿舍/校园条目） ---------- */
   {
     id: 'dorm-pet',
     label: '宿舍养宠物',
@@ -16,8 +7,6 @@ export const TOPIC_RULES = [
     keywords: ['养猫', '养狗', '养宠物', '养仓鼠', '养兔子', '养蛇', '养龟', '养鱼', '宠物', '猫猫', '狗狗', '小猫', '小狗', '带猫', '带狗', '宿舍养', '养小动物'],
     excludes: ['动物医学', '兽医', '实验动物']
   },
-
-  /* ---------- 高频核心与互斥议题（精准覆盖 A-5 / A-9 全部关键验收点） ---------- */
   {
     id: 'change-major',
     label: '转专业',
@@ -81,8 +70,6 @@ export const TOPIC_RULES = [
     keywords: ['奖学金', '国家奖学金', '励志奖学金', '助学金', '贫困认定', '家庭经济困难认定', '困难补助', '临时补助', '学费减免', '隐形资助', '饭卡资助', '综测', '评优', '评奖'],
     excludes: ['助学贷款', '生源地贷款', '校园地贷款', '勤工助学', '研究生补助']
   },
-
-  /* ---------- 其余全部真实入库多校议题（补齐 114 题覆盖） ---------- */
   { id: 'freshman-docs', label: '报到材料', nos: [1], keywords: ['报到材料', '报到前要准备', '新生材料', '入学必带', '录取通知书', '档案袋'], excludes: ['离校', '毕业'] },
   { id: 'campus-route', label: '到校路线与接站', nos: [2], keywords: ['到校路线', '新生接站', '火车站接站', '迎新接站', '怎么去学校'], excludes: ['校车'] },
   { id: 'freshman-checkup', label: '入学体检与疫苗', nos: [9, 149], keywords: ['入学体检', '新生体检', '疫苗补种', '体检异常', '体检复查', '胸透'], excludes: ['校医院看病'] },
@@ -150,18 +137,13 @@ export const TOPIC_RULES = [
   { id: 'printing', label: '打印复印自助设备', nos: [237], keywords: ['打印', '复印', '自助打印机', '自助盖章机', '云打印'], excludes: ['成绩单'] },
   { id: 'sports-venue', label: '体育场馆预约', nos: [238], keywords: ['体育场馆', '羽毛球馆', '游泳馆', '健身房预约', '操场预约', '体育馆'], excludes: [] }
 ];
-
-/* A-5 主导出函数：返回命中的议题列表、有效议题编号数组、及是否命中未收录议题 */
 export function detectTopics(text) {
   const raw = String(text || '').trim().toLowerCase();
   if (!raw) return { matched: [], topicNos: [], unsupportedTopic: null };
-
   const scored = [];
   for (const rule of TOPIC_RULES) {
-    // 命中排斥词直接排除该议题（防止"转学"进"转专业"、"养猫"进"宿舍报修"）
     const excluded = (rule.excludes || []).some(ex => ex && raw.includes(ex.toLowerCase()));
     if (excluded) continue;
-
     let score = 0;
     const hitKws = [];
     for (const kw of rule.keywords || []) {
@@ -171,7 +153,6 @@ export function detectTopics(text) {
         hitKws.push(kw);
       }
     }
-
     if (score > 0) {
       scored.push({
         id: rule.id,
@@ -183,19 +164,13 @@ export function detectTopics(text) {
       });
     }
   }
-
   scored.sort((a, b) => {
-    // 若同时命中明确未收录议题（如宿舍养猫）与泛化宿舍词，优先高分；若未收录议题明确命中（score>=7），置顶
-    if (a.unsupported !== b.unsupported && Math.abs(a.score - b.score) <= 4) {
-      return a.unsupported ? -1 : 1;
-    }
+    if (a.unsupported !== b.unsupported && Math.abs(a.score - b.score) <= 4) { return a.unsupported ? -1 : 1; }
     return b.score - a.score;
   });
-
   if (!scored.length) {
     return { matched: [], topicNos: [], unsupportedTopic: null };
   }
-
   const top = scored[0];
   if (top.unsupported) {
     return {
@@ -204,16 +179,11 @@ export function detectTopics(text) {
       unsupportedTopic: { id: top.id, label: top.label }
     };
   }
-
-  // 只采纳与最高分接近的相关议题（防止低分弱匹配污染结果）
   const kept = scored.filter(x => !x.unsupported && x.score >= Math.max(7, top.score * 0.65));
   const topicNos = [];
   for (const item of kept) {
-    for (const no of item.nos) {
-      if (!topicNos.includes(no)) topicNos.push(no);
-    }
+    for (const no of item.nos) { if (!topicNos.includes(no)) topicNos.push(no); }
   }
-
   return {
     matched: kept,
     topicNos,

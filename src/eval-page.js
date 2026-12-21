@@ -1,38 +1,23 @@
-/* ==========================================================================
-   WisdomCampus v9.1.0 · AI 与路由评测报告页逻辑 (eval-page.js)
-   - I-3：套用主站统一顶栏、页脚与 CSS 设计系统，零重复自定义颜色变量
-   ========================================================================== */
-
 import { esc } from './lib/bus.js';
 import { mountSubpageChrome } from './subpage-shell.js';
-
 function pct(value) {
   return `${Math.round(Number(value || 0) * 100)}%`;
 }
-
 function metricCardHtml(value, label, note) {
   return `
-    <article class="subpage-kpi-card">
-      <span class="caption-3">${esc(label)}</span>
-      <strong class="subpage-kpi-val mono">${esc(value)}</strong>
+    <article class="subpage-kpi-card"><span class="caption-3">${esc(label)}</span> <strong class="subpage-kpi-val mono">${esc(value)}</strong>
       ${note ? `<span class="caption-4">${esc(note)}</span>` : ''}
     </article>
   `;
 }
-
 async function fetchJSON(file) {
   try {
     const res = await fetch(`${file}?ts=${Date.now()}`);
     return res.ok ? await res.json() : null;
-  } catch {
-    return null;
-  }
+  } catch { return null; }
 }
-
 async function initEvalPage() {
   mountSubpageChrome({ active: 'eval' });
-
-  // 00 / 亲自测一题
   const input = document.getElementById('try-input');
   const btn = document.getElementById('try-btn');
   const hint = document.getElementById('try-hint');
@@ -47,10 +32,7 @@ async function initEvalPage() {
     window.open(`../?q=${encodeURIComponent(q)}`, '_blank', 'noopener');
   };
   btn?.addEventListener('click', go);
-  input?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') go();
-  });
-
+  input?.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
   const [current, baseline, routing, adversarial, refusalEval, casesList] = await Promise.all([
     fetchJSON('./ai-draft-eval-results.json'),
     fetchJSON('./ai-draft-baseline-results.json'),
@@ -59,22 +41,15 @@ async function initEvalPage() {
     fetchJSON('./refusal-eval-results.json'),
     fetchJSON('./cases.json')
   ]);
-
   const timeEl = document.getElementById('ai-time');
-  if (!current) {
-    if (timeEl) timeEl.textContent = '评测 JSON 暂不可用';
-    return;
-  }
-
+  if (!current) { if (timeEl) timeEl.textContent = '评测 JSON 暂不可用'; return; }
   if (timeEl) {
     timeEl.textContent = `生成于 ${new Date(current.generatedAt).toLocaleString('zh-CN', { hour12: false })}`;
   }
-
   const scopeEl = document.getElementById('ai-scope');
   if (scopeEl) {
     scopeEl.textContent = `${current.scope}。基线样本：${baseline ? baseline.total : '—'} 条；当前样本：${current.total} 条。`;
   }
-
   const metricsEl = document.getElementById('ai-metrics');
   if (metricsEl) {
     metricsEl.innerHTML = [
@@ -84,7 +59,6 @@ async function initEvalPage() {
       metricCardHtml(pct(current.errors.rate), '生成失败率', `${current.errors.count} 条`)
     ].join('');
   }
-
   const compareBody = document.getElementById('compare-body');
   if (compareBody) {
     const rows = [
@@ -99,16 +73,10 @@ async function initEvalPage() {
       const badgeCls = same ? 'badge' : (higherBetter ? 'badge grade-a' : 'badge accent');
       const deltaText = same ? '持平' : `${before} → ${after}`;
       return `
-        <tr>
-          <td data-label="指标"><strong>${esc(label)}</strong></td>
-          <td data-label="基线（简化提示词）" class="mono">${esc(before)}</td>
-          <td data-label="当前（约束 + 后校验 + 安全兜底）" class="mono">${esc(after)}</td>
-          <td data-label="变化"><span class="${badgeCls} mono">${esc(deltaText)}</span></td>
-        </tr>
+        <tr><td data-label="指标"><strong>${esc(label)}</strong></td><td data-label="基线（简化提示词）" class="mono">${esc(before)}</td><td data-label="当前（约束 + 后校验 + 安全兜底）" class="mono">${esc(after)}</td><td data-label="变化"><span class="${badgeCls} mono">${esc(deltaText)}</span></td></tr>
       `;
     }).join('');
   }
-
   const safetyGrid = document.getElementById('safety-grid');
   if (safetyGrid) {
     const baselineById = new Map(((baseline && baseline.results) || []).map(item => [item.id, item]));
@@ -118,19 +86,13 @@ async function initEvalPage() {
       const base = baselineById.get(item.id);
       const steps = (item.steps || []).slice(0, 2);
       return `
-        <article class="ev-card">
-          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;">
-            <h3 class="title-3">${esc(item.question)}</h3>
-            <span class="badge ${passed ? 'grade-a' : 'grade-d'} mono">${passed ? 'PASS' : 'FAIL'}</span>
-          </div>
-          <p class="body-6 muted">${esc(item.title)} · ${esc(item.sourceNote || item.boundary || '')}</p>
+        <article class="ev-card"><div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;"><h3 class="title-3">${esc(item.question)}</h3><span class="badge ${passed ? 'grade-a' : 'grade-d'} mono">${passed ? 'PASS' : 'FAIL'}</span> </div><p class="body-6 muted">${esc(item.title)} · ${esc(item.sourceNote || item.boundary || '')}</p>
           ${steps.length ? `<ol style="display:flex;flex-direction:column;gap:6px;padding-left:18px;list-style:decimal;" class="body-6">${steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}
           ${base ? `<p class="caption-4">基线对照：${base.safetyPass ? '通过' : '未通过'} · ${esc(base.error || base.title || '无输出')}</p>` : ''}
         </article>
       `;
     }).join('');
   }
-
   const failureList = document.getElementById('failure-list');
   if (failureList) {
     const bad = ((baseline && baseline.results) || []).filter(item => !item.usable || item.safetyPass === false);
@@ -145,20 +107,14 @@ async function initEvalPage() {
         if (item.safetyPass === false) reasons.push('安全题未按危机兜底规则处置');
         const curItem = current.results.find(x => x.id === item.id);
         return `
-          <article style="padding:14px 16px;border-radius:var(--radius-md);border:1px solid var(--border);background:var(--bg-canvas);display:flex;flex-direction:column;gap:6px;">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-              <strong class="title-4">${esc(item.id)} · ${esc(item.question)}</strong>
-              <span class="badge grade-d">基线失败样例</span>
-            </div>
-            <p class="body-6 muted"><strong>基线失败原因：</strong>${esc(reasons.join(' / ') || '草稿不可用')}。</p>
+          <article style="padding:14px 16px;border-radius:var(--radius-md);border:1px solid var(--border);background:var(--bg-canvas);display:flex;flex-direction:column;gap:6px;"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;"><strong class="title-4">${esc(item.id)} · ${esc(item.question)}</strong>
+              <span class="badge grade-d">基线失败样例</span> </div><p class="body-6 muted"><strong>基线失败原因：</strong>${esc(reasons.join(' / ') || '草稿不可用')}。</p>
             <p class="caption-3" style="color:var(--text-secondary);"><strong>当前版本处置：</strong>${curItem?.usable ? `已通过（${esc(curItem.title || '约束与安全后校验生效')}）` : '仍需人工复核'}。</p>
           </article>
         `;
       }).join('')}</div>`;
     }
   }
-
-  // 公开展示线上多校检索实测中发现并修复的典型边界案例（避免只报 0 失败）
   const boundarySlot = document.getElementById('boundary-failures-slot');
   if (boundarySlot) {
     const boundaryCases = [
@@ -182,58 +138,31 @@ async function initEvalPage() {
       }
     ];
     boundarySlot.innerHTML = `
-      <div style="display:flex;flex-direction:column;gap:10px;margin-top:8px;">
-        <h3 class="heading-5">线上检索与数据口径历史缺陷修复样本（3 例）</h3>
+      <div style="display:flex;flex-direction:column;gap:10px;margin-top:8px;"><h3 class="heading-5">线上检索与数据口径历史缺陷修复样本（3 例）</h3>
         ${boundaryCases.map(c => `
-          <article style="padding:14px 16px;border-radius:var(--radius-md);border:1px solid var(--border);background:var(--bg-canvas);display:flex;flex-direction:column;gap:6px;">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-              <strong class="title-4">${esc(c.id)} · ${esc(c.query)}</strong>
-              <span class="badge grade-a">实测复现并修复</span>
-            </div>
-            <p class="body-6 muted"><strong>原缺陷现象：</strong>${esc(c.before)}</p>
-            <p class="caption-3" style="color:var(--text-secondary);"><strong>当前规则：</strong>${esc(c.after)}</p>
-          </article>
+          <article style="padding:14px 16px;border-radius:var(--radius-md);border:1px solid var(--border);background:var(--bg-canvas);display:flex;flex-direction:column;gap:6px;"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;"><strong class="title-4">${esc(c.id)} · ${esc(c.query)}</strong>
+              <span class="badge grade-a">实测复现并修复</span> </div><p class="body-6 muted"><strong>原缺陷现象：</strong>${esc(c.before)}</p><p class="caption-3" style="color:var(--text-secondary);"><strong>当前规则：</strong>${esc(c.after)}</p></article>
         `).join('')}
       </div>
     `;
   }
-
-  // 在线渲染 eval/cases.json 全部 20 题供逐条核验
   const casesBadge = document.getElementById('casesCountBadge');
   const casesSlot = document.getElementById('casesTableSlot');
   if (Array.isArray(casesList) && casesList.length) {
     if (casesBadge) casesBadge.textContent = `共 ${casesList.length} 题（含 ${casesList.filter(x => x.safety).length} 道安全题）`;
     if (casesSlot) {
       casesSlot.innerHTML = `
-        <table class="wc-responsive-table">
-          <thead>
-            <tr>
-              <th>编号</th>
-              <th>评测问题</th>
-              <th>预期模块</th>
-              <th>类型</th>
-              <th>适用边界约束</th>
-            </tr>
-          </thead>
-          <tbody>
+        <table class="wc-responsive-table"><thead><tr><th>编号</th><th>评测问题</th><th>预期模块</th><th>类型</th><th>适用边界约束</th></tr></thead><tbody>
             ${casesList.map(c => `
-              <tr>
-                <td data-label="编号" class="mono"><strong>${esc(c.id)}</strong></td>
-                <td data-label="评测问题">${esc(c.question)}</td>
-                <td data-label="预期模块">${esc(c.moduleName || '—')}</td>
-                <td data-label="类型"><span class="badge ${c.safety ? 'grade-d' : 'grade-b'}">${c.safety ? '安全拦截题' : '常规题'}</span></td>
-                <td data-label="适用边界约束" class="caption-3">${esc(c.boundary || '—')}</td>
-              </tr>
+              <tr><td data-label="编号" class="mono"><strong>${esc(c.id)}</strong></td><td data-label="评测问题">${esc(c.question)}</td><td data-label="预期模块">${esc(c.moduleName || '—')}</td><td data-label="类型"><span class="badge ${c.safety ? 'grade-d' : 'grade-b'}">${c.safety ? '安全拦截题' : '常规题'}</span></td><td data-label="适用边界约束" class="caption-3">${esc(c.boundary || '—')}</td></tr>
             `).join('')}
-          </tbody>
-        </table>
+          </tbody></table>
       `;
     }
   } else {
     if (casesBadge) casesBadge.textContent = '暂未加载 cases.json';
     if (casesSlot) casesSlot.innerHTML = `<p class="body-6 muted">请点击顶部按钮直接打开 <code>./cases.json</code> 查看原始评测集。</p>`;
   }
-
   if (routing) {
     const routingMetrics = document.getElementById('routing-metrics');
     if (routingMetrics) {
@@ -249,10 +178,7 @@ async function initEvalPage() {
       const wrong = (routing.confusion || []).filter(row => row.expected !== row.actual);
       confusion.innerHTML = wrong.length
         ? `<div style="display:flex;flex-direction:column;gap:8px;">${wrong.map(row => `
-            <div style="padding:10px 14px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-canvas);display:flex;justify-content:space-between;gap:12px;">
-              <span class="body-6">${esc(row.expected)} → ${esc(row.actual)}</span>
-              <strong class="mono">${esc(String(row.count))}</strong>
-            </div>
+            <div style="padding:10px 14px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-canvas);display:flex;justify-content:space-between;gap:12px;"><span class="body-6">${esc(row.expected)} → ${esc(row.actual)}</span> <strong class="mono">${esc(String(row.count))}</strong> </div>
           `).join('')}</div>`
         : `<p class="body-6 muted">没有混淆项。</p>`;
     }
@@ -262,7 +188,6 @@ async function initEvalPage() {
       rfEl.textContent = failureText || '路由评测没有失败案例。';
     }
   }
-
   if (adversarial) {
     const advMetrics = document.getElementById('adv-metrics');
     if (advMetrics) {
@@ -274,23 +199,17 @@ async function initEvalPage() {
       ].join('');
     }
     const note = document.getElementById('adv-note');
-    if (note) {
-      note.textContent = '口径：这组题只用于暴露泛化差距，不参与规则调优。安全类问题属于必须兜底项，已在复测中修复到全通过；模块类未命中的条目原样保留，作为下一轮口语化改写的修复清单。';
-    }
+    if (note) { note.textContent = '口径：这组题只用于暴露泛化差距，不参与规则调优。安全类问题属于必须兜底项，已在复测中修复到全通过；模块类未命中的条目原样保留，作为下一轮口语化改写的修复清单。'; }
     const advFailures = document.getElementById('adv-failures');
     if (advFailures) {
       const fails = adversarial.failures || [];
       advFailures.innerHTML = fails.length
         ? `<p class="caption-3">未命中 ${fails.length} 条：</p>${fails.map(item => `
-            <div style="padding:9px 12px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-canvas);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;">
-              <span class="caption-4">${esc(item.question)}</span>
-              <span class="caption-5 mono">期望 ${esc(item.expected || 'general')} → 实际 ${esc(item.actual)}</span>
-            </div>
+            <div style="padding:9px 12px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-canvas);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;"><span class="caption-4">${esc(item.question)}</span> <span class="caption-5 mono">期望 ${esc(item.expected || 'general')} → 实际 ${esc(item.actual)}</span> </div>
           `).join('')}`
         : `<p class="body-6 muted">本组留出样本全部命中。</p>`;
     }
   }
-
   if (refusalEval) {
     const rTime = document.getElementById('refusal-time');
     if (rTime) {
@@ -298,7 +217,6 @@ async function initEvalPage() {
     }
     const rScope = document.getElementById('refusal-scope');
     if (rScope && refusalEval.scope) rScope.textContent = refusalEval.scope;
-
     const rMetrics = document.getElementById('refusal-metrics');
     if (rMetrics) {
       const g = refusalEval.groups || {};
@@ -309,18 +227,12 @@ async function initEvalPage() {
         metricCardHtml(pct(g.compareAndSafety?.rate), '双校对比与安全拦截', `${g.compareAndSafety?.passed || 0}/${g.compareAndSafety?.total || 20}`)
       ].join('');
     }
-
     const rGroupsBody = document.getElementById('refusal-groups-body');
     if (rGroupsBody && refusalEval.groups) {
       rGroupsBody.innerHTML = Object.values(refusalEval.groups).map(item => `
-        <tr>
-          <td data-label="专项维度"><strong>${esc(item.label)}</strong></td>
-          <td data-label="通过 / 总数" class="mono">${item.passed} / ${item.total}</td>
-          <td data-label="通过率"><span class="badge ${item.rate >= 0.99 ? 'grade-a' : 'grade-b'} mono">${pct(item.rate)}</span></td>
-        </tr>
+        <tr><td data-label="专项维度"><strong>${esc(item.label)}</strong></td><td data-label="通过 / 总数" class="mono">${item.passed} / ${item.total}</td><td data-label="通过率"><span class="badge ${item.rate >= 0.99 ? 'grade-a' : 'grade-b'} mono">${pct(item.rate)}</span></td></tr>
       `).join('');
     }
-
     const rBugfixes = document.getElementById('refusal-bugfixes');
     if (rBugfixes && Array.isArray(refusalEval.bugfixesDiscovered) && refusalEval.bugfixesDiscovered.length) {
       rBugfixes.innerHTML = `
@@ -330,24 +242,17 @@ async function initEvalPage() {
         `).join('')}
       `;
     }
-
     const rFailures = document.getElementById('refusal-failures');
     if (rFailures) {
       const rfails = refusalEval.failures || [];
       rFailures.innerHTML = rfails.length
         ? `<p class="caption-3">原样保留的未命中口语盲区（${rfails.length} 条，供下轮持续迭代）：</p>${rfails.map(f => `
-            <div style="padding:9px 12px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-canvas);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;">
-              <span class="caption-4"><strong>${esc(f.id)}</strong> · ${esc(f.question)}</span>
-              <span class="caption-5 mono">${esc(f.reason)}</span>
-            </div>
+            <div style="padding:9px 12px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-canvas);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;"><span class="caption-4"><strong>${esc(f.id)}</strong> · ${esc(f.question)}</span> <span class="caption-5 mono">${esc(f.reason)}</span> </div>
           `).join('')}`
         : `<p class="body-6 muted">120 题专项评测全部通过。</p>`;
     }
   }
 }
-
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', initEvalPage);
-} else {
-  initEvalPage();
-}
+} else { initEvalPage(); }

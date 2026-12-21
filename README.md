@@ -39,7 +39,7 @@
 
 | 模块 | 核心能力 | 实时/源码口径 |
 |---|---|---|
-| **首页 · 校规批注本检索** | 顶部锁定学校 + 单行自然语言搜索，**提问提及校名优先于默认学校（零串校）**；文章式结果页 + 右栏页边批注 + 统一 5 步证据链；查不到统一进入诚实拒答纸片 | 实时直连 Supabase 真库：**365 所高校 · 40,485 条公开规定 · 146+ 个多校高频议题**（约 98% 带官网直链，所有数字由后端 RPC 实时同步） |
+| **首页 · 校规批注本检索** | 顶部锁定学校 + 单行自然语言搜索，**提问提及校名优先于默认学校（零串校）**；文章式结果页 + 右栏页边批注 + 统一 5 步证据链；查不到统一进入诚实拒答纸片 | 实时直连 Supabase 真库：**365 所高校 · 40,485 条公开规定 · 114 个多校高频议题**（其中 31,461 条、约 77.7% 可直接打开官网原文直链，所有数字由后端 RPC 实时同步） |
 | **比学校 · 跨校对比工作台** | 34 省级行政区冲突分布地图（支持 `ResizeObserver` 容器 0 宽自愈与蜂群分色）、2–3 校逐条 Diff 对照、基于真实 `source_date` 的文件年份演进轴、高校档案完整度排行 | 全国 350+ 校同题可视分布；零硬编码历史节点 |
 | **政策手册 & 4 个 AI 专项工具** | 服务端分页政策手册（支持按校/分类/等级/时效过滤 + 首屏冷启动 2.5s 缓存兜底）+ 离线内置 **247 篇通用校园目录**（明确与单校官方条款隔离）+ **4 个真实接入服务端 AI 的工具**（费曼镜子、错题基因库、论文读后即辩、校园申请与申诉助手） | 智谱 Key 仅存放服务端 Edge Function；发送前本地自动脱敏手机号、邮箱、学号与门牌 |
 | **问学长 · 校园经验与求助** | 经验传承馆 + 校园广场 + 求助提问闭环；本校「5 大服务时刻表」切校联动；支持邮箱 OTP 验证与学校授权人/校园大使角色外显（服务端 RLS 校验，前端不可自封） | 云端共享表 `public.community_posts` 与 `public.user_roles` / `public.school_claims` |
@@ -62,7 +62,7 @@
 ```
 
 ### 技术栈
-- **前端**：Vanilla ES Modules + Vite 5 多页构建（`/`、`/eval/`、`/transparency/` + 独立静态 `404.html`）、自研「批注本」设计令牌系统（`src/styles/tokens.css`、暖纸浅色 + 护眼深色双主题、零外部 CSS 框架）、ECharts 5（按需动态加载 + 34 省 GeoJSON）、jsPDF（按需加载）
+- **前端**：Vanilla ES Modules + Vite 6 多页构建（`/`、`/eval/`、`/transparency/` + 独立静态 `404.html`）、自研「批注本」设计令牌系统（`src/styles/tokens.css`、暖纸浅色 + 护眼深色双主题、零外部 CSS 框架）、ECharts 5（按需动态加载 + 34 省 GeoJSON）、jsPDF（按需加载）
 - **后端与安全**：Supabase（PostgreSQL + RLS + RPC 极速统计与服务端分页）+ Supabase Edge Function `zhipu-proxy`（Deno 运行时，服务端存放 `ZHIPU_API_KEY`，支持双层每日限流、30s 上游超时、`max_tokens=1200` 收敛与 SSE 流式透传）
 
 ---
@@ -75,7 +75,8 @@
 
 | 评测维度 | 样本与脚本 | 当前实测结果 | 公开产物 |
 |---|---|---|---|
-| **工程逻辑与护栏测试** | `npm run test:logic`（`tests/logic-tests.js`） | **39 / 39 通过（100%）** | 源码内直接运行 |
+| **工程逻辑与护栏测试** | `npm run test:logic`（`tests/logic-tests.js`） | **40 / 40 通过（100%）** | 源码内直接运行 |
+| **引擎与组件单测** | `node tests/upgrade-v10-tests.mjs` | **68 / 68 通过（100%）** | 源码内直接运行 |
 | **路由回归评测（含安全分流与低置信度）** | `node tests/routing-eval.js`（50 题） | **50 / 50 通过（100%）**（模块 Top-1 从基线 82.5% 提升至 100%，安全分流 100%，低置信度拦截 100%） | `eval/routing-eval-results.json` |
 | **AI 草稿质量前后对比** | 20 题校园高频题 + 4 道安全题（真实调用服务端 AI） | 可用率 **85% → 100%**；全称承诺 **15% → 0%**；安全接管 **3/4 → 4/4**；接口错误 **0** | `eval/cases.json`、`eval/ai-draft-baseline-results.json`、`eval/ai-draft-eval-results.json` |
 | **留出 / 对抗样本评测（未针对调优）** | `tests/routing-adversarial.js`（25 题口语/跨模块对抗样本） | 安全分流 **3/3（100%）**、低置信度兜底 **2/2（100%）**、模块直达 **10/20（50%）**——**已在 `/eval/` 完整披露混淆矩阵，证明未过拟合粉饰** | `eval/routing-adversarial-results.json` |
@@ -89,7 +90,7 @@
 
 ### 3. 提交材料目录索引
 - 300 字项目简介：[docs/submission/project-intro-300.md](docs/submission/project-intro-300.md)
-- 参赛帖完整正文：[docs/submission/topic-609750-v9.2-update.md](docs/submission/topic-609750-v9.2-update.md)
+- 参赛帖完整正文：[docs/submission/topic-609750-v10-update.md](docs/submission/topic-609750-v10-update.md)
 - 3 分钟演示视频脚本：[docs/submission/video-script-3min.md](docs/submission/video-script-3min.md)
 - 评委高频 Q&A 10 问：[docs/submission/qa-10.md](docs/submission/qa-10.md)
 - 6 张最新版界面截图：[docs/submission/screenshots/](docs/submission/screenshots/)
@@ -115,8 +116,11 @@ npm run preview
 
 ### 2. 运行测试与评测
 ```bash
-# 运行 39 项工程与业务护栏测试
+# 运行 40 项工程与业务护栏测试
 npm run test:logic
+
+# 运行 68 项 v10 引擎与组件单测
+node tests/upgrade-v10-tests.mjs
 
 # 运行 50 题路由回归评测
 node tests/routing-eval.js

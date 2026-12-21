@@ -1,7 +1,4 @@
-/* 原生轻量事件总线 + 全局单一真相源状态 */
-
 const listeners = new Map();
-
 export const bus = {
   on(event, handler) {
     if (!listeners.has(event)) listeners.set(event, new Set());
@@ -16,7 +13,6 @@ export const bus = {
     }
   }
 };
-
 export const appState = {
   view: 'ask',
   discoverTab: 'map',
@@ -40,7 +36,6 @@ export const appState = {
   dbReady: false,
   stats: null
 };
-
 export function setGlobalSchool(schoolName) {
   const clean = String(schoolName || '').trim();
   appState.school = clean;
@@ -50,15 +45,11 @@ export function setGlobalSchool(schoolName) {
   } catch {}
   bus.emit('school:change', clean);
 }
-
 export function getSavedSchool() {
   try {
     return localStorage.getItem('wc-v8-school') || '';
-  } catch {
-    return '';
-  }
+  } catch { return ''; }
 }
-
 export function esc(str) {
   return String(str ?? '').replace(/[&<>"']/g, ch => ({
     '&': '&amp;',

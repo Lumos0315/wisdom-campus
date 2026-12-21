@@ -304,7 +304,7 @@ async function main() {
     const sqlStats = fs.readFileSync(path.join(root, 'supabase', 'migration-v9-query-stats.sql'), 'utf8');
     const geoJson = JSON.parse(fs.readFileSync(path.join(root, 'src', 'data', 'china-provinces-geo.json'), 'utf8'));
 
-    assert.strictEqual(pkg.version, '9.4.0', 'package.json 版本号必须统一为 9.4.0');
+    assert.strictEqual(pkg.version, '10.0.0', 'package.json 版本号必须统一为 10.0.0');
     assert.ok(html.includes('./src/main.js') && html.includes('data-theme="light"') && html.includes('og-cover-v9.png'), 'index.html 必须启用亮色默认主题、新版 OG 分享图与 Vite 入口');
     const staleNum = ['8', '178'].join(',');
     assert.ok(!html.includes(staleNum) && !dbJs.includes(staleNum), '严禁残留过期旧数字');
@@ -371,6 +371,7 @@ async function main() {
     const componentsCss = fs.readFileSync(path.join(root, 'src', 'styles', 'components.css'), 'utf8');
     const baseCss = fs.readFileSync(path.join(root, 'src', 'styles', 'base.css'), 'utf8');
     const aiJs = fs.readFileSync(path.join(root, 'src', 'components', 'ai-answer.js'), 'utf8');
+    const answerHelpersJs = fs.readFileSync(path.join(root, 'src', 'lib', 'answer-helpers.js'), 'utf8');
     const diffJs = fs.readFileSync(path.join(root, 'src', 'components', 'policy-diff.js'), 'utf8');
     const choreoJs = fs.readFileSync(path.join(root, 'src', 'components', 'scroll-choreography.js'), 'utf8');
     const intentJs = fs.readFileSync(path.join(root, 'src', 'lib', 'intent.js'), 'utf8');
@@ -424,7 +425,7 @@ async function main() {
       globalThis.localStorage = origLS;
     }
     // P1-10 & P2-01 & P2-06: 移动端 details 折叠、结果页学校差异提示、跳过反问进度条
-    assert.ok(aiJs.includes('ai-steps-disclosure') && aiJs.includes('本次查询：') && aiJs.includes('正在核对：'), 'P1-10/P2-01/P2-06 关键能力缺失');
+    assert.ok(aiJs.includes('ai-steps-disclosure') && aiJs.includes('renderQuerySchoolText') && (aiJs.includes('本次查询：') || answerHelpersJs.includes('本次查询：')) && aiJs.includes('正在核对：'), 'P1-10/P2-01/P2-06 关键能力缺失');
     // P2-05 & P1-09: 评测页加载 cases.json 与社区共享表 SQL 存在
     assert.ok(evalJs.includes("./cases.json") && evalJs.includes('boundary-failures-slot'), 'P2-05 评测页缺少 cases.json 核验或边界失败样例');
     assert.ok(sqlComm.includes('create table if not exists public.community_posts') && sqlComm.includes('add_community_reply'), 'P1-09 缺少社区共享表迁移 SQL');

@@ -1,21 +1,13 @@
-/* ==========================================================================
-   WisdomCampus · 覆盖密度热力图 (heatmap.js)
-   - 使用朱砂暖纸双主题色阶，点击色块直达该分类政策手册
-   ========================================================================== */
-
 import { HEATMAP_RAMP, MAP_THEME_PALETTE } from '../data/map-palette.js';
 import { appState, bus, esc } from '../lib/bus.js';
 import { getRealYearCategoryHeatmap } from '../lib/handbook-db.js';
 import { getSessionHeatMap } from '../lib/supabase-extra.js';
 import { renderEmptyState } from './feedback.js';
-
 let echartsMod = null;
-
 export function mountHeatmap(container) {
   if (!container) return () => {};
   let chart = null;
   let disposed = false;
-
   const draw = async () => {
     if (disposed || !container.isConnected) return;
     if (!echartsMod) echartsMod = await import('echarts');
@@ -23,23 +15,12 @@ export function mountHeatmap(container) {
     const sessionHeat = getSessionHeatMap();
     const matrix = await getRealYearCategoryHeatmap(sessionHeat);
     if (disposed || !container.isConnected) return;
-
     const isLight = appState.theme !== 'dark';
-
     if (!container.querySelector('#wcHeatmapCanvas')) {
       container.innerHTML = `
-        <div class="wc-card stack-sm">
-          <header class="row-between">
-            <div>
-              <h2 class="heading-4">各年份与分类覆盖密度</h2>
-              <p class="caption-3 mt-xs">统计 ${matrix.totalDated.toLocaleString('zh-CN')} 条带发布日期的公开规定，点击色块直达对应分类手册。</p>
-            </div>
-          </header>
-          <div class="heatmap-box" id="wcHeatmapCanvas" role="img" aria-label="年份与分类覆盖密度图"></div>
-        </div>
+        <div class="wc-card stack-sm"><header class="row-between"><div><h2 class="heading-4">各年份与分类覆盖密度</h2><p class="caption-3 mt-xs">统计 ${matrix.totalDated.toLocaleString('zh-CN')} 条带发布日期的公开规定，点击色块直达对应分类手册。</p></div></header><div class="heatmap-box" id="wcHeatmapCanvas" role="img" aria-label="年份与分类覆盖密度图"></div></div>
       `;
     }
-
     const canvasEl = container.querySelector('#wcHeatmapCanvas');
     if (!matrix.categories.length) {
       canvasEl.innerHTML = renderEmptyState({
@@ -49,10 +30,8 @@ export function mountHeatmap(container) {
       });
       return;
     }
-
     if (!chart) chart = echarts.init(canvasEl);
     const pal = isLight ? MAP_THEME_PALETTE.light : MAP_THEME_PALETTE.dark;
-
     chart.setOption({
       backgroundColor: 'transparent',
       tooltip: {
@@ -109,20 +88,17 @@ export function mountHeatmap(container) {
         }
       }]
     });
-
     chart.off('click');
     chart.on('click', (p) => {
       const cat = matrix.categories[p.data?.[1]];
       if (cat) bus.emit('navigate', { view: 'handbook', category: cat });
     });
   };
-
   draw();
   const onResize = () => { if (!disposed && chart) chart.resize(); };
   window.addEventListener('resize', onResize);
   const offTheme = bus.on('theme:change', draw);
   const offHeat = bus.on('heat:updated', draw);
-
   return () => {
     disposed = true;
     window.removeEventListener('resize', onResize);
