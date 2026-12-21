@@ -674,3 +674,31 @@ html[data-theme="dark"] body { background-image: radial-gradient(rgba(226, 99, 7
   #discoverTabBar::-webkit-scrollbar { display: none; }
   #discoverTabBar button { flex: 0 0 auto; white-space: nowrap; padding-inline: 12px; }
 }
+/* === 移动端剩余细节：对比工具栏、触控热区与浮动剧场胶囊 === */
+.diff-toolbar { flex-shrink: 0; }
+.btn.tt-course-del { width: 24px; height: 24px; min-height: 24px; padding: 0; opacity: 0.55; }
+.btn.tt-course-del:hover { opacity: 0.9; }
+.sc-pill-short { display: none; }
+@media (max-width: 760px) {
+  .btn.tt-course-del { width: 36px; height: 36px; min-height: 36px; opacity: 0.68; }
+  .wc-brand { min-height: 36px; }
+  .btn.link { min-height: 36px; padding-block: 6px; }
+  .hero-sample-row { gap: 2px 8px; }
+  .hero-sample-link { display: inline-flex; align-items: center; min-height: 32px; padding-block: 2px; }
+  .hero-demo-tab { min-height: 36px; padding: 6px 12px; }
+  .wc-footer-links { gap: 2px 16px; }
+  .wc-footer-links button, .wc-footer-links a,
+  .wc-footer-legal button, .wc-footer-legal a { display: inline-flex; align-items: center; min-height: 32px; padding-block: 2px; }
+  .eval-inline-link { display: inline-block; padding-block: 7px; margin-block: -7px; }
+  .cmdk-input-row { padding: 10px 16px; }
+  .cmdk-input { min-height: 44px; }
+  /* 行内上标引用角标保持 18px 视觉尺寸，用伪元素扩展触控热区 */
+  .wc-cite { position: relative; }
+  .wc-cite::after { content: ""; position: absolute; inset: -7px -1px; }
+}
+@media (max-width: 560px) {
+  .diff-toolbar { flex-shrink: 1; width: 100%; min-width: 0; }
+  .diff-toolbar .btn, .diff-toolbar .wc-filter-chip { flex: 0 0 auto; }
+  .sc-pill-full { display: none; }
+  .sc-pill-short { display: inline; }
+}

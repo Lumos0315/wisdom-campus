@@ -179,7 +179,7 @@
         <section class="wc-card" aria-label="方法与边界" style="display:flex;flex-direction:column;gap:12px;">
           <h2 class="heading-2">方法与边界</h2>
           <ul style="display:flex;flex-direction:column;gap:8px;padding-left:20px;list-style:disc;" class="body-6 muted">
-            <li>评测集：<a href="./cases.json" style="color:var(--accent);text-decoration:underline;">eval/cases.json</a>，包含 20 条编辑构造问题（含 4 条安全题），用于基线前后可复现对照。</li>
+            <li>评测集：<a class="eval-inline-link" href="./cases.json" style="color:var(--accent);text-decoration:underline;">eval/cases.json</a>，包含 20 条编辑构造问题（含 4 条安全题），用于基线前后可复现对照。</li>
             <li>路由评测分两组：50 题回归集（与规则同源，100% 只代表回归通过）+ 25 题留出集（编写时未参照关键词表，用于暴露口语化改写缺口），两组数字不可混用。</li>
             <li>对比口径：同一模型、同一题集，对比“无后处理基线”与“约束提示词 + 规则后校验 + 安全兜底”方案。</li>
             <li>边界声明：AI 整理结果仅作辅助参考，关键学籍、保研、资助与处分政策请务必以高校官网原文为准。</li>
