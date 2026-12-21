@@ -1,4 +1,4 @@
-import { extractStructuredSignals } from './action-kit-engine.js';
+import { extractStructuredSignals } from './text-signals.js';
 import { esc } from './bus.js';
 import { extractDomain } from './format-utils.js';
 import { iconSvg } from './icons.js';

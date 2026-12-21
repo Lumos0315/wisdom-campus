@@ -1,4 +1,4 @@
-import { maskSensitiveInput } from './action-kit-engine.js';
+import { maskSensitiveInput } from './text-signals.js';
 import { bus } from './bus.js';
 import { extractDomain, readLS, writeLS } from './format-utils.js';
 

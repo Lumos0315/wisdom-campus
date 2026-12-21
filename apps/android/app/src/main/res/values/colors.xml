@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="wc_paper">#F7F6F2</color>
+    <color name="wc_dark_bg">#121210</color>
+    <color name="wc_ink">#161513</color>
+    <color name="wc_vermilion">#C23B22</color>
+</resources>

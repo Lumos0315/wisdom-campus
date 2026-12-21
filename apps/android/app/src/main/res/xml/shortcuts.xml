@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="sc_ask"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_ask_short"
+        android:shortcutLongLabel="@string/sc_ask_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="cn.wisdomcampus.app"
+            android:targetClass="cn.wisdomcampus.app.MainActivity">
+            <extra android:name="wc_route" android:value="ask" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="sc_calendar"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_cal_short"
+        android:shortcutLongLabel="@string/sc_cal_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="cn.wisdomcampus.app"
+            android:targetClass="cn.wisdomcampus.app.MainActivity">
+            <extra android:name="wc_route" android:value="calendar" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="sc_timetable"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_tt_short"
+        android:shortcutLongLabel="@string/sc_tt_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="cn.wisdomcampus.app"
+            android:targetClass="cn.wisdomcampus.app.MainActivity">
+            <extra android:name="wc_route" android:value="timetable" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="sc_discover"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/sc_disc_short"
+        android:shortcutLongLabel="@string/sc_disc_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="cn.wisdomcampus.app"
+            android:targetClass="cn.wisdomcampus.app.MainActivity">
+            <extra android:name="wc_route" android:value="discover" />
+        </intent>
+    </shortcut>
+</shortcuts>

@@ -1,14 +1,40 @@
-import { maskSensitiveInput } from './action-kit-engine.js';
+import { maskSensitiveInput } from './text-signals.js';
 import { BOOKMARKS_STORAGE_KEY, listBookmarks } from './bookmarks.js';
 import { bus, getSavedSchool, setGlobalSchool } from './bus.js';
 import { readLS, writeLS } from './format-utils.js';
 import { applyThemePreference, getThemePreference } from './master-ux.js';
 
 export const BACKUP_SCHEMA_VERSION = 'wc-workspace-v14';
+export const POLICY_CALENDAR_BACKUP_KEY = 'wc-policy-cal-v16';
+export const ROADMAP_DONE_BACKUP_KEY = 'wc-roadmap-done-v16';
 const TOOL_HISTORY_KEY = 'wc-ai-tool-history-v13';
 const TT_DATA_KEY = 'wc-v8-tt-courses';
 const TT_PERSIST_KEY = 'wc-v8-tt-persist';
 const MAX_ARRAY_LEN = 300;
+
+function sanitizeSchoolIdMap(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const school = String(k || '').trim().slice(0, 60);
+    if (!school || !Array.isArray(v)) continue;
+    const ids = Array.from(new Set(v.map(x => String(x || '').trim()).filter(Boolean))).slice(0, 100);
+    if (ids.length) out[school] = ids;
+  }
+  return out;
+}
+
+function countMapIds(map) {
+  return Object.values(map || {}).reduce((acc, arr) => acc + (Array.isArray(arr) ? arr.length : 0), 0);
+}
+
+function mergeSchoolIdMaps(existing, incoming) {
+  const out = { ...sanitizeSchoolIdMap(existing) };
+  for (const [school, ids] of Object.entries(sanitizeSchoolIdMap(incoming))) {
+    out[school] = Array.from(new Set([...(out[school] || []), ...ids])).slice(0, 100);
+  }
+  return out;
+}
 
 function readArchiveList() {
   try {
@@ -35,6 +61,8 @@ export function buildWorkspaceBackupBundle() {
   const timetableCourses = sanitizeArray(readLS(TT_DATA_KEY, []), (c) => ({ ...c }));
   const timetablePersist = Boolean(readLS(TT_PERSIST_KEY, false));
   const archive = readArchiveList().slice(0, MAX_ARRAY_LEN);
+  const policyCalendar = sanitizeSchoolIdMap(readLS(POLICY_CALENDAR_BACKUP_KEY, {}));
+  const roadmapProgress = sanitizeSchoolIdMap(readLS(ROADMAP_DONE_BACKUP_KEY, {}));
   const school = String(getSavedSchool() || '').trim();
   const themePref = String(getThemePreference() || 'system');
 
@@ -42,7 +70,9 @@ export function buildWorkspaceBackupBundle() {
     bookmarks: bookmarks.length,
     toolHistory: toolHistory.length,
     timetable: timetableCourses.length,
-    archive: archive.length
+    archive: archive.length,
+    policyCalendar: countMapIds(policyCalendar),
+    roadmapProgress: countMapIds(roadmapProgress)
   };
 
   return {
@@ -54,6 +84,8 @@ export function buildWorkspaceBackupBundle() {
       toolHistory,
       timetable: { persist: timetablePersist, courses: timetableCourses },
       archive,
+      policyCalendar,
+      roadmapProgress,
       prefs: { school, themePref }
     }
   };
@@ -85,6 +117,8 @@ export function parseWorkspaceBackupBundle(rawJson) {
   const ttRaw = d.timetable && typeof d.timetable === 'object' ? d.timetable : {};
   const timetableCourses = sanitizeArray(ttRaw.courses, (c) => ({ ...c })).filter(c => c.name);
   const archive = sanitizeArray(d.archive, (a) => ({ ...a })).filter(a => a.q || a.id);
+  const policyCalendar = sanitizeSchoolIdMap(d.policyCalendar);
+  const roadmapProgress = sanitizeSchoolIdMap(d.roadmapProgress);
   const prefs = {
     school: String(d.prefs?.school || '').trim(),
     themePref: ['light', 'dark', 'system'].includes(d.prefs?.themePref) ? d.prefs.themePref : 'system'
@@ -93,7 +127,9 @@ export function parseWorkspaceBackupBundle(rawJson) {
     bookmarks: bookmarks.length,
     toolHistory: toolHistory.length,
     timetable: timetableCourses.length,
-    archive: archive.length
+    archive: archive.length,
+    policyCalendar: countMapIds(policyCalendar),
+    roadmapProgress: countMapIds(roadmapProgress)
   };
   return {
     ok: true,
@@ -108,6 +144,8 @@ export function parseWorkspaceBackupBundle(rawJson) {
         toolHistory,
         timetable: { persist: Boolean(ttRaw.persist || timetableCourses.length), courses: timetableCourses },
         archive,
+        policyCalendar,
+        roadmapProgress,
         prefs
       }
     }
@@ -133,7 +171,7 @@ function mergeByKey(existing = [], incoming = [], keyFn) {
 export function restoreWorkspaceBackupBundle(bundle, { merge = true } = {}) {
   const parsed = parseWorkspaceBackupBundle(bundle);
   if (!parsed.ok) return { ok: false, error: parsed.error, restored: null };
-  const { bookmarks, toolHistory, timetable, archive, prefs } = parsed.bundle.data;
+  const { bookmarks, toolHistory, timetable, archive, policyCalendar, roadmapProgress, prefs } = parsed.bundle.data;
 
   const bmRes = merge
     ? mergeByKey(listBookmarks(), bookmarks, x => String(x?.id || ''))
@@ -169,6 +207,11 @@ export function restoreWorkspaceBackupBundle(bundle, { merge = true } = {}) {
     }
   }
 
+  const mergedCal = merge ? mergeSchoolIdMaps(readLS(POLICY_CALENDAR_BACKUP_KEY, {}), policyCalendar) : sanitizeSchoolIdMap(policyCalendar);
+  const mergedRm = merge ? mergeSchoolIdMaps(readLS(ROADMAP_DONE_BACKUP_KEY, {}), roadmapProgress) : sanitizeSchoolIdMap(roadmapProgress);
+  if (Object.keys(mergedCal).length || !merge) writeLS(POLICY_CALENDAR_BACKUP_KEY, mergedCal);
+  if (Object.keys(mergedRm).length || !merge) writeLS(ROADMAP_DONE_BACKUP_KEY, mergedRm);
+
   if (prefs.school && (!merge || !getSavedSchool())) {
     try { setGlobalSchool(prefs.school); } catch {}
   }
@@ -184,7 +227,9 @@ export function restoreWorkspaceBackupBundle(bundle, { merge = true } = {}) {
       bookmarksAdded: bmRes.added,
       toolHistory: histRes.merged.length,
       timetable: ttRes.merged.length,
-      archiveAdded
+      archiveAdded,
+      policyCalendar: countMapIds(mergedCal),
+      roadmapProgress: countMapIds(mergedRm)
     }
   };
 }

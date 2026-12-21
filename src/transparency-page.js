@@ -92,6 +92,7 @@ async function initTransparencyPage() {
         if (s === 'rejected') return '已驳回';
         return '本机保存（未同步云端）';
       };
+      const bmList = Array.isArray(bookmarks) ? bookmarks : [];
       const rows = [
         ...corrs.slice(0, 8).map(c => ({
           tag: '纠错提交',
@@ -102,6 +103,11 @@ async function initTransparencyPage() {
           tag: myVotes[id] === 1 ? '认证准确' : '标记有误',
           title: `条款 #${id}`,
           meta: '已保存在本机'
+        })),
+        ...bmList.slice(0, 6).map(b => ({
+          tag: '校规收藏',
+          title: `${b.school || '高校'} · ${b.title || '公开条文'}`,
+          meta: b.note ? '含个人脱敏批注 · 仅本机' : '仅保存在本机'
         }))
       ];
       logsEl.innerHTML = `${exportBarHtml}
@@ -113,7 +119,8 @@ async function initTransparencyPage() {
         </div>
       `;
       logsEl.querySelector('#tpExportAuditBtn')?.addEventListener('click', () => {
-        const payload = JSON.stringify({ exportedAt: new Date().toISOString(), corrections: corrs, votes: myVotes, bookmarkCount: bmCount }, null, 2);
+        const bmSummary = bmList.map(b => ({ school: b.school || '', title: b.title || '', hasNote: Boolean(b.note), savedAt: b.savedAt || b.updatedAt || null }));
+        const payload = JSON.stringify({ exportedAt: new Date().toISOString(), corrections: corrs, votes: myVotes, bookmarkCount: bmCount, bookmarks: bmSummary }, null, 2);
         downloadBlobFile(`WisdomCampus-本机审计日志-${new Date().toISOString().slice(0, 10)}.json`, payload, 'application/json;charset=utf-8');
       });
     }

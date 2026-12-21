@@ -106,6 +106,7 @@ export function mountHeroDemo(container) {
   let timers = [];
   let activeMode = 0;
   let activeClaim = 0;
+  let isPaused = false;
   let disposed = false;
   const clearTimers = () => {
     timers.forEach(t => clearTimeout(t));
@@ -125,9 +126,10 @@ export function mountHeroDemo(container) {
             <button type="button" class="hero-demo-tab ${i === 0 ? 'is-active' : ''}" data-demo-mode="${i}" role="tab" aria-selected="${i === 0 ? 'true' : 'false'}">${esc(m.tabLabel)}</button>
           `).join('')}
         </div>
-        <div class="row-sm shrink-0">
-          <button type="button" class="btn quiet sm" id="demoReplayBtn" title="重播演示动画">${iconSvg('refresh', 'sm')} 重播</button>
-          <button type="button" class="btn link caption-4" id="demoTryLiveBtn"><span id="demoTryLabel">${esc(DEMO_MODES[0].ctaLabel)}</span> ${iconSvg('arrow-right', 'sm')}</button>
+        <div class="row-sm shrink-0" style="gap:4px;">
+          <button type="button" class="btn quiet icon-only sm" id="demoPauseBtn" aria-pressed="false" aria-label="暂停并定格当前演示" title="暂停并定格当前演示">${iconSvg('pause', 'sm')}</button>
+          <button type="button" class="btn quiet icon-only sm" id="demoReplayBtn" aria-label="重播演示动画" title="重播演示动画">${iconSvg('refresh', 'sm')}</button>
+          <button type="button" class="btn link caption-4" id="demoTryLiveBtn" style="white-space:nowrap;"><span id="demoTryLabel">${esc(DEMO_MODES[0].ctaLabel)}</span> ${iconSvg('arrow-right', 'sm')}</button>
         </div>
       </div>
       <div class="hero-demo-query">
@@ -286,19 +288,52 @@ export function mountHeroDemo(container) {
     }, 2950);
   };
 
-  container.querySelectorAll('[data-demo-mode]').forEach(btn => {
+  const demoTabs = Array.from(container.querySelectorAll('[data-demo-mode]'));
+  const pauseBtn = container.querySelector('#demoPauseBtn');
+  const syncPauseBtn = () => {
+    if (!pauseBtn) return;
+    pauseBtn.setAttribute('aria-pressed', isPaused ? 'true' : 'false');
+    pauseBtn.setAttribute('aria-label', isPaused ? '恢复自动播放演示' : '暂停并定格当前演示');
+    pauseBtn.setAttribute('title', isPaused ? '恢复自动播放演示' : '暂停并定格当前演示');
+    pauseBtn.innerHTML = iconSvg(isPaused ? 'play' : 'pause', 'sm');
+  };
+  const selectDemoMode = (next, focusTab = false) => {
+    const safeIdx = ((next % DEMO_MODES.length) + DEMO_MODES.length) % DEMO_MODES.length;
+    activeMode = safeIdx;
+    demoTabs.forEach((b, i) => {
+      const on = i === safeIdx;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+      b.setAttribute('tabindex', on ? '0' : '-1');
+      if (on && focusTab) b.focus();
+    });
+    if (isPaused) showFinalStateInstant();
+    else playSequence();
+  };
+  demoTabs.forEach((btn, idx) => {
+    btn.setAttribute('tabindex', idx === 0 ? '0' : '-1');
     btn.addEventListener('click', () => {
-      const next = Number(btn.getAttribute('data-demo-mode')) || 0;
-      activeMode = next;
-      container.querySelectorAll('[data-demo-mode]').forEach((b, i) => {
-        b.classList.toggle('is-active', i === next);
-        b.setAttribute('aria-selected', i === next ? 'true' : 'false');
-      });
-      playSequence();
+      selectDemoMode(Number(btn.getAttribute('data-demo-mode')) || 0);
+    });
+    btn.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight') { e.preventDefault(); selectDemoMode(activeMode + 1, true); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); selectDemoMode(activeMode - 1, true); }
+      else if (e.key === 'Home') { e.preventDefault(); selectDemoMode(0, true); }
+      else if (e.key === 'End') { e.preventDefault(); selectDemoMode(DEMO_MODES.length - 1, true); }
     });
   });
 
-  container.querySelector('#demoReplayBtn')?.addEventListener('click', playSequence);
+  pauseBtn?.addEventListener('click', () => {
+    isPaused = !isPaused;
+    syncPauseBtn();
+    if (isPaused) showFinalStateInstant();
+    else playSequence();
+  });
+  container.querySelector('#demoReplayBtn')?.addEventListener('click', () => {
+    isPaused = false;
+    syncPauseBtn();
+    playSequence();
+  });
   container.querySelector('#demoTryLiveBtn')?.addEventListener('click', async () => {
     const mode = curMode();
     if (mode.id === 'factcheck') {

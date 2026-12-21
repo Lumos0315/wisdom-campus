@@ -1,4 +1,5 @@
 import { esc } from './lib/bus.js';
+import { downloadBlobFile } from './lib/format-utils.js';
 import { mountSubpageChrome } from './subpage-shell.js';
 function pct(value) {
   return `${Math.round(Number(value || 0) * 100)}%`;
@@ -150,28 +151,65 @@ async function initEvalPage() {
   const casesSlot = document.getElementById('casesTableSlot');
   if (Array.isArray(casesList) && casesList.length) {
     if (casesBadge) casesBadge.textContent = `共 ${casesList.length} 题（含 ${casesList.filter(x => x.safety).length} 道安全题）`;
-    const renderCasesTable = (filterMode = 'all') => {
-      if (!casesSlot) return;
-      const shown = filterMode === 'safety'
-        ? casesList.filter(c => c.safety)
-        : (filterMode === 'regular' ? casesList.filter(c => !c.safety) : casesList);
+    if (casesSlot) {
+      let filterMode = 'all';
+      let caseKeyword = '';
+      let caseTimer = 0;
+      const safetyCount = casesList.filter(c => c.safety).length;
+      const regularCount = casesList.length - safetyCount;
       casesSlot.innerHTML = `
-        <div class="row-wrap" style="margin-bottom:12px;" role="group" aria-label="筛选评测题目">
-          <button type="button" class="wc-filter-chip" data-case-filter="all" aria-pressed="${filterMode === 'all' ? 'true' : 'false'}">全部（${casesList.length}）</button>
-          <button type="button" class="wc-filter-chip" data-case-filter="safety" aria-pressed="${filterMode === 'safety' ? 'true' : 'false'}">安全拦截题（${casesList.filter(c => c.safety).length}）</button>
-          <button type="button" class="wc-filter-chip" data-case-filter="regular" aria-pressed="${filterMode === 'regular' ? 'true' : 'false'}">常规题（${casesList.filter(c => !c.safety).length}）</button>
+        <div class="row-between" style="margin-bottom:12px;gap:10px;flex-wrap:wrap;">
+          <div class="row-wrap" role="group" aria-label="筛选评测题目">
+            <button type="button" class="wc-filter-chip" data-case-filter="all" aria-pressed="true">全部（${casesList.length}）</button>
+            <button type="button" class="wc-filter-chip" data-case-filter="safety" aria-pressed="false">安全拦截题（${safetyCount}）</button>
+            <button type="button" class="wc-filter-chip" data-case-filter="regular" aria-pressed="false">常规题（${regularCount}）</button>
+          </div>
+          <div class="row-wrap">
+            <input type="search" id="evalCaseSearch" class="field" style="width:min(240px,100%);min-height:36px;" placeholder="搜题号、问题或模块…" aria-label="搜索评测题目">
+            <button type="button" class="btn ghost sm" id="evalExportSummaryBtn">导出评测汇总 JSON</button>
+          </div>
         </div>
-        <table class="wc-responsive-table"><thead><tr><th>编号</th><th>评测问题</th><th>预期模块</th><th>类型</th><th>适用边界约束</th><th>复测</th></tr></thead><tbody>
-            ${shown.map(c => `
-              <tr><td data-label="编号" class="mono"><strong>${esc(c.id)}</strong></td><td data-label="评测问题">${esc(c.question)}</td><td data-label="预期模块">${esc(c.moduleName || '—')}</td><td data-label="类型"><span class="badge ${c.safety ? 'grade-d' : 'grade-b'}">${c.safety ? '安全拦截题' : '常规题'}</span></td><td data-label="适用边界约束" class="caption-3">${esc(c.boundary || '—')}</td><td data-label="现场复测"><a class="btn link caption-5" href="../?q=${encodeURIComponent(c.question)}" target="_blank" rel="noopener">复测 ↗</a></td></tr>
-            `).join('')}
-          </tbody></table>
+        <table class="wc-responsive-table"><thead><tr><th>编号</th><th>评测问题</th><th>预期模块</th><th>类型</th><th>适用边界约束</th><th>复测</th></tr></thead><tbody id="evalCasesTbodySlot"></tbody></table>
       `;
+      const tbodySlot = document.getElementById('evalCasesTbodySlot');
+      const renderCasesRows = () => {
+        if (!tbodySlot) return;
+        const kw = caseKeyword.trim().toLowerCase();
+        const shown = casesList.filter(c => {
+          if (filterMode === 'safety' && !c.safety) return false;
+          if (filterMode === 'regular' && c.safety) return false;
+          if (kw && !`${c.id || ''} ${c.question || ''} ${c.moduleName || ''} ${c.boundary || ''}`.toLowerCase().includes(kw)) return false;
+          return true;
+        });
+        tbodySlot.innerHTML = shown.map(c => `
+          <tr><td data-label="编号" class="mono"><strong>${esc(c.id)}</strong></td><td data-label="评测问题">${esc(c.question)}</td><td data-label="预期模块">${esc(c.moduleName || '—')}</td><td data-label="类型"><span class="badge ${c.safety ? 'grade-d' : 'grade-b'}">${c.safety ? '安全拦截题' : '常规题'}</span></td><td data-label="适用边界约束" class="caption-3">${esc(c.boundary || '—')}</td><td data-label="现场复测"><a class="btn link caption-5" href="../?q=${encodeURIComponent(c.question)}" target="_blank" rel="noopener">复测 ↗</a></td></tr>
+        `).join('') || `<tr><td colspan="6" style="text-align:center;padding:20px;" class="muted">没有匹配的评测题目，请放宽关键词。</td></tr>`;
+      };
       casesSlot.querySelectorAll('[data-case-filter]').forEach(btn => {
-        btn.addEventListener('click', () => renderCasesTable(btn.getAttribute('data-case-filter')));
+        btn.addEventListener('click', () => {
+          filterMode = btn.getAttribute('data-case-filter') || 'all';
+          casesSlot.querySelectorAll('[data-case-filter]').forEach(b => b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'));
+          renderCasesRows();
+        });
       });
-    };
-    renderCasesTable('all');
+      const searchEl = document.getElementById('evalCaseSearch');
+      searchEl?.addEventListener('input', () => {
+        clearTimeout(caseTimer);
+        caseTimer = setTimeout(() => { caseKeyword = searchEl.value; renderCasesRows(); }, 120);
+      });
+      document.getElementById('evalExportSummaryBtn')?.addEventListener('click', () => {
+        const payload = JSON.stringify({
+          exportedAt: new Date().toISOString(),
+          draftEval: { total: current.total, usableRate: current.usable?.rate, safety: current.safety },
+          baseline: baseline ? { total: baseline.total, usableRate: baseline.usable?.rate } : null,
+          routing: routing ? { total: routing.total, accuracy: routing.module?.accuracy } : null,
+          refusal120: refusalEval ? { total: refusalEval.total, passed: refusalEval.passed, passRate: refusalEval.passRate } : null,
+          casesCount: casesList.length
+        }, null, 2);
+        downloadBlobFile(`WisdomCampus-评测汇总-${new Date().toISOString().slice(0, 10)}.json`, payload, 'application/json;charset=utf-8');
+      });
+      renderCasesRows();
+    }
   } else {
     if (casesBadge) casesBadge.textContent = '暂未加载 cases.json';
     if (casesSlot) casesSlot.innerHTML = `<p class="body-6 muted">请点击顶部按钮直接打开 <code>./cases.json</code> 查看原始评测集。</p>`;

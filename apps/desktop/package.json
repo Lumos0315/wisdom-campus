@@ -1,0 +1,47 @@
+{
+  "name": "wisdomcampus-desktop",
+  "version": "16.0.0",
+  "private": true,
+  "description": "WisdomCampus 智识校园 Windows 桌面客户端",
+  "main": "main.js",
+  "scripts": {
+    "sync": "node sync-www.mjs",
+    "start": "electron .",
+    "verify": "electron verify-native-ux.js",
+    "dist:win": "node sync-www.mjs && electron-builder --win portable"
+  },
+  "devDependencies": {
+    "electron": "33.4.11",
+    "electron-builder": "25.1.8"
+  },
+  "build": {
+    "appId": "cn.wisdomcampus.desktop",
+    "productName": "WisdomCampus",
+    "directories": {
+      "output": "dist-out"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "www/**/*",
+      "icon.ico",
+      "tray-icon.png",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "icon.ico",
+      "artifactName": "WisdomCampus-v16-win-x64.exe"
+    },
+    "portable": {
+      "artifactName": "WisdomCampus-v16-win-x64.exe"
+    }
+  }
+}

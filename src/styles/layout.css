@@ -34,9 +34,12 @@
 .wc-menu-lines i:nth-child(2) { bottom: 1px; }
 .wc-menu-toggle[aria-expanded="true"] .wc-menu-lines i:nth-child(1) { transform: translateY(4px) rotate(45deg); }
 .wc-menu-toggle[aria-expanded="true"] .wc-menu-lines i:nth-child(2) { transform: translateY(-4px) rotate(-45deg); }
-.mobile-drawer { position: fixed; inset: 0; z-index: var(--z-drawer); display: flex; flex-direction: column; justify-content: space-between; padding: 88px 20px 88px; background-color: var(--bg-canvas); opacity: 0; pointer-events: none; transition: opacity var(--dur-color) var(--ease-kinetic); }
+.mobile-drawer { position: fixed; inset: 0; z-index: var(--z-drawer); display: flex; flex-direction: column; justify-content: space-between; gap: 12px; padding: calc(16px + env(safe-area-inset-top, 0px)) 20px calc(24px + env(safe-area-inset-bottom, 0px)); background-color: var(--bg-canvas); opacity: 0; pointer-events: none; transition: opacity var(--dur-color) var(--ease-kinetic); }
 .mobile-drawer.open { opacity: 1; pointer-events: auto; }
-.drawer-links { display: flex; flex-direction: column; gap: 8px; }
+.drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; }
+.drawer-head-title { display: inline-flex; align-items: center; gap: 10px; font-family: var(--font-serif); font-size: 17px; font-weight: 600; letter-spacing: -0.02em; color: var(--text-primary); }
+.drawer-head .btn.icon-only { width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
+.drawer-links { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; overflow-y: auto; padding-block: 4px; }
 .drawer-link { display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding: 12px 16px; border-radius: var(--radius-md); border: 1px solid var(--border); background-color: var(--bg-secondary); font-size: var(--text-base); font-weight: 500; color: var(--text-primary); }
 .drawer-link.is-active { border-color: var(--accent-border); color: var(--accent); }
 .wc-main { flex: 1; width: 100%; }
@@ -59,7 +62,7 @@
   .wc-cmd-trigger { display: none; }
 }
 @media (max-width: 760px) {
-  .wc-nav-wrap { top: 8px; padding-inline: var(--sp-150); }
+  .wc-nav-wrap { top: calc(8px + env(safe-area-inset-top, 0px)); padding-inline: var(--sp-150); }
   .wc-nav-capsule { min-height: 52px; padding: 4px 10px 4px 12px; }
   .wc-nav-links, .wc-cmd-trigger { display: none; }
   .wc-menu-toggle { display: inline-flex; width: 44px; height: 44px; }

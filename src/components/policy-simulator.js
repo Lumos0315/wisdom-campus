@@ -25,7 +25,7 @@ export function openPolicySimulatorDialog({ initialSchool = '', initialSchoolB =
   initDefaults(activeScenarioId);
   const bodyHtml = `
     <div class="sim-shell stack-md"><div class="surface-paper stack-sm"><div class="row-between"><div class="stack-xs min-w-0"><span class="caption-3 text-accent"><strong>${iconSvg('sliders', 'sm')} 资格与流程决策沙盘 · 7 场景 + 双校 PK</strong></span> <p class="caption-5">勾选你的个人情况，实时核对本校官网红线门槛，并对比全国 365 所高校严苛度分位。</p></div>
-          <div class="row-sm shrink-0"><div class="seg" id="simModeSeg" role="tablist" aria-label="推演模式"><button type="button" class="on" data-sim-mode="single" role="tab">单校推演</button><button type="button" data-sim-mode="pk" role="tab">双校 PK</button></div><button type="button" class="btn ghost sm shrink-0" id="simSchoolBtn">
+          <div class="row-wrap sim-head-actions"><div class="seg" id="simModeSeg" role="tablist" aria-label="推演模式"><button type="button" class="on" data-sim-mode="single" role="tab">单校推演</button><button type="button" data-sim-mode="pk" role="tab">双校 PK</button></div><button type="button" class="btn ghost sm shrink-0" id="simSchoolBtn">
             ${iconSvg('map-pin', 'sm')}
             <span id="simSchoolLabel">${esc(activeSchool)}</span> </button><button type="button" class="btn ghost sm shrink-0" id="simSchoolBBtn" hidden>VS <span id="simSchoolBLabel">${esc(activeSchoolB)}</span></button></div> </div><div class="row-wrap" id="simScenarioBar" role="tablist" aria-label="选择推演场景">
           ${SIMULATOR_SCENARIOS.map(sc => `

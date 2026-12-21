@@ -1,3 +1,4 @@
+import { tryNativeSaveFile } from './native-bridge.js';
 export function readLS(key, fallback) {
   try { const v = JSON.parse(localStorage.getItem(key) || 'null'); return v == null ? fallback : v; } catch { return fallback; }
 }
@@ -18,6 +19,7 @@ export function sanitizeFilename(name, fallback = 'export', maxLen = 64) {
   return cleaned || fallback;
 }
 export function downloadBlobFile(filename, content, mimeType = 'text/plain;charset=utf-8') {
+  if (tryNativeSaveFile({ filename, content, mimeType, share: true })) return true;
   try {
     const blob = content instanceof Blob ? content : new Blob([content], { type: mimeType });
     const url = URL.createObjectURL(blob);

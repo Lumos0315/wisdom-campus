@@ -1,14 +1,13 @@
+import { formatAnswerCitationMarkdown } from '../lib/answer-helpers.js';
 import { isBookmarked, toggleBookmark } from '../lib/bookmarks.js';
 import { bus, esc } from '../lib/bus.js';
 import { describeGradeBadge, normalizeGrade } from '../lib/grading.js';
 import { iconSvg } from '../lib/icons.js';
 import { getVerificationInfo, isCloudSyncEnabled, submitVerification } from '../lib/supabase-extra.js';
 import { describeSourceLink, describeSourceUnit, extractDomain, renderHighlightText, smartExcerpt } from './annotation-ui.js';
-import { openEvidenceTraceModal } from './evidence-animation.js';
 import { showToast } from './feedback.js';
-import { openEvidenceInspector } from './inspector-drawer.js';
+import { openEvidenceInspector } from './inspector-opener.js';
 import { renderLifespanNote, renderTrafficLight } from './traffic-light.js';
-import { openCorrectionDialog } from './verify-crowd.js';
 export function renderEvidenceCardHtml(row, opts = {}) {
   const grade = normalizeGrade(row.effectiveGrade);
   const gradeBadge = describeGradeBadge(row);
@@ -45,6 +44,8 @@ export function renderEvidenceCardHtml(row, opts = {}) {
             ${iconSvg('thumbs-down', 'sm')}
             <span>有变动 (${verif.down})</span> </button> <span class="caption-5">${isCloudSyncEnabled() ? '' : '仅本机'}</span> </div><div class="row-sm"><button type="button" class="btn quiet sm" data-open-timeline="${esc(row.question_no)}" data-timeline-school="${esc(row.school || '')}">
             ${iconSvg('git-commit', 'sm')} 历年变化
+          </button> <button type="button" class="btn quiet sm" data-copy-cite="${esc(row.id)}" title="复制带官网出处与核验日期的 Markdown 引用">
+            ${iconSvg('copy', 'sm')} <span>引用</span>
           </button> <button type="button" class="btn quiet sm ${saved ? 'text-accent' : ''}" data-bookmark-row="${esc(row.id)}" aria-pressed="${saved ? 'true' : 'false'}" title="${saved ? '取消收藏' : '收藏到批注笔记本'}">
             ${iconSvg('bookmark', 'sm')} <span>${saved ? '已收藏' : '收藏'}</span>
           </button> <button type="button" class="btn quiet sm" data-open-corr="${esc(row.id)}">
@@ -58,7 +59,31 @@ function wireCardEvents(scope, byId, compact = false) {
     btn.addEventListener('click', () => { const row = byId.get(btn.getAttribute('data-open-inspector')); if (row) openEvidenceInspector(row); });
   });
   scope.querySelectorAll('[data-open-trace]').forEach(btn => {
-    btn.addEventListener('click', () => { const row = byId.get(btn.getAttribute('data-open-trace')); if (row) openEvidenceTraceModal(row); });
+    btn.addEventListener('click', async () => {
+      const row = byId.get(btn.getAttribute('data-open-trace'));
+      if (!row) return;
+      const { openEvidenceTraceModal } = await import('./evidence-animation.js');
+      openEvidenceTraceModal(row);
+    });
+  });
+  scope.querySelectorAll('[data-copy-cite]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const row = byId.get(btn.getAttribute('data-copy-cite'));
+      if (!row) return;
+      const md = formatAnswerCitationMarkdown({
+        query: row.title || '校规条款',
+        school: row.school || '',
+        topicLabel: row.category || row.title || '',
+        leadText: smartExcerpt(row.answer, 240),
+        evidenceList: [row]
+      });
+      try {
+        await navigator.clipboard.writeText(md);
+        showToast('已复制带官网出处的 Markdown 引用', 'success', 2200);
+      } catch {
+        showToast('复制失败，请手动选中复制', 'error', 2200);
+      }
+    });
   });
   scope.querySelectorAll('[data-bookmark-row]').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -74,7 +99,12 @@ function wireCardEvents(scope, byId, compact = false) {
     });
   });
   scope.querySelectorAll('[data-open-corr]').forEach(btn => {
-    btn.addEventListener('click', () => { const row = byId.get(btn.getAttribute('data-open-corr')); if (row) openCorrectionDialog(row); });
+    btn.addEventListener('click', async () => {
+      const row = byId.get(btn.getAttribute('data-open-corr'));
+      if (!row) return;
+      const { openCorrectionDialog } = await import('./verify-crowd.js');
+      openCorrectionDialog(row);
+    });
   });
   scope.querySelectorAll('[data-open-timeline]').forEach(btn => {
     btn.addEventListener('click', () => {

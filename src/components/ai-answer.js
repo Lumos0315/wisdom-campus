@@ -1,4 +1,4 @@
-import { maskSensitiveInput } from '../lib/action-kit-engine.js';
+import { maskSensitiveInput } from '../lib/text-signals.js';
 import { appState, bus, esc, setGlobalSchool } from '../lib/bus.js';
 import { describeGradeBadge, normalizeGrade } from '../lib/grading.js';
 import { fetchTopicSliceFast, getSchoolPickerList, loadAllHandbookAnswers, searchHandbookAnswers } from '../lib/handbook-db.js';
@@ -6,15 +6,14 @@ import { iconSvg } from '../lib/icons.js';
 import { classifyIntent } from '../lib/intent.js';
 import { buildClarifiedQuery, matchReverseAsk } from '../lib/reverse-ask.js';
 import { detectSchools } from '../lib/school-mention.js';
-import { recordAnonymousQueryStat, recordQuestionHeat } from '../lib/supabase-extra.js';
 import { detectTopics } from '../lib/topic-dictionary.js';
 import { extractDomain, renderAnnotatedSkeleton, renderCitationMarker, renderHighlightText, renderMarginNote, renderSeal, wireCitationHovercards } from './annotation-ui.js';
 import { findDemoSnapshot } from '../data/demo-snapshots.js';
 import { renderEvidenceCardHtml, wireEvidenceCards } from './evidence-card.js';
 import { renderEvidenceChainHtml, wireEvidenceChainToggle } from './evidence-chain.js';
 import { showToast } from './feedback.js';
-import { openEvidenceInspector } from './inspector-drawer.js';
-import { openSchoolSwitcherDialog } from './school-switcher.js';
+import { openEvidenceInspector } from './inspector-opener.js';
+import { openSchoolSwitcherDialog } from './school-switcher-opener.js';
 import { renderTrafficLight } from './traffic-light.js';
 import { formatDateTime } from '../lib/format-utils.js';
 import {
@@ -506,7 +505,7 @@ export function mountAskWorkspace(container) {
       }
       if (!matched.length && !(scheduleHit && intent.id === 'time')) {
         clearTimeout(slowTimer);
-        recordAnonymousQueryStat({ school: activeSchool || null, topicNo: topicRes.topicNos[0] || null, refused: true });
+        import('../lib/supabase-extra.js').then(m => m.recordAnonymousQueryStat({ school: activeSchool || null, topicNo: topicRes.topicNos[0] || null, refused: true })).catch(() => {});
         const topicLabel = topicRes.unsupportedTopic?.label || topicRes.matched[0]?.label || '';
         const refusalBody = `已核查「${activeSchool || '全国高校'}」关于「${topicLabel || '当前问题'}」的公开规定，暂未找到可核验的官网原文。`;
         saveArchiveRecord(displayQ, `未查到公开出处（${activeSchool || '全国范围'}）`, { school: activeSchool, refused: true, topicLabel, answer: { lead: refusalBody, steps: [] }, evidence: [], confidence: null, model: 'refusal-grounded' });
@@ -527,8 +526,8 @@ export function mountAskWorkspace(container) {
         bindClearBtn();
         return;
       }
-      if (matched[0]) recordQuestionHeat(matched[0].category);
-      recordAnonymousQueryStat({ school: activeSchool || matched[0]?.school || null, topicNo: matched[0]?.question_no || topicRes.topicNos[0] || null, refused: false });
+      if (matched[0]) import('../lib/supabase-extra.js').then(m => m.recordQuestionHeat(matched[0].category)).catch(() => {});
+      import('../lib/supabase-extra.js').then(m => m.recordAnonymousQueryStat({ school: activeSchool || matched[0]?.school || null, topicNo: matched[0]?.question_no || topicRes.topicNos[0] || null, refused: false })).catch(() => {});
       const groundedDraft = buildGroundedDraft(matched, { ...opts, schoolOverride: activeSchool });
       clearTimeout(slowTimer);
       if (mySeq !== activeRequestSeq) return;

@@ -1,0 +1,56 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'cn.wisdomcampus.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "cn.wisdomcampus.app"
+        minSdk 24
+        targetSdk 34
+        versionCode 16
+        versionName "16.0.0"
+    }
+
+    signingConfigs {
+        release {
+            storeFile file('../keystore/wisdomcampus-release.jks')
+            storePassword System.getenv('WC_KEYSTORE_PASS') ?: ''
+            keyAlias System.getenv('WC_KEY_ALIAS') ?: 'wisdomcampus'
+            keyPassword System.getenv('WC_KEY_PASS') ?: System.getenv('WC_KEYSTORE_PASS') ?: ''
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+            signingConfig signingConfigs.release
+        }
+        debug {
+            applicationIdSuffix ".debug"
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packaging {
+        resources {
+            excludes += '/META-INF/{AL2.0,LGPL2.1}'
+        }
+    }
+}
+
+dependencies {
+    implementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22')
+    implementation 'androidx.core:core:1.13.1'
+    implementation 'androidx.activity:activity:1.9.3'
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'androidx.browser:browser:1.8.0'
+}

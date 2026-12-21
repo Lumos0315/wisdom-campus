@@ -101,6 +101,7 @@ export function mountSchoolScoreBoard(container) {
           <div class="row-wrap">
             <button type="button" class="btn ghost sm" id="scorePkRadarBtn">${iconSvg('sparkles', 'xs')} 双校 6 维雷达</button>
             <button type="button" class="btn ghost sm" id="scorePkDiffBtn">${iconSvg('layers', 'xs')} 逐条对比</button>
+            <button type="button" class="btn ghost sm" id="scorePkReportBtn">${iconSvg('file-text', 'xs')} 深度研报</button>
             <button type="button" class="btn primary sm" id="scorePkPassportBtn">${iconSvg('shield-check', 'xs')} 8 维护照 PK</button>
             <button type="button" class="btn quiet sm" id="scorePkClearBtn">清空</button>
           </div>
@@ -116,6 +117,10 @@ export function mountSchoolScoreBoard(container) {
     });
     bar.querySelector('#scorePkDiffBtn')?.addEventListener('click', () => {
       bus.emit('navigate', { view: 'discover', tab: 'diff', questionNo: 44, schools: picked });
+    });
+    bar.querySelector('#scorePkReportBtn')?.addEventListener('click', async () => {
+      const { openResearchReportDialog } = await import('./research-report-modal.js');
+      openResearchReportDialog({ initialSchools: picked });
     });
     bar.querySelector('#scorePkPassportBtn')?.addEventListener('click', () => {
       bus.emit('navigate', 'home');

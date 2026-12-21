@@ -1,6 +1,7 @@
 import { getBookmark, isBookmarked, toggleBookmark, updateBookmarkNote } from '../lib/bookmarks.js';
 import { bus, esc } from '../lib/bus.js';
 import { describeGradeBadge, normalizeGrade, sourceGradeTitle } from '../lib/grading.js';
+import { computeClauseSentenceDiff } from '../lib/handbook-analytics.js';
 import { fetchTopicSliceFast, getTimelineVersions } from '../lib/handbook-db.js';
 import { iconSvg } from '../lib/icons.js';
 import { getVerificationInfo, isCloudSyncEnabled, submitVerification } from '../lib/supabase-extra.js';
@@ -54,6 +55,16 @@ export function extractInspectorTimelineItems(timelineData) {
   }
   return [];
 }
+export function filterInspectorPeerRows(rows = [], keyword = '', excludeId = '') {
+  const kw = String(keyword || '').trim().toLowerCase();
+  const ex = String(excludeId ?? '');
+  return (Array.isArray(rows) ? rows : []).filter(p => {
+    if (!p) return false;
+    if (ex && String(p.id) === ex) return false;
+    if (!kw) return true;
+    return `${p.school || ''} ${p.city || ''}`.toLowerCase().includes(kw);
+  });
+}
 export async function openEvidenceInspector(row, opts = {}) {
   const root = document.getElementById('wcInspectorRoot');
   if (!root || !row) return;
@@ -61,6 +72,8 @@ export async function openEvidenceInspector(row, opts = {}) {
   let activeTab = opts.tab || 'detail';
   let compareRow = null;
   let peerRows = [];
+  let peerKeyword = '';
+  let peerSearchTimer = 0;
   let timelineData = null;
   let timelineLoaded = false;
   document.body.style.overflow = 'hidden';
@@ -71,7 +84,7 @@ export async function openEvidenceInspector(row, opts = {}) {
     peerRows = all
       .filter(r => r.school !== row.school)
       .sort((a, b) => (b.trustScore || 0) - (a.trustScore || 0));
-    if (activeTab === 'spectrum') renderBody();
+    if (activeTab === 'spectrum') updateSpectrumSlots();
   }).catch(() => {});
   getTimelineVersions(row.question_no, row.school).then(res => {
     timelineData = res;
@@ -102,6 +115,67 @@ export async function openEvidenceInspector(row, opts = {}) {
     });
     renderBody();
     try { root.querySelector('#inspCloseBtn')?.focus({ preventScroll: true }); } catch {}
+  };
+  const updateSpectrumSlots = () => {
+    const slot = root.querySelector('#inspBodySlot');
+    const cmpSlot = slot?.querySelector('#inspPeerCompareSlot');
+    const listSlot = slot?.querySelector('#inspPeerListSlot');
+    const metaEl = slot?.querySelector('#inspPeerCountMeta');
+    if (!cmpSlot || !listSlot) return;
+    if (compareRow) {
+      const diffRes = computeClauseSentenceDiff(row.answer || '', compareRow.answer || '');
+      cmpSlot.innerHTML = `
+        <section class="surface-paper stack-sm">
+          <div class="row-between">
+            <div class="row-sm min-w-0">
+              <strong class="title-4 text-accent truncate">${esc(row.school)} vs ${esc(compareRow.school)}</strong>
+              <span class="badge ${diffRes.changeRate >= 50 ? 'accent' : ''}">差异度 ${diffRes.changeRate}%</span>
+            </div>
+            <button type="button" class="btn quiet sm" id="inspClearCmp">收起</button>
+          </div>
+          <div class="two-col-split">
+            <div class="stack-xs"><strong class="caption-3 text-primary">${esc(row.school)}</strong><p class="caption-4">${esc(smartExcerpt(row.answer, 140))}</p></div>
+            <div class="stack-xs"><strong class="caption-3 text-accent">${esc(compareRow.school)}</strong><p class="caption-4">${esc(smartExcerpt(compareRow.answer, 140))}</p></div>
+          </div>
+          ${diffRes.added.length ? `<div class="tl-diff-add caption-5">对方新增/不同：${esc(diffRes.added[0].slice(0, 96))}</div>` : ''}
+          <div class="row-wrap pt-xs border-t">
+            <button type="button" class="btn ghost sm" id="inspCmpRadarBtn">${iconSvg('sparkles', 'xs')} 六维雷达</button>
+            <button type="button" class="btn primary sm" id="inspCmpReportBtn">${iconSvg('file-text', 'xs')} 双校研报</button>
+          </div>
+        </section>
+      `;
+      cmpSlot.querySelector('#inspClearCmp')?.addEventListener('click', () => { compareRow = null; updateSpectrumSlots(); });
+      cmpSlot.querySelector('#inspCmpRadarBtn')?.addEventListener('click', () => {
+        closeEvidenceInspector();
+        bus.emit('navigate', { view: 'discover', tab: 'radar', schoolA: row.school, schoolB: compareRow.school });
+      });
+      cmpSlot.querySelector('#inspCmpReportBtn')?.addEventListener('click', async () => {
+        const pair = [row.school, compareRow.school];
+        const { openResearchReportDialog } = await import('./research-report-modal.js');
+        openResearchReportDialog({ initialSchools: pair });
+      });
+    } else {
+      cmpSlot.innerHTML = '';
+    }
+    const filteredPeers = filterInspectorPeerRows(peerRows, peerKeyword, row.id);
+    if (metaEl) metaEl.textContent = peerKeyword ? `匹配 ${filteredPeers.length} 所高校（共 ${peerRows.length} 所）` : `共收录 ${peerRows.length} 所其他高校，展示前 ${Math.min(30, filteredPeers.length)} 所`;
+    const listToShow = peerKeyword ? filteredPeers.slice(0, 30) : [row, ...filteredPeers].slice(0, 30);
+    listSlot.innerHTML = listToShow.map(p => {
+      const isCurrent = String(p.id) === String(row.id);
+      const pg = normalizeGrade(p.effectiveGrade);
+      return `
+        <button type="button" class="switcher-school-btn ${compareRow?.id === p.id ? 'active' : ''}" ${isCurrent ? 'disabled' : `data-cmp-peer="${esc(p.id)}"`}>
+          <div class="min-w-0 flex-1"><div class="row-sm"><strong class="title-4">${esc(p.school)}</strong> <span class="caption-5">${esc(p.city || '')}</span>
+              ${isCurrent ? '<span class="badge accent">当前查看</span>' : ''}
+            </div><div class="caption-5 truncate mt-xs">${esc(smartExcerpt(p.answer, 52))}</div></div><span class="caption-5 mono shrink-0" title="${esc(sourceGradeTitle(pg))}">来源 ${esc(pg)} · ${p.trustScore || 80} 分</span> </button>
+      `;
+    }).join('') || `<p class="body-6 muted">${peerRows.length ? '未找到匹配校名或城市的对比高校。' : '正在加载其他学校规定…'}</p>`;
+    listSlot.querySelectorAll('[data-cmp-peer]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        compareRow = peerRows.find(p => String(p.id) === btn.getAttribute('data-cmp-peer')) || null;
+        updateSpectrumSlots();
+      });
+    });
   };
   const renderBody = () => {
     const slot = root.querySelector('#inspBodySlot');
@@ -203,34 +277,24 @@ export async function openEvidenceInspector(row, opts = {}) {
     if (activeTab === 'spectrum') {
       slot.innerHTML = `
         <p class="caption-3">
-          同一件事「<strong>${esc(row.title)}</strong>」还收录了 <strong class="tabular">${peerRows.length}</strong> 所其他学校的规定。点任意一所立即并排对照：
-        </p><p class="caption-5">
-          来源等级（A/B/C/D）按出处类型判定，可信度分按官网权威度与时效计算，两者不是同一维度。
+          同一件事「<strong>${esc(row.title)}</strong>」还收录了其他高校规定。搜校或点选任意一所立即并排对照：
         </p>
-        ${compareRow ? `
-          <section class="surface-paper stack-sm"><div class="row-between"><strong class="title-4 text-accent">${esc(row.school)} vs ${esc(compareRow.school)}</strong> <button type="button" class="btn quiet sm" id="inspClearCmp">收起</button> </div><div class="two-col-split"><div class="stack-xs">
-                <strong class="caption-3 text-primary">${esc(row.school)}</strong> <p class="caption-4">${esc(smartExcerpt(row.answer, 140))}</p></div><div class="stack-xs"><strong class="caption-3 text-accent">${esc(compareRow.school)}</strong> <p class="caption-4">${esc(smartExcerpt(compareRow.answer, 140))}</p></div></div></section>
-        ` : ''}
         <div class="stack-xs">
-          ${[row, ...peerRows.filter(p => String(p.id) !== String(row.id))].slice(0, 29).map(p => {
-            const isCurrent = String(p.id) === String(row.id);
-            const pg = normalizeGrade(p.effectiveGrade);
-            return `
-            <button type="button" class="switcher-school-btn ${compareRow?.id === p.id ? 'active' : ''}" ${isCurrent ? 'disabled' : `data-cmp-peer="${esc(p.id)}"`}>
-              <div class="min-w-0 flex-1"><div class="row-sm"><strong class="title-4">${esc(p.school)}</strong> <span class="caption-5">${esc(p.city || '')}</span>
-                  ${isCurrent ? '<span class="badge accent">当前查看</span>' : ''}
-                </div><div class="caption-5 truncate mt-xs">${esc(smartExcerpt(p.answer, 52))}</div></div><span class="caption-5 mono shrink-0" title="${esc(sourceGradeTitle(pg))}">来源 ${esc(pg)} · ${p.trustScore || 80} 分</span> </button>
-          `;
-          }).join('') || `<p class="body-6 muted">正在加载其他学校规定…</p>`}
+          <input type="search" id="inspPeerSearch" class="field" value="${esc(peerKeyword)}" placeholder="按校名或城市搜索对比高校（如：北京、复旦）…" aria-label="搜索对比高校">
+          <span class="caption-5" id="inspPeerCountMeta"></span>
         </div>
+        <div id="inspPeerCompareSlot"></div>
+        <div class="stack-xs" id="inspPeerListSlot"></div>
       `;
-      slot.querySelector('#inspClearCmp')?.addEventListener('click', () => { compareRow = null; renderBody(); });
-      slot.querySelectorAll('[data-cmp-peer]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          compareRow = peerRows.find(p => String(p.id) === btn.getAttribute('data-cmp-peer')) || null;
-          renderBody();
-        });
+      const sInput = slot.querySelector('#inspPeerSearch');
+      sInput?.addEventListener('input', () => {
+        clearTimeout(peerSearchTimer);
+        peerSearchTimer = setTimeout(() => {
+          peerKeyword = sInput.value;
+          updateSpectrumSlots();
+        }, 120);
       });
+      updateSpectrumSlots();
       return;
     }
     if (activeTab === 'history') {

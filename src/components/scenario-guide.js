@@ -1,11 +1,22 @@
 import { SCENARIOS } from '../data/scenarios.js';
 import { appState, bus, esc } from '../lib/bus.js';
+import { readLS, writeLS } from '../lib/format-utils.js';
 import { fetchTopicSliceFast, getActiveAnswers, isHandbookCacheLive, searchHandbookAnswers } from '../lib/handbook-db.js';
 import { iconSvg } from '../lib/icons.js';
 import { ROADMAP_STAGES, buildFourYearRoadmap } from '../lib/roadmap-engine.js';
 import { renderEvidenceCardHtml, wireEvidenceCards } from './evidence-card.js';
 import { showToast } from './feedback.js';
 import { openEvidenceInspector } from './inspector-drawer.js';
+const ROADMAP_DONE_STORAGE_KEY = 'wc-roadmap-done-v16';
+function readRoadmapDoneMap() {
+  const raw = readLS(ROADMAP_DONE_STORAGE_KEY, {});
+  return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+}
+function writeRoadmapDoneIds(school, ids) {
+  const map = readRoadmapDoneMap();
+  map[school] = Array.from(new Set((Array.isArray(ids) ? ids : []).map(String)));
+  writeLS(ROADMAP_DONE_STORAGE_KEY, map);
+}
 export function mountScenarioSection(container) {
   if (!container) return;
   let activeScenarioId = null;
@@ -35,20 +46,30 @@ export function mountScenarioSection(container) {
     }));
     if (seq !== roadmapSeq || !container.isConnected) return;
     const rm = buildFourYearRoadmap({ school, stageId: activeStageId, rowsByMilestone: Object.fromEntries(entries) });
+    const doneSet = new Set((readRoadmapDoneMap()[rm.school] || []).map(String));
+    const stageDoneCount = rm.items.filter(it => doneSet.has(it.id)).length;
+    const stagePct = rm.total ? Math.round((stageDoneCount / rm.total) * 100) : 0;
     slot.innerHTML = `
       <div class="roadmap-panel surface-paper">
         <div class="row-between mb-sm">
           <div>
-            <div class="meta-line"><strong class="title-3">${esc(rm.school)} · ${esc(rm.stage.title)}</strong><span class="meta-sep">·</span><span class="caption-4 text-accent">已直链 ${rm.covered}/${rm.total} 项官网条款</span></div>
+            <div class="meta-line"><strong class="title-3">${esc(rm.school)} · ${esc(rm.stage.title)}</strong><span class="meta-sep">·</span><span class="caption-4 text-accent">已直链 ${rm.covered}/${rm.total} 项官网条款</span><span class="meta-sep">·</span><span class="caption-4" id="rmStageDoneMeta">已核对 ${stageDoneCount}/${rm.total} 项</span></div>
             <p class="caption-4 muted mt-xs">${esc(rm.stage.subtitle)}</p>
           </div>
         </div>
+        <div class="rm-progress-row">
+          <div class="pc-progress-bar" aria-hidden="true"><div class="pc-progress-fill" id="rmStageProgressFill" style="width:${stagePct}%"></div></div>
+          <span class="caption-5 mono" id="rmStagePctMeta">${stagePct}%</span>
+        </div>
         <div class="roadmap-grid">
           ${rm.items.map((it, idx) => `
-            <article class="roadmap-node ${it.hasStrictRedline ? 'is-strict' : (it.covered ? 'is-ok' : 'is-missing')}">
+            <article class="roadmap-node ${doneSet.has(it.id) ? 'is-done' : (it.hasStrictRedline ? 'is-strict' : (it.covered ? 'is-ok' : 'is-missing'))}" data-rm-card="${esc(it.id)}">
               <div class="row-between">
-                <span class="caption-5 mono text-accent">${esc(it.month)}</span>
-                <span class="sim-pill is-${it.hasStrictRedline ? 'blocker' : (it.covered ? 'pass' : 'warn')}">${esc(it.risk)}</span>
+                <label class="rm-node-check">
+                  <input type="checkbox" data-rm-done="${esc(it.id)}" ${doneSet.has(it.id) ? 'checked' : ''} aria-label="标记「${esc(it.title)}」已核对">
+                  <span class="caption-5 mono text-accent">${esc(it.month)}</span>
+                </label>
+                <span class="sim-pill is-${doneSet.has(it.id) ? 'pass' : (it.hasStrictRedline ? 'blocker' : (it.covered ? 'pass' : 'warn'))}">${doneSet.has(it.id) ? '已核对' : esc(it.risk)}</span>
               </div>
               <strong class="title-4">0${idx + 1} · ${esc(it.title)}</strong>
               <p class="caption-4 roadmap-summary">${esc(it.summary)}</p>
@@ -64,6 +85,29 @@ export function mountScenarioSection(container) {
           `).join('')}
         </div>
       </div>`;
+    slot.querySelectorAll('[data-rm-done]').forEach(cb => cb.addEventListener('change', () => {
+      const id = cb.getAttribute('data-rm-done');
+      const cur = new Set((readRoadmapDoneMap()[rm.school] || []).map(String));
+      if (cb.checked) cur.add(id);
+      else cur.delete(id);
+      writeRoadmapDoneIds(rm.school, Array.from(cur));
+      const card = cb.closest('[data-rm-card]');
+      if (card) card.classList.toggle('is-done', cb.checked);
+      const pill = card?.querySelector('.sim-pill');
+      const orig = rm.items.find(x => x.id === id);
+      if (pill && orig) {
+        pill.textContent = cb.checked ? '已核对' : orig.risk;
+        pill.className = `sim-pill is-${cb.checked ? 'pass' : (orig.hasStrictRedline ? 'blocker' : (orig.covered ? 'pass' : 'warn'))}`;
+      }
+      const nextDoneCount = rm.items.filter(it => cur.has(it.id)).length;
+      const metaEl = slot.querySelector('#rmStageDoneMeta');
+      if (metaEl) metaEl.textContent = `已核对 ${nextDoneCount}/${rm.total} 项`;
+      const nextPct = rm.total ? Math.round((nextDoneCount / rm.total) * 100) : 0;
+      const fillEl = slot.querySelector('#rmStageProgressFill');
+      if (fillEl) fillEl.style.width = `${nextPct}%`;
+      const pctEl = slot.querySelector('#rmStagePctMeta');
+      if (pctEl) pctEl.textContent = `${nextPct}%`;
+    }));
     slot.querySelectorAll('[data-rm-inspect]').forEach(b => b.addEventListener('click', () => {
       const hit = rm.items.find(x => x.id === b.getAttribute('data-rm-inspect'))?.row;
       if (hit) openEvidenceInspector(hit);
@@ -171,7 +215,10 @@ export function mountScenarioSection(container) {
           <h2 class="heading-2 mt-xs">从大一报到至大四毕业，校规防踩坑路线图</h2>
           <p class="body-6 muted mt-xs">按学期节点实时拉取本校官方红线，点开即可直达原文、生成办事包或进入沙盘推演。</p>
         </div>
-        <button type="button" class="btn link caption-3" id="scGoHandbookBtn">浏览全部政策手册 ${iconSvg('arrow-right', 'sm')}</button>
+        <div class="row-wrap shrink-0">
+          <button type="button" class="btn ghost sm" id="rmOpenCalendarBtn">${iconSvg('calendar', 'sm')} 学年政策日历 & .ics</button>
+          <button type="button" class="btn link caption-3" id="scGoHandbookBtn">浏览全部政策手册 ${iconSvg('arrow-right', 'sm')}</button>
+        </div>
       </div>
       <div class="roadmap-rail" role="tablist" aria-label="本科四年阶段">
         ${ROADMAP_STAGES.map((st, idx) => `
@@ -191,6 +238,10 @@ export function mountScenarioSection(container) {
       <div id="scenarioRunnerHost"></div>
     </div>
   `;
+  container.querySelector('#rmOpenCalendarBtn')?.addEventListener('click', async () => {
+    const { openPolicyCalendarDialog } = await import('./policy-calendar-modal.js');
+    openPolicyCalendarDialog({ initialSchool: appState.school || '湖南文理学院' });
+  });
   container.querySelector('#scGoHandbookBtn')?.addEventListener('click', () => {
     bus.emit('navigate', { view: 'handbook' });
   });

@@ -6,7 +6,7 @@
 
 ## 1. 接手第一步：立刻运行全量回归与构建
 
-近期已连续完成多轮重构与功能升级，**接手后请先在本地终端运行以下 PowerShell 5.1 命令**，确认 40 项逻辑护栏、105 项引擎与全站精度单测与生产构建 100% 通过：
+近期已连续完成多轮重构与功能升级，**接手后请先在本地终端运行以下 PowerShell 5.1 命令**，确认 40 项逻辑护栏、131 项引擎与全站精度单测与生产构建 100% 通过：
 
 ```powershell
 Set-Location "D:\trae下载\temp_20261203_10\source"
@@ -14,7 +14,7 @@ npm run test:logic; if ($?) { node tests/upgrade-v10-tests.mjs }; if ($?) { npm 
 ```
 
 - `npm run test:logic`：`tests/logic-tests.js`（40 项静态与逻辑护栏，CommonJS）
-- `node tests/upgrade-v10-tests.mjs`：105 项引擎与全站精度单测（ESM，含 **#26 动态导入校验**、**#69 CSS/宣纸/图标校验**、**#70 批注本色彩校验**、**#80 ECharts 按需瘦身校验**、**#83 零 GSAP 首屏减负校验**、**#84–#92 v13 模块校验**、**#93–#105 v14 条件选校筛查/问答速览胶囊/快捷填槽/全站备份/榜单 CSV/懒加载与构建瘦身校验**）
+- `node tests/upgrade-v10-tests.mjs`：131 项引擎与全站精度单测（ESM，含 **#26 动态导入校验**、**#69 CSS/宣纸/图标校验**、**#70 批注本色彩校验**、**#80 ECharts 按需瘦身校验**、**#83 零 GSAP 首屏减负校验**、**#84–#105 v13/v14 模块校验**、**#106–#116 v15 多校深度研报/主包拆瘦/抽屉研判台/审计页修复/时间轴导出/评测页检索校验**、**#117–#126 v16 主包二次爆破/学年政策日历引擎/离线 PWA Service Worker/扩展备份与体验精修校验**、**#127–#131 原生双端 `WCNative` 桥接/5 级返回键状态机/工程结构与移动端安全区护栏**）
 - `npm run build`：Vite 生产构建，输出至 `dist/`
 
 ---
@@ -49,6 +49,15 @@ npm run test:logic; if ($?) { node tests/upgrade-v10-tests.mjs }; if ($?) { npm 
 | `src/lib/format-utils.js` | `readLS`、`writeLS`、`formatDateTime`、`extractDomain`、`sanitizeFilename`、`downloadBlobFile`（`action-kit.js`、`notice-auditor.js`、`pdf-export.js` 均已统一复用） |
 | `src/lib/handbook-analytics.js` | 从 `handbook-db.js` 拆出的 8 个纯分析函数：`extractSearchKeywords`、`verifyCrossSources`、`countSchoolsByTopic`、`computeSchoolCompleteness`、`buildYearCategoryHeatmap`、`matchConflictRowsByQuery`、`buildSingleSchoolTimelineNodes`、`buildTimelineYearNodes` |
 | `src/lib/answer-helpers.js` | `inferSimulatorScenario`、`renderQuerySchoolText`、`resolveCompareTopic`、`parseAiEnhancementPayload`、`formatAiEnhancementError`、`buildGroundedDraft` 等 |
+| `src/lib/text-signals.js` | 轻量零副作用脱敏与结构化信号提取层：`maskSensitiveInput`、`extractStructuredSignals`（主包首屏共享，避免拖入 `action-kit-engine.js`） |
+| `src/components/inspector-opener.js` | 原文抽屉按需懒加载代理：`openEvidenceInspector`、`closeEvidenceInspector` |
+| `src/components/school-switcher-opener.js` | 选校弹窗按需懒加载代理：`openSchoolSwitcherDialog` |
+| `src/lib/policy-calendar-engine.js` | 全年 19 节点（覆盖 12 个月）高校政策日历引擎：`CALENDAR_EVENTS`、`POLICY_CALENDAR_STORAGE_KEY`、`buildSchoolPolicyCalendar`、`buildPolicyCalendarIcs`、`formatPolicyCalendarMarkdown` |
+| `src/components/policy-calendar-modal.js` | 高校学年政策日历交互弹窗（`.ics` 导出提前 3 天提醒 + `.md` 清单），已接通路线图/课表/我的/发现页/`/calendar` |
+| `src/lib/pwa-register.js` + `sw.js` | 同源应用壳离线 Service Worker 引擎（`wc-shell-v16`，不拦截跨站 Supabase/AI，原生客户端自动跳过）与桌面安装支持：`initPwaRuntime`、`getPwaRuntimeStatus`、`promptPwaInstall` |
+| `src/lib/native-bridge.js` | 统一 Android / Windows 原生桥接层：`getNativePlatform`、`isNativeApp`、`getNativeInfo`、`syncNativeTheme`、`triggerNativeHaptic`、`encodeContentToBase64`、`tryNativeSaveFile`、`tryNativePrintHtml`、`tryNativeOpenExternal`、`handleNativeBackPress`、`initNativeBridge` |
+| `apps/android/` | Android 旗舰原生工程（AndroidX + `WebViewAssetLoader` + `FileProvider` + `MediaStore` + `PrintManager` + `CustomTabs` + `onShowFileChooser` + `OnBackPressedCallback` + 4 大长按快捷方式）；`node apps/android/sync-www.mjs` 同步 `dist/`，配合便携 JDK17/SDK34/Gradle 编译签名输出 `release/WisdomCampus-v16-android.apk` |
+| `apps/desktop/` | Windows 桌面原生工程（Electron 33.4.11 + `wcapp://local/` 特权协议 + 系统托盘 + `Alt+Shift+W` + 原生 `printToPDF` + `verify-native-ux.js` 真引擎双端验机）；`node apps/desktop/sync-www.mjs` 同步并生成多尺寸 `icon.ico`，`electron-builder --win portable --x64` 输出 `release/WisdomCampus-v16-win-x64.exe` |
 | `src/lib/action-kit-engine.js` | `maskSensitiveInput`、`buildActionChecklist`、`computeActionKitReadiness`（红线就绪度门禁）、`buildActionKitIcs`（RFC 5545 `.ics` 导出）、`parseCampusNotice`、`compareNoticeWithOfficialClause`、`formatNoticeAuditMarkdown` |
 | `src/lib/simulator-engine.js` | 5 大场景（`transfer`/`cet`/`defer`/`dorm`/`scholarship`）、`evaluateScenario`、`computeCounterfactualHints`（反事实一键破局路径）、`computeNationalBenchmark` |
 | `src/lib/factcheck-engine.js` | 9 条高危冲突规则 + 5 组打假预设、`auditClaimsAgainstCorpus`、`formatFactCheckMarkdownReport` |
@@ -60,6 +69,8 @@ npm run test:logic; if ($?) { node tests/upgrade-v10-tests.mjs }; if ($?) { npm 
 | `src/pages/me.js` | 个人中心页及纯函数 `filterArchiveItems`、`formatArchiveMarkdown` |
 | `src/pages/timetable.js` | 智能课表页及纯函数 `parseWeeksText`、`formatWeeks`、`normalizeCourse`、`normalizeAiDay`、`parseAiCourseJson`、`filterCoursesByWeek`、`buildAiCourseDrafts`、`parseTimeRangeMinutes`、`detectTimetableConflicts`、`pickNextTodayCourse`、`buildTimetableIcs`（含 JSON 备份/恢复与粘贴截图） |
 | `src/pages/community-views.js` | 问学长/广场页及纯函数 `resolvePostDraftDefaults`、`filterAndSortCommunityPosts`、`countMaskedPrivacyHits`（含静态工具栏防 IME 失焦、脱敏草稿自动保存 `FORUM_DRAFT_KEY`、深链同步） |
+| `src/lib/research-report-engine.js` | 多校政策深度调研报告引擎：`REPORT_DIMENSIONS`、`REPORT_PRESETS`、`buildMultiSchoolResearchReport`、`formatResearchReportMarkdown`、`formatResearchReportPrintHtml` |
+| `src/components/research-report-modal.js` | 多校政策深度研报弹窗（2–4 校并发查库、8 维分歧矩阵、导出 `.md` 与独立排版打印 PDF），已接通 `/discover`、选校筛查、榜单、抽屉、三校对照与 `/report` |
 | `src/lib/school-screener-engine.js` | 365 校政策条件反向选校筛查引擎：`SCREENER_CRITERIA`、`SCREENER_PRESETS`、`evaluateSchoolAgainstCriteria`、`screenSchoolsByPolicy`、`formatScreenerCsv`、`formatScreenerMarkdown` |
 | `src/components/school-screener.js` | 选校筛查交互视图（`#discover?tab=screener`），含预设组合、防 IME 搜索、多选 PK 联动与 CSV/MD 导出 |
 | `src/lib/workspace-backup.js` | 全站本机数据一键打包与跨设备恢复：`BACKUP_SCHEMA_VERSION`、`buildWorkspaceBackupBundle`、`parseWorkspaceBackupBundle`、`restoreWorkspaceBackupBundle` |

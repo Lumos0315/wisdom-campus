@@ -3,6 +3,7 @@ import { esc } from './bus.js';
 import { extractDomain as domainFromUrl } from './format-utils.js';
 import { normalizeGrade } from './grading.js';
 import { iconSvg } from './icons.js';
+import { tryNativeSaveFile } from './native-bridge.js';
 const FONT = "'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif";
 const SERIF = "'Noto Serif SC','Songti SC',Georgia,serif";
 function cardFrame(width, badgeText, subtitle, innerHtml, footerLeft) {
@@ -249,6 +250,10 @@ export async function exportAnnotationShareCard(payload = {}) {
           }
         });
         dlg.querySelector('#shareCardDlBtn')?.addEventListener('click', () => {
+          if (tryNativeSaveFile({ filename, content: dataUrl, mimeType: 'image/png', share: true })) {
+            showToast(`已调用系统分享 / 保存 ${filename}`, 'success');
+            return;
+          }
           const a = document.createElement('a');
           a.href = dataUrl; a.download = filename;
           document.body.appendChild(a); a.click(); a.remove();

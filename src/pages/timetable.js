@@ -314,7 +314,7 @@ export function renderTimetablePage(host) {
       title: '智能课表',
       headingId: 'timetableHeading',
       subtitleHtml: '<p class="body-6 muted mt-xs">支持任意周次、自动时间冲突检测、导入手机日历 (.ics)、JSON 备份恢复及截图粘贴识别；勾选暂存后才写入本机。</p>',
-      actionsHtml: `<button type="button" class="btn ghost sm" id="ttSampleBtn">载入示例课表</button> <button type="button" class="btn ghost sm" id="ttBackupBtn">${iconSvg('file-text', 'sm')} 备份/恢复</button> <button type="button" class="btn ghost sm" id="ttExportIcsBtn">${iconSvg('calendar', 'sm')} 导出日历 .ics</button> <button type="button" class="btn ghost sm" id="ttClearBtn" hidden>清空课表</button> <button type="button" class="btn ghost sm" id="ttImportBtn">${iconSvg('sparkles', 'sm')} 截图导入</button> <button type="button" class="btn primary sm" id="ttAddBtn">${iconSvg('plus', 'sm')} 添加课程</button>`
+      actionsHtml: `<button type="button" class="btn ghost sm" id="ttSampleBtn">载入示例课表</button> <button type="button" class="btn ghost sm" id="ttPolicyCalBtn">${iconSvg('bell', 'sm')} 学年政策日历</button> <button type="button" class="btn ghost sm" id="ttBackupBtn">${iconSvg('file-text', 'sm')} 备份/恢复</button> <button type="button" class="btn ghost sm" id="ttExportIcsBtn">${iconSvg('calendar', 'sm')} 导出日历 .ics</button> <button type="button" class="btn ghost sm" id="ttClearBtn" hidden>清空课表</button> <button type="button" class="btn ghost sm" id="ttImportBtn">${iconSvg('sparkles', 'sm')} 截图导入</button> <button type="button" class="btn primary sm" id="ttAddBtn">${iconSvg('plus', 'sm')} 添加课程</button>`
     })}<div class="wc-card row-between"><div class="row-wrap">
             <label class="caption-3 text-primary" for="ttWeekSelect"><strong>查看周次</strong></label> <select id="ttWeekSelect" class="field" style="width:auto;min-height:36px;padding:4px 12px;"><option value="all">全部周</option>
               ${Array.from({ length: 20 }, (_, i) => i + 1).map(w => `<option value="${w}">第 ${w} 周</option>`).join('')}
@@ -568,6 +568,10 @@ export function renderTimetablePage(host) {
         renderGrid();
       }
     });
+  });
+  host.querySelector('#ttPolicyCalBtn')?.addEventListener('click', async () => {
+    const { openPolicyCalendarDialog } = await import('../components/policy-calendar-modal.js');
+    openPolicyCalendarDialog();
   });
   host.querySelector('#ttImportBtn')?.addEventListener('click', () => {
     openSheetDialog({

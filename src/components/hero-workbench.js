@@ -3,13 +3,15 @@ import { getWorkbenchSnapshot } from '../data/demo-snapshots.js';
 import { fetchTopicSliceFast, loadAllHandbookAnswers } from '../lib/handbook-db.js';
 import { iconSvg } from '../lib/icons.js';
 import { extractDomain, renderAnnotatedSkeleton, renderCitationMarker, renderHighlightText, wireCitationHovercards } from './annotation-ui.js';
-import { openEvidenceInspector } from './inspector-drawer.js';
-import { openSchoolSwitcherDialog } from './school-switcher.js';
+import { openEvidenceInspector } from './inspector-opener.js';
+import { openSchoolSwitcherDialog } from './school-switcher-opener.js';
 const WORKBENCH_TOPICS = [
   { no: 44, label: '四六级报名' },
   { no: 14, label: '转专业门槛' },
   { no: 42, label: '缓考申请' },
-  { no: 125, label: '换宿舍流程' }
+  { no: 125, label: '换宿舍流程' },
+  { no: 126, label: '宿舍电器' },
+  { no: 107, label: '国家奖学金' }
 ];
 const FIXED_THREE_SCHOOLS = ['湖南文理学院', '清华大学', '浙江大学'];
 const FALLBACK_SCHOOLS = ['北京大学', '复旦大学', '武汉大学', '华南农业大学'];
@@ -92,8 +94,8 @@ export function mountHeroWorkbench(container) {
           <div class="wc-empty"><div class="wc-empty-art">${iconSvg('book-open', 'lg')}</div><div class="stack-xs" style="max-width:420px;"><h3 class="title-2">「${esc(topicObj.label)}」暂未拉取到多校记录</h3><p class="body-6 muted">网络可能出现波动，可稍后重试或切换其他议题。</p></div><button type="button" class="btn primary sm" id="wbEmptyRetryBtn">重新读取</button> </div>
         `}
         <div class="compare-trio-foot"><span class="caption-3">
-            「${esc(topicObj.label)}」已收录 <strong>${esc(countLabel)}</strong> 的公开规定，点击任意一列可展开完整原文与历史记录。
-          </span> <div class="row-wrap"><button type="button" class="btn ghost sm" id="wbOpenDiffBtn">
+            「${esc(topicObj.label)}」已收录 <strong>${esc(countLabel)}</strong> 的公开规定${picked.length >= 2 ? `（当前 ${picked.length} 校特征口径${new Set(picked.map(r => extractKeyTrait(r.answer))).size > 1 ? '存在明显差异' : '方向相近'}）` : ''}，点击任意一列可展开完整原文与历史记录。
+          </span> <div class="row-wrap">${picked.length >= 2 ? `<button type="button" class="btn ghost sm" id="wbOpenReportBtn">${iconSvg('file-text', 'sm')} 生成这 ${picked.length} 校深度研报</button>` : ''}<button type="button" class="btn ghost sm" id="wbOpenDiffBtn">
               ${iconSvg('layers', 'sm')} 逐条对比细节
             </button> <button type="button" class="btn primary sm" id="wbOpenMapBtn">
               ${iconSvg('map', 'sm')} 看全国分布地图
@@ -131,6 +133,10 @@ export function mountHeroWorkbench(container) {
       card.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
       });
+    });
+    container.querySelector('#wbOpenReportBtn')?.addEventListener('click', async () => {
+      const { openResearchReportDialog } = await import('./research-report-modal.js');
+      openResearchReportDialog({ initialSchools: picked.map(r => r.school) });
     });
     container.querySelector('#wbOpenDiffBtn')?.addEventListener('click', () => {
       bus.emit('navigate', {
@@ -183,7 +189,7 @@ export function mountHeroWorkbench(container) {
     } else if (!snapRows) { paint([], topicObj, activeNo, seq); }
   };
   const offReady = bus.on('db:ready', render);
-  const offStatus = bus.on('db:status', (payload) => { if (payload?.status === 'offline') render(); });
+  const offStatus = bus.on('db:status', (payload) => { if (payload?.status === 'offline' || payload?.status === 'loading') render(); });
   const offSchool = bus.on('school:change', render);
   render();
   return () => {

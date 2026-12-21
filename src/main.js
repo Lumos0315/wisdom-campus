@@ -4,17 +4,15 @@ import './styles/base.css';
 import './styles/motion.css';
 import './styles/layout.css';
 import './styles/components.css';
-import { openCommandPalette } from './components/command-palette.js';
 import { openSheetDialog, showToast } from './components/feedback.js';
-import { closeEvidenceInspector } from './components/inspector-drawer.js';
+import { closeEvidenceInspector } from './components/inspector-opener.js';
 import { mountNavigation } from './components/nav.js';
-import { mountShowcaseTheater } from './components/showcase-theater.js';
 import { APP_VERSION, fmtCount, getMetrics } from './data/metrics.js';
 import { appState, bus, getSavedSchool } from './lib/bus.js';
 import { fetchQuickStats, prefetchSchoolDirectory } from './lib/handbook-db.js';
 import { applyThemePreference, attachAllSegmentedIndicators, getThemePreference, initSmoothScroll, refreshScrollTriggers, scrollToTopInstant, toggleThemeWithTransition } from './lib/master-ux.js';
+import { initNativeBridge } from './lib/native-bridge.js';
 import { buildRouteHash, parseRouteFromLocation } from './lib/route-state.js';
-import { syncCloudExtraTables } from './lib/supabase-extra.js';
 import { renderHomePage } from './pages/home.js';
 let currentPageCleanup = null;
 let mountSeq = 0;
@@ -133,6 +131,8 @@ function wireGlobalFooterAndShortcuts() {
               <div class="kbd-row"><code class="wc-kbd">/notice</code><span class="caption-3">粘贴群通知核验并拆清单</span></div>
               <div class="kbd-row"><code class="wc-kbd">/radar</code><span class="caption-3">直达双校六维政策体检雷达</span></div>
               <div class="kbd-row"><code class="wc-kbd">/screen</code><span class="caption-3">打开 365 校政策条件反向选校筛查</span></div>
+              <div class="kbd-row"><code class="wc-kbd">/report</code><span class="caption-3">生成 2–4 校政策深度调研报告</span></div>
+              <div class="kbd-row"><code class="wc-kbd">/calendar</code><span class="caption-3">打开本校学年政策日历并导出 .ics 提醒</span></div>
               <div class="kbd-row"><code class="wc-kbd">/backup</code><span class="caption-3">直达全站本机数据一键打包与恢复</span></div>
             </div>
           </div>
@@ -142,7 +142,11 @@ function wireGlobalFooterAndShortcuts() {
     });
   };
   window.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCommandPalette(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      import('./components/command-palette.js').then(m => m.openCommandPalette()).catch(() => {});
+      return;
+    }
     if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 't') {
       e.preventDefault();
       const next = toggleThemeWithTransition();
@@ -187,12 +191,41 @@ function syncFooterMetrics() {
 function bootstrap() {
   document.documentElement.classList.add('js-ready');
   initThemeAndSchool();
+  initNativeBridge({
+    onCloseInspector: closeEvidenceInspector,
+    onNavigateHome: () => mountView({ view: 'ask' })
+  });
   initSmoothScroll();
   const navHost = document.getElementById('wcNavWrap');
   const tabbarHost = document.getElementById('wcTabbar');
   const drawerHost = document.getElementById('wcMobileDrawer');
   mountNavigation(navHost, tabbarHost, drawerHost);
-  mountShowcaseTheater();
+  let theaterMounted = false;
+  let theaterPromise = null;
+  const ensureShowcaseTheater = async () => {
+    if (theaterMounted) return;
+    if (!theaterPromise) {
+      theaterPromise = import('./components/showcase-theater.js')
+        .then(mod => {
+          if (!theaterMounted) {
+            mod.mountShowcaseTheater();
+            theaterMounted = true;
+          }
+        })
+        .catch(() => { theaterPromise = null; });
+    }
+    return theaterPromise;
+  };
+  bus.on('showcase:start', (opts) => {
+    if (theaterMounted) return;
+    ensureShowcaseTheater().then(() => { if (theaterMounted) bus.emit('showcase:start', opts); });
+  });
+  bus.on('showcase:open', () => {
+    if (theaterMounted) return;
+    ensureShowcaseTheater().then(() => { if (theaterMounted) bus.emit('showcase:open'); });
+  });
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(() => ensureShowcaseTheater(), { timeout: 1500 });
+  else setTimeout(() => ensureShowcaseTheater(), 600);
   bus.on('navigate', (payload) => mountView(payload || { view: 'ask' }));
   bus.on('stats:quick', syncFooterMetrics);
   bus.on('db:ready', syncFooterMetrics);
@@ -203,7 +236,8 @@ function bootstrap() {
   mountView(initial);
   fetchQuickStats().catch(() => {});
   setTimeout(() => { prefetchSchoolDirectory(); }, 450);
-  setTimeout(() => { syncCloudExtraTables().catch(() => {}); }, 900);
+  setTimeout(() => { import('./lib/supabase-extra.js').then(m => m.syncCloudExtraTables()).catch(() => {}); }, 900);
+  import('./lib/pwa-register.js').then(m => m.initPwaRuntime()).catch(() => {});
 }
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', bootstrap);

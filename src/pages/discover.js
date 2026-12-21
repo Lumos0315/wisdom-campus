@@ -32,7 +32,7 @@ export function renderDiscoverPage(host, routeParams = {}) {
   host.innerHTML = `
     <div class="wc-page page-enter page-shell-pad"><div class="wc-container stack-lg"><header class="row-end"><div><span class="editorial-kicker"><span class="editorial-kicker-dot"></span>跨校规定对比</span> <h1 class="heading-2 mt-xs" id="discoverHeading" data-anchor>比比各校规定差在哪</h1><p class="body-6 muted mt-xs" id="discoverSubMeta">
               覆盖 ${getMetrics().totalSchools || 365} 所高校的公开校规，在同一张地图或对照表里看清不同学校的要求。下方议题覆盖校数按当前议题单独计算，不等同于收录总校数。
-            </p></div><div class="row-wrap"><button type="button" class="btn primary sm" id="discGoPassportPk">${iconSvg('sparkles', 'sm')} 双校 8 维护照 PK</button> <button type="button" class="btn ghost sm" id="discGoHandbook">${iconSvg('book', 'sm')} 浏览政策手册</button> <button type="button" class="btn ghost sm" id="discGoForum">${iconSvg('chat', 'sm')} 去问学长</button> </div></header><section class="studio-filter-strip" aria-label="按地区和条件筛选">
+            </p></div><div class="row-wrap"><button type="button" class="btn primary sm" id="discGoPassportPk">${iconSvg('sparkles', 'sm')} 双校 8 维护照 PK</button> <button type="button" class="btn ghost sm" id="discOpenReportBtn">${iconSvg('file-text', 'sm')} 多校深度研报</button> <button type="button" class="btn ghost sm" id="discOpenCalendarBtn">${iconSvg('calendar', 'sm')} 学年日历</button> <button type="button" class="btn ghost sm" id="discGoHandbook">${iconSvg('book', 'sm')} 浏览政策手册</button> <button type="button" class="btn ghost sm" id="discGoForum">${iconSvg('chat', 'sm')} 去问学长</button> </div></header><section class="studio-filter-strip" aria-label="按地区和条件筛选">
           <span class="caption-4 text-primary shrink-0">${iconSvg('sliders', 'sm')} 筛选</span> <select id="sfRegion" class="field filter-select" aria-label="按地区筛选">
             ${REGION_GROUPS.map(r => `<option value="${esc(r.id)}" ${sf.region === r.id ? 'selected' : ''}>${esc(r.label)}</option>`).join('')}
           </select><select id="sfGrade" class="field filter-select" aria-label="按来源可靠度筛选"><option value="ALL" ${sf.grade === 'ALL' ? 'selected' : ''}>全部来源</option><option value="A" ${sf.grade === 'A' ? 'selected' : ''}>仅高可信官方</option><option value="B" ${sf.grade === 'B' ? 'selected' : ''}>仅官方机构</option>
@@ -99,7 +99,7 @@ export function renderDiscoverPage(host, routeParams = {}) {
       if (mapLayer === 'timeline') {
         const { mountTimeline } = await import('../components/timeline.js');
         if (seq !== tabSeq || !bodyEl.isConnected) return;
-        mountTimeline(bodyEl, extra.questionNo || routeParams.questionNo || 44, extra.school || routeParams.school || '');
+        cleanup = mountTimeline(bodyEl, extra.questionNo || routeParams.questionNo || 44, extra.school || routeParams.school || '');
       } else if (mapLayer === 'heatmap') {
         const { mountHeatmap } = await import('../components/heatmap.js');
         if (seq !== tabSeq || !bodyEl.isConnected) return;
@@ -139,6 +139,14 @@ export function renderDiscoverPage(host, routeParams = {}) {
       bus.emit('passport:open-pk', { schoolA: appState.school || '清华大学', schoolB: appState.school === '清华大学' ? '北京大学' : '清华大学' });
       document.getElementById('campusPassportHost')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 120);
+  });
+  host.querySelector('#discOpenReportBtn')?.addEventListener('click', async () => {
+    const { openResearchReportDialog } = await import('../components/research-report-modal.js');
+    openResearchReportDialog();
+  });
+  host.querySelector('#discOpenCalendarBtn')?.addEventListener('click', async () => {
+    const { openPolicyCalendarDialog } = await import('../components/policy-calendar-modal.js');
+    openPolicyCalendarDialog();
   });
   host.querySelector('#discGoHandbook')?.addEventListener('click', () => bus.emit('navigate', { view: 'handbook' }));
   host.querySelector('#discGoForum')?.addEventListener('click', () => bus.emit('navigate', { view: 'forum' }));

@@ -6,13 +6,47 @@
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#FAFAF7",
-  "theme_color": "#FAFAF7",
+  "background_color": "#F7F6F2",
+  "theme_color": "#F7F6F2",
   "icons": [
     {
       "src": "./assets/brand-mark-v7-64.png",
       "sizes": "64x64",
       "type": "image/png"
+    },
+    {
+      "src": "./assets/brand-mark-v7-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/brand-mark-v7.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "查校规原文",
+      "short_name": "查政策",
+      "url": "./#ask"
+    },
+    {
+      "name": "比学校与深度研报",
+      "short_name": "比学校",
+      "url": "./#discover"
+    },
+    {
+      "name": "单双周智能课表",
+      "short_name": "课表",
+      "url": "./#timetable"
+    },
+    {
+      "name": "问学长社区",
+      "short_name": "问学长",
+      "url": "./#forum"
     }
   ]
 }

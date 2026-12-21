@@ -131,7 +131,7 @@ export function mountShowcaseTheater() {
       dock.innerHTML = `
         <button type="button" class="showcase-pill" id="scDockExpandBtn" aria-label="展开 60 秒实测剧场">
           <span class="showcase-live-dot" aria-hidden="true"></span>
-          <strong><span class="sc-pill-full">60 秒实测剧场</span><span class="sc-pill-short">60s 剧场</span></strong>
+          <strong>60 秒实测剧场</strong>
           <span class="showcase-pill-meta">4 幕直击 365 校真库</span>
         </button>`;
       dock.querySelector('#scDockExpandBtn')?.addEventListener('click', () => { expanded = true; render(); });

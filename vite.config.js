@@ -14,7 +14,7 @@ function copyStaticAssetsPlugin() {
     'js/living-modules.js',
     'js/handbook-seed.js'
   ];
-  const filesToCopy = ['favicon.ico', 'robots.txt', 'manifest.json', 'sitemap.xml', '404.html'];
+  const filesToCopy = ['favicon.ico', 'robots.txt', 'manifest.json', 'sitemap.xml', '404.html', 'sw.js'];
   const evalJsonFiles = [
     'eval/ai-draft-baseline-results.json',
     'eval/ai-draft-eval-results.json',

@@ -2,9 +2,7 @@ import { mountAskWorkspace } from '../components/ai-answer.js';
 import { showToast } from '../components/feedback.js';
 import { mountHeroDemo } from '../components/hero-demo.js';
 import { mountHeroWorkbench } from '../components/hero-workbench.js';
-import { openPhotoOcrDialog } from '../components/photo-ocr-modal.js';
-import { mountScenarioSection } from '../components/scenario-guide.js';
-import { openSchoolSwitcherDialog } from '../components/school-switcher.js';
+import { openSchoolSwitcherDialog } from '../components/school-switcher-opener.js';
 import { CITY_COORDS, coordsForCity } from '../data/city-coords.js';
 import { MAP_THEME_PALETTE } from '../data/map-palette.js';
 import { fmtCount, getMetrics } from '../data/metrics.js';
@@ -14,8 +12,6 @@ import { getSchoolCompletenessList, getSchoolPickerList, getSearchSuggestions, i
 import { iconSvg } from '../lib/icons.js';
 import { scrollToElement } from '../lib/master-ux.js';
 import { animateCounter, observeReveals } from '../lib/motion.js';
-import { mountCampusPassport } from '../components/campus-passport.js';
-import { startVoiceInput } from '../lib/speech-ocr.js';
 const HERO_SAMPLES = [
   { label: '湖南文理学院 转专业要什么条件', query: '湖南文理学院 转专业要什么条件' },
   { label: '双校对比：武大 vs 复旦 吹风机', query: '武汉大学和复旦大学宿舍能用吹风机吗' },
@@ -179,8 +175,77 @@ export function renderHomePage(host, routeParams = {}) {
   const cleanupDemo = mountHeroDemo(host.querySelector('#heroDemoHost'));
   const cleanupWorkbench = mountHeroWorkbench(host.querySelector('#heroWorkbenchHost'));
   const cleanupMiniMap = mountMiniDotMap(host.querySelector('#homeMiniMapCanvas'));
-  const cleanupPassport = mountCampusPassport(host.querySelector('#campusPassportHost'));
-  const cleanupScenario = mountScenarioSection(host.querySelector('#scenarioSectionHost'));
+  let homeDisposed = false;
+  let cleanupPassport = null;
+  let passportLoaded = false;
+  let passportLoading = false;
+  let pendingPkOpts = null;
+  let passportIo = null;
+  const passportHost = host.querySelector('#campusPassportHost');
+  const ensurePassport = async (opts = null) => {
+    if (homeDisposed || !passportHost || !passportHost.isConnected || passportLoaded) return;
+    if (passportLoading) { if (opts?.mode === 'pk') pendingPkOpts = opts; return; }
+    passportLoading = true;
+    passportIo?.disconnect();
+    passportIo = null;
+    try {
+      const { mountCampusPassport } = await import('../components/campus-passport.js');
+      if (homeDisposed || !passportHost.isConnected) return;
+      cleanupPassport = mountCampusPassport(passportHost, opts || {});
+      passportLoaded = true;
+      if (pendingPkOpts) {
+        const nextPk = pendingPkOpts;
+        pendingPkOpts = null;
+        bus.emit('passport:open-pk', nextPk);
+      }
+    } finally {
+      passportLoading = false;
+    }
+  };
+  if (passportHost) {
+    if (typeof IntersectionObserver !== 'undefined') {
+      passportIo = new IntersectionObserver((entries) => {
+        if (entries.some(e => e.isIntersecting)) ensurePassport();
+      }, { rootMargin: '360px' });
+      passportIo.observe(passportHost);
+    } else {
+      ensurePassport();
+    }
+  }
+  const offPassportPk = bus.on('passport:open-pk', (opts = {}) => {
+    if (!passportLoaded) {
+      ensurePassport({ mode: 'pk', schoolA: opts.schoolA, schoolB: opts.schoolB });
+    }
+  });
+  let cleanupScenario = null;
+  let scenarioLoaded = false;
+  let scenarioLoading = false;
+  let scenarioIo = null;
+  const scenarioHost = host.querySelector('#scenarioSectionHost');
+  const ensureScenario = async () => {
+    if (homeDisposed || !scenarioHost || !scenarioHost.isConnected || scenarioLoaded || scenarioLoading) return;
+    scenarioLoading = true;
+    scenarioIo?.disconnect();
+    scenarioIo = null;
+    try {
+      const { mountScenarioSection } = await import('../components/scenario-guide.js');
+      if (homeDisposed || !scenarioHost.isConnected) return;
+      cleanupScenario = mountScenarioSection(scenarioHost);
+      scenarioLoaded = true;
+    } finally {
+      scenarioLoading = false;
+    }
+  };
+  if (scenarioHost) {
+    if (typeof IntersectionObserver !== 'undefined') {
+      scenarioIo = new IntersectionObserver((entries) => {
+        if (entries.some(e => e.isIntersecting)) ensureScenario();
+      }, { rootMargin: '360px' });
+      scenarioIo.observe(scenarioHost);
+    } else {
+      ensureScenario();
+    }
+  }
   let statsAnimated = false;
   let statsSectionVisible = false;
   const maybeAnimateStats = (m) => {
@@ -284,7 +349,10 @@ export function renderHomePage(host, routeParams = {}) {
   host.querySelector('#tourFactCheckBtn')?.addEventListener('click', () => openFactCheck({ initialSchool: '复旦大学', initialText: '听说复旦大学宿舍允许使用 2000W 大功率吹风机，而且大一上学期可以直接免考四级。' }));
   host.querySelector('#tourSimBtn')?.addEventListener('click', () => openSim({ initialSchool: appState.school || '湖南文理学院', initialScenario: 'transfer' }));
   host.querySelector('#tourRadarBtn')?.addEventListener('click', () => bus.emit('navigate', { view: 'discover', tab: 'radar', schoolA: '清华大学', schoolB: '北京大学' }));
-  host.querySelector('#tourPassportBtn')?.addEventListener('click', () => scrollToElement(host.querySelector('#campusPassportHost'), -72));
+  host.querySelector('#tourPassportBtn')?.addEventListener('click', () => {
+    ensurePassport();
+    scrollToElement(host.querySelector('#campusPassportHost'), -72);
+  });
   host.querySelector('#heroRetryDbBtn')?.addEventListener('click', async () => {
     showToast('正在重新连接高校规定库…', 'info');
     await loadAllHandbookAnswers(true);
@@ -374,9 +442,11 @@ export function renderHomePage(host, routeParams = {}) {
   const offTriggerAsk = bus.on('home:trigger-ask', (q) => runAsk(q));
   const voiceBtn = host.querySelector('#heroVoiceBtn');
   let voiceHandle = null;
-  voiceBtn.addEventListener('click', () => {
+  voiceBtn.addEventListener('click', async () => {
     if (voiceHandle) { voiceHandle.stop(); voiceHandle = null; return; }
     showToast('正在听你说话…', 'info', 2500);
+    const { startVoiceInput } = await import('../lib/speech-ocr.js');
+    if (homeDisposed || !voiceBtn.isConnected) return;
     voiceHandle = startVoiceInput({
       onInterim: (txt) => { inputEl.value = txt; },
       onResult: (txt) => {
@@ -388,8 +458,9 @@ export function renderHomePage(host, routeParams = {}) {
       onEnd: () => { voiceHandle = null; }
     });
   });
-  const launchPhotoOcr = (file) => {
+  const launchPhotoOcr = async (file) => {
     if (!file || !String(file.type || '').startsWith('image/')) return;
+    const { openPhotoOcrDialog } = await import('../components/photo-ocr-modal.js');
     openPhotoOcrDialog(file, {
       onAsk: (q) => runAsk(q),
       onNoticeAudit: (txt) => openNotice({ initialSchool: appState.school || '', initialText: txt }),
@@ -447,7 +518,10 @@ export function renderHomePage(host, routeParams = {}) {
     setTimeout(() => workspace.ask(routeParams.q), 40);
   }
   return () => {
+    homeDisposed = true;
     statsIo?.disconnect();
+    passportIo?.disconnect();
+    scenarioIo?.disconnect();
     narrowMq?.removeEventListener?.('change', syncSearchPlaceholder);
     try { workspace?.destroy?.(); } catch {}
     offQuickStats();
@@ -456,10 +530,11 @@ export function renderHomePage(host, routeParams = {}) {
     offSchool();
     offFocus();
     offTriggerAsk();
+    offPassportPk();
     cleanupDemo();
     cleanupWorkbench();
     cleanupMiniMap();
-    cleanupPassport();
+    cleanupPassport?.();
     cleanupScenario?.();
   };
 }

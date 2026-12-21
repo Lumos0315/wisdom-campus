@@ -21,6 +21,7 @@ export function mountSchoolScreener(container) {
   let schoolsMeta = [];
   let lastResults = [];
   let searchTimer = 0;
+  let isLoading = true;
   const pickedForPk = new Set();
 
   const buildShell = () => {
@@ -124,6 +125,7 @@ export function mountSchoolScreener(container) {
           <div class="row-wrap">
             <button type="button" class="btn ghost sm" id="scrPkRadarBtn">${iconSvg('sparkles', 'xs')} 六维雷达</button>
             <button type="button" class="btn ghost sm" id="scrPkDiffBtn">${iconSvg('layers', 'xs')} 逐条对比</button>
+            <button type="button" class="btn ghost sm" id="scrPkReportBtn">${iconSvg('file-text', 'xs')} 深度研报</button>
             <button type="button" class="btn primary sm" id="scrPkPassportBtn">${iconSvg('shield-check', 'xs')} 8 维护照 PK</button>
             <button type="button" class="btn quiet sm" id="scrPkClearBtn">清空</button>
           </div>
@@ -133,6 +135,10 @@ export function mountSchoolScreener(container) {
     bar.querySelector('#scrPkClearBtn')?.addEventListener('click', () => { pickedForPk.clear(); renderResults(); });
     bar.querySelector('#scrPkRadarBtn')?.addEventListener('click', () => bus.emit('navigate', { view: 'discover', tab: 'radar', schoolA: picked[0], schoolB: picked[1] }));
     bar.querySelector('#scrPkDiffBtn')?.addEventListener('click', () => bus.emit('navigate', { view: 'discover', tab: 'diff', questionNo: 44, schools: picked }));
+    bar.querySelector('#scrPkReportBtn')?.addEventListener('click', async () => {
+      const { openResearchReportDialog } = await import('./research-report-modal.js');
+      openResearchReportDialog({ initialSchools: picked });
+    });
     bar.querySelector('#scrPkPassportBtn')?.addEventListener('click', () => {
       bus.emit('navigate', 'home');
       setTimeout(() => bus.emit('passport:open-pk', { schoolA: picked[0], schoolB: picked[1] }), 120);
@@ -140,10 +146,12 @@ export function mountSchoolScreener(container) {
   };
 
   const renderResults = () => {
+    if (isLoading) return;
     const listSlot = container.querySelector('#scrListSlot');
     const summaryEl = container.querySelector('#scrSummaryMeta');
     const pagerWrap = container.querySelector('#scrPagerWrap');
     if (!listSlot || !summaryEl || !pagerWrap) return;
+    ['#scrExportCsvBtn', '#scrExportMdBtn'].forEach(sel => { const b = container.querySelector(sel); if (b) b.disabled = false; });
 
     const sf = appState.studioFilters || {};
     const out = screenSchoolsByPolicy({
@@ -260,13 +268,39 @@ export function mountSchoolScreener(container) {
     syncPkBar();
   };
 
-  const loadData = async () => {
-    if (!isHandbookCacheLive() && appState.dbStatus !== 'offline' && !container.querySelector('#scrRoot')) {
-      container.innerHTML = `<div class="surface-paper caption-4" style="padding:24px;">正在同步 365 所高校公开条款以执行条件筛查…</div>`;
+  const renderLoadingState = () => {
+    const summaryEl = container.querySelector('#scrSummaryMeta');
+    const listSlot = container.querySelector('#scrListSlot');
+    const pagerWrap = container.querySelector('#scrPagerWrap');
+    ['#scrExportCsvBtn', '#scrExportMdBtn'].forEach(sel => { const b = container.querySelector(sel); if (b) b.disabled = true; });
+    if (summaryEl) summaryEl.textContent = '正在同步全国高校公开条款…';
+    if (pagerWrap) pagerWrap.innerHTML = '';
+    if (listSlot) {
+      listSlot.setAttribute('aria-busy', 'true');
+      listSlot.innerHTML = `
+        <div class="handbook-grid" aria-hidden="true">
+          ${Array.from({ length: 3 }).map(() => `
+            <div class="wc-card stack-sm">
+              <div class="row-between"><div class="skeleton" style="height:20px;width:48%;"></div><div class="skeleton" style="height:22px;width:26%;"></div></div>
+              <div class="skeleton" style="height:14px;width:72%;"></div>
+              <div class="skeleton" style="height:58px;width:100%;"></div>
+              <div class="skeleton" style="height:58px;width:100%;"></div>
+            </div>
+          `).join('')}
+        </div>
+        <p class="caption-4 muted" style="text-align:center;">正在同步 365 所高校公开条款以执行条件筛查，首次加载约需 5–10 秒（完成后本机缓存将秒开）…</p>
+      `;
     }
+  };
+
+  const loadData = async () => {
+    if (!container.querySelector('#scrRoot')) buildShell();
+    isLoading = !isHandbookCacheLive();
+    if (isLoading) renderLoadingState();
     const [rows, meta] = await Promise.all([getActiveAnswers(''), getSchoolCompletenessList()]);
     if (!container.isConnected) return;
     if (!rows.length) {
+      isLoading = false;
       container.innerHTML = renderEmptyState({
         icon: 'warning',
         title: '暂无法连接全国高校条款库',
@@ -279,7 +313,8 @@ export function mountSchoolScreener(container) {
     }
     allRows = rows;
     schoolsMeta = meta;
-    if (!container.querySelector('#scrRoot')) buildShell();
+    isLoading = false;
+    container.querySelector('#scrListSlot')?.removeAttribute('aria-busy');
     renderResults();
   };
 

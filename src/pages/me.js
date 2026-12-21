@@ -8,6 +8,7 @@ import { appState, bus, esc } from '../lib/bus.js';
 import { downloadBlobFile, extractDomain, formatDateTime, readLS, sanitizeFilename, writeLS } from '../lib/format-utils.js';
 import { iconSvg } from '../lib/icons.js';
 import { applyThemePreference, getThemePreference } from '../lib/master-ux.js';
+import { getNativeInfo } from '../lib/native-bridge.js';
 import { buildWorkspaceBackupBundle, parseWorkspaceBackupBundle, restoreWorkspaceBackupBundle } from '../lib/workspace-backup.js';
 import { clearAuthSession, fetchMyRoles, isSuperAdminEmail, listPendingClaims, reviewSchoolClaim, roleLabel, submitSchoolClaim } from '../lib/roles.js';
 import { getSupabaseAnonKey, getSupabaseUrl } from '../lib/supabase-config.js';
@@ -22,6 +23,7 @@ const ME_SHORTCUTS = [
   { id: 'meGoPassport', title: '我的本科生校规护照', desc: '8 维并发体检本校红线、官网直达率，并支持双校 8 维 PK 导出海报', icon: 'shield-check' },
   { id: 'meGoTheater', title: '60 秒沉浸式实测剧场', desc: '一键连播 4 幕真库实测：诚实拒答、照妖镜打假、双校 PK 与决策沙盘', icon: 'sparkles' },
   { id: 'meGoTimetable', title: '智能课表（含截图导入）', desc: '支持任意周次组合、今日高亮与 AI 课表截图识别，默认仅存内存', icon: 'calendar' },
+  { id: 'meGoCalendar', title: '本校学年政策日历 (.ics)', desc: '覆盖 12 个月的关键政策死线自动抽日期，一键导出手机日历提前 3 天提醒', icon: 'bell' },
   { id: 'meGoHandbook', title: '全部政策手册与 AI 工具', desc: '按分类查阅公开规定、247 条通用目录，或导出新生入学包 PDF', icon: 'book' }
 ];
 export function formatArchiveMarkdown(archive = [], defaultSchool = '') {
@@ -208,12 +210,58 @@ export function renderMePage(host) {
                   </div>
                 </div>
               </section>`;
+            })()}${(() => {
+              const nativeInfo = getNativeInfo();
+              if (nativeInfo.isNative) {
+                const isOnline = typeof navigator !== 'undefined' ? navigator.onLine !== false : true;
+                return `<section class="wc-card me-pwa-card stack-sm" id="meOfflinePwaCard" aria-label="原生客户端离线与系统能力">
+                  <div class="row-between">
+                    <div class="stack-xs">
+                      <h2 class="heading-5">${iconSvg('shield-check', 'sm')} ${esc(nativeInfo.label)} v${esc(nativeInfo.version || '16.0.0')}</h2>
+                      <div class="row-wrap">
+                        <span class="badge grade-a">内置全量离线包已就绪</span>
+                        <span class="badge ${isOnline ? 'grade-a' : 'grade-d'}">${isOnline ? '当前在线' : '当前离线'}</span>
+                        <span class="caption-5">已启用系统原生分享、日历导入、PDF 打印与返回键拦截</span>
+                      </div>
+                    </div>
+                  </div>
+                </section>`;
+              }
+              const hasSw = typeof navigator !== 'undefined' && 'serviceWorker' in navigator;
+              const swActive = Boolean(hasSw && navigator.serviceWorker?.controller);
+              const isOnline = typeof navigator !== 'undefined' ? navigator.onLine !== false : true;
+              const canInstall = Boolean(appState.deferredInstallPrompt);
+              return `<section class="wc-card me-pwa-card stack-sm" id="meOfflinePwaCard" aria-label="离线引擎与桌面应用安装">
+                <div class="row-between">
+                  <div class="stack-xs">
+                    <h2 class="heading-5">${iconSvg('shield-check', 'sm')} 离线引擎与桌面应用安装</h2>
+                    <div class="row-wrap">
+                      <span class="badge ${swActive ? 'grade-a' : 'grade-c'}">${swActive ? '离线壳已就绪' : (hasSw ? '首次访问注册中' : '当前浏览器不支持 SW')}</span>
+                      <span class="badge ${isOnline ? 'grade-a' : 'grade-d'}">${isOnline ? '当前在线' : '当前离线'}</span>
+                      <span class="caption-5">仅缓存同源应用壳资源，绝不拦截跨站核验与 AI 请求</span>
+                    </div>
+                  </div>
+                  <div class="row-wrap">
+                    ${canInstall ? `<button type="button" class="btn primary sm" id="mePwaInstallBtn">${iconSvg('download', 'xs')} 安装为桌面应用</button>` : `<span class="caption-5">在 Edge 地址栏可点击「应用」图标固定到桌面</span>`}
+                  </div>
+                </div>
+              </section>`;
             })()}<div id="meIdentitySlot"></div></div></div>
     `;
     const onClick = (id, fn) => host.querySelector(`#${id}`)?.addEventListener('click', fn);
     onClick('meGoPassport', () => { bus.emit('navigate', { view: 'ask' }); setTimeout(() => document.getElementById('campusPassportHost')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120); });
     onClick('meGoTheater', () => bus.emit('showcase:start', { step: 0 }));
     onClick('meGoTimetable', () => bus.emit('navigate', { view: 'timetable' }));
+    onClick('meGoCalendar', async () => {
+      const { openPolicyCalendarDialog } = await import('../components/policy-calendar-modal.js');
+      openPolicyCalendarDialog();
+    });
+    onClick('mePwaInstallBtn', async () => {
+      const { promptPwaInstall } = await import('../lib/pwa-register.js');
+      const res = await promptPwaInstall();
+      if (res.outcome === 'accepted') showToast('正在安装 WisdomCampus 到桌面…', 'success', 2500);
+      render();
+    });
     onClick('meGoHandbook', () => bus.emit('navigate', { view: 'handbook' }));
     onClick('meSwitchSchool', () => openSchoolSwitcherDialog(() => render()));
     onClick('meBindEmailBtn', () => openEmailAuthDialog(render));
@@ -565,6 +613,8 @@ export function renderMePage(host) {
     bmRenderLock = true;
     try { if (!host.querySelector('#meBookmarkFilter:focus')) render(); } finally { bmRenderLock = false; }
   });
+  const offPwaInstallable = bus.on('pwa:installable', () => { if (host.isConnected) render(); });
+  const offPwaSwReady = bus.on('pwa:sw-ready', () => { if (host.isConnected) render(); });
   render();
-  return () => { offBookmarks(); };
+  return () => { offBookmarks(); offPwaInstallable(); offPwaSwReady(); };
 }

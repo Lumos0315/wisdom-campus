@@ -14,6 +14,8 @@ const SLASH_COMMANDS = [
   { id: 'cmd-notice', label: '/notice 校园通知核验台', meta: '粘贴群通知，对照 365 校官网拆出可勾选清单', run: async () => (await import('./notice-auditor.js')).openNoticeAuditorDialog({ initialSchool: appState.school || '' }) },
   { id: 'cmd-radar', label: '/radar 双校六维政策雷达', meta: '任选两所高校，6 大高频政策并排 SVG 雷达体检', run: () => bus.emit('navigate', { view: 'discover', tab: 'radar' }) },
   { id: 'cmd-screen', label: '/screen 条件选校筛查', meta: '365 校政策反向筛选：按转专业/四六级/宿舍条件挑校', run: () => bus.emit('navigate', { view: 'discover', tab: 'screener' }) },
+  { id: 'cmd-report', label: '/report 多校政策深度调研报告', meta: '2–4 校 8 维全景对比研报，支持导出 Markdown 与打印 PDF', run: async () => (await import('./research-report-modal.js')).openResearchReportDialog() },
+  { id: 'cmd-calendar', label: '/calendar 本校学年政策日历 (.ics)', meta: '覆盖 12 个月的关键政策节点，官网自动抽截止日期并导出手机日历', run: async () => { const { openPolicyCalendarDialog } = await import('./policy-calendar-modal.js'); openPolicyCalendarDialog(); } },
   { id: 'cmd-backup', label: '/backup 全站本机数据备份与管理', meta: '打包导出或恢复书签、AI 工具历史、课表与回答', run: () => bus.emit('navigate', { view: 'me' }) },
   { id: 'cmd-diff', label: '/diff 清华大学 浙江大学', meta: '逐条对比各校规定', run: () => bus.emit('navigate', { view: 'discover', tab: 'diff', questionNo: 44, schools: ['清华大学', '浙江大学', '湖南文理学院'] }) },
   { id: 'cmd-map', label: '/map 四六级报名', meta: '打开全国各校分布地图', run: () => bus.emit('navigate', { view: 'discover', tab: 'map', query: '44' }) },

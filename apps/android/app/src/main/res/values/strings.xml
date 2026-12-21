@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">WisdomCampus</string>
+    <string name="sc_ask_short">查校规</string>
+    <string name="sc_ask_long">查本校官网原文</string>
+    <string name="sc_cal_short">政策日历</string>
+    <string name="sc_cal_long">学年政策死线与提醒</string>
+    <string name="sc_tt_short">智能课表</string>
+    <string name="sc_tt_long">单双周课表与冲突检测</string>
+    <string name="sc_disc_short">比学校</string>
+    <string name="sc_disc_long">365 校对比与深度研报</string>
+</resources>

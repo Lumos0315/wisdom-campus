@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.WisdomCampus" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/wc_paper</item>
+        <item name="android:statusBarColor">@color/wc_paper</item>
+        <item name="android:navigationBarColor">@color/wc_paper</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:colorAccent">@color/wc_vermilion</item>
+    </style>
+
+    <style name="Theme.WisdomCampus.Splash" parent="Theme.WisdomCampus">
+        <item name="android:windowBackground">@drawable/splash_bg</item>
+    </style>
+</resources>

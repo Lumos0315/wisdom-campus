@@ -10,7 +10,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AI_TOOLS, buildLocalToolTemplate, clearToolHistory, formatToolReportMarkdown, loadToolHistory, saveToolHistoryEntry } from '../src/components/handbook-ai-tools.js';
 import { EVIDENCE_CHAIN_COLORS } from '../src/components/evidence-chain.js';
-import { extractInspectorTimelineItems } from '../src/components/inspector-drawer.js';
+import { extractInspectorTimelineItems, filterInspectorPeerRows } from '../src/components/inspector-drawer.js';
+import { formatTimelineMarkdown } from '../src/components/timeline.js';
 import { openConfirmDialog, withBusyButton } from '../src/components/feedback.js';
 import {
   renderArchiveRowHtml,
@@ -31,7 +32,12 @@ import { buildGroundedDraft, buildRefusalHelpDraft, buildRelatedFollowUpQuestion
 import { filterBookmarks, formatBookmarksMarkdown, getBookmark, isBookmarked, listBookmarks, removeBookmark, toggleBookmark, updateBookmarkNote } from '../src/lib/bookmarks.js';
 import { buildRouteHash, parseRouteFromLocation } from '../src/lib/route-state.js';
 import { SCREENER_CRITERIA, SCREENER_PRESETS, evaluateSchoolAgainstCriteria, formatScreenerCsv, formatScreenerMarkdown, screenSchoolsByPolicy } from '../src/lib/school-screener-engine.js';
-import { BACKUP_SCHEMA_VERSION, buildWorkspaceBackupBundle, parseWorkspaceBackupBundle, restoreWorkspaceBackupBundle } from '../src/lib/workspace-backup.js';
+import { REPORT_DIMENSIONS, REPORT_PRESETS, buildMultiSchoolResearchReport, formatResearchReportMarkdown, formatResearchReportPrintHtml } from '../src/lib/research-report-engine.js';
+import { extractStructuredSignals as extractSignalsStandalone, maskSensitiveInput as maskSensitiveStandalone } from '../src/lib/text-signals.js';
+import { CALENDAR_EVENTS, POLICY_CALENDAR_STORAGE_KEY, buildPolicyCalendarIcs, buildSchoolPolicyCalendar, formatPolicyCalendarMarkdown } from '../src/lib/policy-calendar-engine.js';
+import { getPwaRuntimeStatus, initPwaRuntime, promptPwaInstall } from '../src/lib/pwa-register.js';
+import { encodeContentToBase64, getNativeInfo, getNativePlatform, handleNativeBackPress, isNativeApp, tryNativeOpenExternal, tryNativePrintHtml, tryNativeSaveFile } from '../src/lib/native-bridge.js';
+import { BACKUP_SCHEMA_VERSION, POLICY_CALENDAR_BACKUP_KEY, ROADMAP_DONE_BACKUP_KEY, buildWorkspaceBackupBundle, parseWorkspaceBackupBundle, restoreWorkspaceBackupBundle } from '../src/lib/workspace-backup.js';
 import { SHOWCASE_ACTS } from '../src/components/showcase-theater.js';
 import { PASSPORT_DIMENSIONS, PASSPORT_PK_PAIRS, PASSPORT_PROFILES, auditCampusPassport, compareCampusPassports, formatPassportMarkdown, formatPassportPkMarkdown } from '../src/lib/campus-passport-engine.js';
 import { ROADMAP_STAGES, buildFourYearRoadmap } from '../src/lib/roadmap-engine.js';
@@ -1539,6 +1545,435 @@ test('105. v14 样式与问答/办事包接线护栏', () => {
   assert.ok(aiSrc.includes('askKeyBadges') && aiSrc.includes('askCopyCiteBtn'));
   const akSrc = fs.readFileSync(path.join(rootDir, 'src/components/action-kit.js'), 'utf8');
   assert.ok(akSrc.includes('akFillPanel') && akSrc.includes('akFillApplyBtn') && akSrc.includes('applyDraftPlaceholders'));
+});
+
+test('106. 多校政策深度研报引擎 buildMultiSchoolResearchReport：汇总、分歧排序、红线与未收录留白', () => {
+  assert.equal(REPORT_DIMENSIONS.length, 8);
+  assert.equal(REPORT_PRESETS.length, 3);
+  const report = buildMultiSchoolResearchReport({
+    schools: ['甲校', '乙校', '甲校'],
+    rowsBySchool: {
+      甲校: [
+        { school: '甲校', title: '转专业管理办法', answer: '零门槛不限制转出，允许自主选择专业。', grade: 'A', source_url: TEST_SOURCE_URL, source_date: '2026-03-01' },
+        { school: '甲校', title: '宿舍违章电器规定', answer: '严禁使用大功率吹风机，不得私拉电线，违规一律纪律处分。', grade: 'A', source_url: TEST_SOURCE_URL }
+      ],
+      乙校: [
+        { school: '乙校', title: '转专业细则', answer: '严禁挂科，不得跨校区，一票否决。', grade: 'B', source_url: TEST_SOURCE_URL }
+      ]
+    },
+    bookmarks: [
+      { id: 'b1', school: '甲校', title: '转专业备忘', note: '找辅导员签字' },
+      { id: 'b2', school: '丙校', title: '无关校', note: '应被过滤' }
+    ]
+  });
+  assert.equal(report.schools.length, 2);
+  assert.equal(report.schoolSummaries[0].coveredCount, 2);
+  assert.equal(report.schoolSummaries[1].coveredCount, 1);
+  assert.equal(report.topDivergentDim.id, 'transfer');
+  assert.ok(report.topDivergentDim.scoreSpread >= 12);
+  assert.ok(report.redlineAlerts.length >= 2);
+  assert.equal(report.relatedBookmarks.length, 1);
+  assert.equal(report.relatedBookmarks[0].school, '甲校');
+  assert.ok(report.executiveSummary.includes('甲校') && report.executiveSummary.includes('转专业门槛'));
+});
+
+test('107. 多校政策深度研报导出：Markdown 矩阵与独立打印 HTML（含 XSS 转义）', () => {
+  const report = buildMultiSchoolResearchReport({
+    schools: ['甲校<script>', '乙校'],
+    rowsBySchool: {
+      '甲校<script>': [{ school: '甲校<script>', title: '转专业', answer: '零门槛允许转专业。', grade: 'A', source_url: TEST_SOURCE_URL }],
+      '乙校': [{ school: '乙校', title: '转专业', answer: '严禁挂科，不得申请。', grade: 'A', source_url: TEST_SOURCE_URL }]
+    }
+  });
+  const md = formatResearchReportMarkdown(report);
+  assert.ok(md.includes('执行摘要') && md.includes('8 维跨校分歧矩阵') && md.includes(TEST_SOURCE_URL));
+  const html = formatResearchReportPrintHtml(report);
+  assert.ok(html.includes('<!doctype html>') && html.includes('@media print') && html.includes('打印 / 另存为 PDF'));
+  assert.ok(!html.includes('<script>') && html.includes('&lt;script&gt;'));
+  assert.equal(formatResearchReportMarkdown(null), '');
+  assert.equal(formatResearchReportPrintHtml(null), '');
+});
+
+test('108. 抽屉跨校搜校纯函数 filterInspectorPeerRows：排除自身与校名/城市大小写过滤', () => {
+  const rows = [
+    { id: '1', school: '清华大学', city: '北京' },
+    { id: '2', school: '北京大学', city: '北京' },
+    { id: '3', school: '复旦大学', city: 'Shanghai' }
+  ];
+  assert.deepEqual(filterInspectorPeerRows(rows, '', '1').map(r => r.id), ['2', '3']);
+  assert.deepEqual(filterInspectorPeerRows(rows, '北京', '1').map(r => r.id), ['2']);
+  assert.deepEqual(filterInspectorPeerRows(rows, 'shanghai', '1').map(r => r.id), ['3']);
+  assert.equal(filterInspectorPeerRows(rows, '不存在', '1').length, 0);
+});
+
+test('109. 时间轴 Markdown 导出 formatTimelineMarkdown：含版本说明、句级变动与空集容错', () => {
+  assert.equal(formatTimelineMarkdown(null), '');
+  assert.equal(formatTimelineMarkdown({ nodes: [] }), '');
+  const md = formatTimelineMarkdown({
+    title: '四六级报名',
+    school: '全国高校',
+    note: '真实年份分布',
+    nodes: [
+      { version: '2024 年', school: '甲校', date: '2024-03-01', fullAnswer: '大一不得报考四级。报名费30元。', sourceUrl: TEST_SOURCE_URL },
+      { version: '2026 年', school: '乙校', date: '2026-03-01', isCurrent: true, fullAnswer: '大一下学期可报考四级。报名费30元。', sourceUrl: TEST_SOURCE_URL }
+    ]
+  });
+  assert.ok(md.includes('四六级报名 · 历年公开文件演变') && md.includes('变动率') && md.includes(TEST_SOURCE_URL));
+});
+
+test('110. 主包极限拆瘦护栏：6 大非首屏模块改为动态导入且无反向静态污染', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const homeSrc = fs.readFileSync(path.join(rootDir, 'src/pages/home.js'), 'utf8');
+  assert.ok(!/^import .*campus-passport\.js/m.test(homeSrc));
+  assert.ok(!/^import .*scenario-guide\.js/m.test(homeSrc));
+  assert.ok(!/^import .*photo-ocr-modal\.js/m.test(homeSrc));
+  assert.ok(!/^import .*speech-ocr\.js/m.test(homeSrc));
+  assert.ok(homeSrc.includes("import('../components/campus-passport.js')") && homeSrc.includes("import('../components/scenario-guide.js')"));
+  const mainSrc = fs.readFileSync(path.join(rootDir, 'src/main.js'), 'utf8');
+  assert.ok(!/^import .*command-palette\.js/m.test(mainSrc) && !/^import .*showcase-theater\.js/m.test(mainSrc));
+  assert.ok(mainSrc.includes("import('./components/command-palette.js')") && mainSrc.includes("import('./components/showcase-theater.js')"));
+  const navSrc = fs.readFileSync(path.join(rootDir, 'src/components/nav.js'), 'utf8');
+  assert.ok(!/^import .*command-palette\.js/m.test(navSrc) && navSrc.includes("import('./command-palette.js')"));
+  const wbSrc = fs.readFileSync(path.join(rootDir, 'src/components/hero-workbench.js'), 'utf8');
+  const inspSrc = fs.readFileSync(path.join(rootDir, 'src/components/inspector-drawer.js'), 'utf8');
+  assert.ok(!/^import .*research-report-modal\.js/m.test(wbSrc) && !/^import .*policy-diff\.js/m.test(wbSrc));
+  assert.ok(!/^import .*research-report-modal\.js/m.test(inspSrc) && !/^import .*policy-diff\.js/m.test(inspSrc));
+});
+
+test('111. 全站深度研报入口接线护栏：discover/screener/score/cmdk/inspector/workbench', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  ['src/pages/discover.js', 'src/components/school-screener.js', 'src/components/school-score.js', 'src/components/command-palette.js', 'src/components/inspector-drawer.js', 'src/components/hero-workbench.js'].forEach(rel => {
+    const txt = fs.readFileSync(path.join(rootDir, rel), 'utf8');
+    assert.ok(txt.includes('research-report-modal.js') && txt.includes('openResearchReportDialog'), `${rel} 未接入深度研报弹窗`);
+  });
+});
+
+test('112. /transparency/ 审计修复护栏：本机书签纳入审计日志列表与 JSON 导出', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const tpSrc = fs.readFileSync(path.join(rootDir, 'src/transparency-page.js'), 'utf8');
+  assert.ok(tpSrc.includes("tag: '校规收藏'") && tpSrc.includes('bmSummary') && tpSrc.includes('bookmarks: bmSummary'));
+});
+
+test('113. timeline.js 竞态保护、清理返回值与 Markdown 导出接线护栏', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const tlSrc = fs.readFileSync(path.join(rootDir, 'src/components/timeline.js'), 'utf8');
+  assert.ok(tlSrc.includes('loadSeq') && tlSrc.includes('tlExportMdBtn') && tlSrc.includes('return () => { loadSeq += 1; }'));
+  const discSrc = fs.readFileSync(path.join(rootDir, 'src/pages/discover.js'), 'utf8');
+  assert.ok(discSrc.includes('cleanup = mountTimeline('));
+});
+
+test('114. hero-workbench 6 大高频议题与 3 校研报接线护栏', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const wbSrc = fs.readFileSync(path.join(rootDir, 'src/components/hero-workbench.js'), 'utf8');
+  assert.ok(wbSrc.includes("no: 126, label: '宿舍电器'") && wbSrc.includes("no: 107, label: '国家奖学金'") && wbSrc.includes('wbOpenReportBtn'));
+});
+
+test('115. /eval/ 活评测静态搜题防失焦与汇总导出护栏', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const evalSrc = fs.readFileSync(path.join(rootDir, 'src/eval-page.js'), 'utf8');
+  assert.ok(evalSrc.includes('evalCaseSearch') && evalSrc.includes('evalCasesTbodySlot') && evalSrc.includes('evalExportSummaryBtn'));
+});
+
+test('116. v15 深度研报样式与快捷键速查同步护栏', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const css = fs.readFileSync(path.join(rootDir, 'src/styles/components.css'), 'utf8');
+  assert.ok(css.includes('.rr-kpi-grid') && css.includes('.rr-matrix-table') && css.includes('.rr-school-tag') && css.includes('.rr-redline-list'));
+  const mainSrc = fs.readFileSync(path.join(rootDir, 'src/main.js'), 'utf8');
+  assert.ok(mainSrc.includes('/report'));
+});
+
+test('117. text-signals 独立脱敏与结构化信号提取及 action-kit-engine 兼容重导出', () => {
+  assert.equal(maskSensitiveStandalone, maskSensitiveInput);
+  assert.equal(maskSensitiveStandalone('联系13800138000，学号:2024001122'), '联系[手机号已隐藏]，学号：[学号已隐藏]');
+  const sig = extractSignalsStandalone('截止时间：3月20日前向教务处提交申请表，逾期不予受理。');
+  assert.ok(sig.deadlines.length >= 1 && sig.offices.includes('教务处') && sig.materials.length >= 1 && sig.risks.length >= 1);
+});
+
+test('118. 学年政策日历引擎 buildSchoolPolicyCalendar：19 节点覆盖 12 个月、紧迫分组与诚实留白', () => {
+  assert.equal(CALENDAR_EVENTS.length, 19);
+  assert.equal(new Set(CALENDAR_EVENTS.map(e => e.month)).size, 12);
+  const rows = [
+    { school: '甲校', title: '转专业实施办法', answer: '每年春季学期3月15日前向教务处提交书面申请表，严禁挂科。', grade: 'A', source_url: TEST_SOURCE_URL, source_date: '2026-02-01' },
+    { school: '甲校', title: '四六级报名通知', answer: '3月20日开放网报，逾期不予受理。', grade: 'A', source_url: TEST_SOURCE_URL, source_date: '2026-03-01' },
+    { school: '甲校', title: '宿舍违章电器管理', answer: '严禁使用大功率吹风机。', grade: 'B', source_url: TEST_SOURCE_URL, source_date: '2025-09-01' }
+  ];
+  const cal = buildSchoolPolicyCalendar({ school: '甲校', rows, currentMonth: 3, completedIds: ['cal-transfer'] });
+  assert.equal(cal.total, 19);
+  assert.equal(cal.coveredCount, 4);
+  assert.equal(cal.officialCount, 4);
+  assert.equal(cal.officialRate, 21);
+  assert.equal(cal.doneCount, 1);
+  assert.equal(cal.pct, 5);
+  assert.equal(cal.upcomingCount, 4);
+  const missingScholar = cal.items.find(it => it.id === 'cal-scholarship');
+  assert.equal(missingScholar.covered, false);
+  assert.ok(missingScholar.summary.includes('暂未收录') && missingScholar.summary.includes('甲校'));
+});
+
+test('119. 学年政策日历导出 buildPolicyCalendarIcs：跨年推算、-P3D 提醒与转义', () => {
+  assert.deepEqual(buildPolicyCalendarIcs(null), { content: '', eventCount: 0 });
+  const cal = buildSchoolPolicyCalendar({
+    school: '甲校,东区;总部',
+    rows: [{ school: '甲校,东区;总部', title: '转专业', answer: '3月10日前申请。', grade: 'A', source_url: TEST_SOURCE_URL }],
+    currentMonth: 10,
+    completedIds: ['cal-scholarship']
+  });
+  const all = buildPolicyCalendarIcs(cal, { year: 2026, onlyPending: false });
+  assert.equal(all.eventCount, 19);
+  assert.ok(all.content.includes('BEGIN:VCALENDAR') && all.content.includes('TRIGGER:-P3D') && all.content.includes('TZID=Asia/Shanghai'));
+  assert.ok(all.content.includes('20270301T090000'));
+  assert.ok(all.content.includes('甲校\\,东区\\;总部'));
+  const pending = buildPolicyCalendarIcs(cal, { year: 2026, onlyPending: true });
+  assert.equal(pending.eventCount, 18);
+});
+
+test('120. 学年政策日历 Markdown 导出 formatPolicyCalendarMarkdown', () => {
+  assert.equal(formatPolicyCalendarMarkdown(null), '');
+  const cal = buildSchoolPolicyCalendar({
+    school: '乙校',
+    rows: [{ school: '乙校', title: '转专业', answer: '3月10日前申请，严禁跨科造假。', grade: 'A', source_url: TEST_SOURCE_URL }],
+    currentMonth: 3,
+    completedIds: ['cal-transfer']
+  });
+  const md = formatPolicyCalendarMarkdown(cal);
+  assert.ok(md.includes('乙校 · 学年政策日历与防踩坑清单'));
+  assert.ok(md.includes('本月及下月紧迫必办') && md.includes('[x]') && md.includes('[ ]'));
+  assert.ok(md.includes(TEST_SOURCE_URL) && md.includes('暂未收录'));
+});
+
+test('121. v16 主包二次爆破护栏：剥离 7 大非首屏静态依赖与 supabase-extra 顶层引用', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const banned = /action-kit-engine\.js|inspector-drawer\.js|school-switcher\.js|verify-crowd\.js|evidence-animation\.js|policy-calendar-modal\.js|pwa-register\.js/;
+  ['src/main.js', 'src/pages/home.js', 'src/components/nav.js', 'src/components/ai-answer.js', 'src/components/hero-workbench.js', 'src/components/evidence-card.js'].forEach(rel => {
+    const src = fs.readFileSync(path.join(rootDir, rel), 'utf8');
+    const staticImports = src.match(/^import\s+.*$/gm) || [];
+    for (const line of staticImports) {
+      assert.ok(!banned.test(line), `${rel} 仍存在重型静态导入: ${line}`);
+    }
+  });
+  ['src/main.js', 'src/components/ai-answer.js'].forEach(rel => {
+    const src = fs.readFileSync(path.join(rootDir, rel), 'utf8');
+    assert.ok(!/^import .*supabase-extra\.js/m.test(src), `${rel} 仍存在 supabase-extra 顶层静态导入`);
+  });
+  assert.ok(fs.existsSync(path.join(rootDir, 'src/components/inspector-opener.js')));
+  assert.ok(fs.existsSync(path.join(rootDir, 'src/components/school-switcher-opener.js')));
+});
+
+test('122. 全站政策日历 5 处入口与 /calendar 快捷键接线护栏', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  ['src/components/scenario-guide.js', 'src/pages/timetable.js', 'src/pages/me.js', 'src/components/command-palette.js', 'src/pages/discover.js'].forEach(rel => {
+    const txt = fs.readFileSync(path.join(rootDir, rel), 'utf8');
+    assert.ok(txt.includes('policy-calendar-modal.js') && txt.includes('openPolicyCalendarDialog'), `${rel} 未接入政策日历弹窗`);
+  });
+  const mainSrc = fs.readFileSync(path.join(rootDir, 'src/main.js'), 'utf8');
+  assert.ok(mainSrc.includes('/calendar'));
+});
+
+test('123. 离线 PWA Service Worker 与 App 安装护栏', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const swSrc = fs.readFileSync(path.join(rootDir, 'sw.js'), 'utf8');
+  assert.ok(swSrc.includes('wc-shell-v16') && swSrc.includes('SKIP_WAITING') && swSrc.includes('url.origin !== self.location.origin') && swSrc.includes('sw\\.js'));
+  const viteCfg = fs.readFileSync(path.join(rootDir, 'vite.config.js'), 'utf8');
+  assert.ok(viteCfg.includes("'sw.js'"));
+  const manifest = JSON.parse(fs.readFileSync(path.join(rootDir, 'manifest.json'), 'utf8'));
+  assert.ok(Array.isArray(manifest.shortcuts) && manifest.shortcuts.length >= 4);
+  assert.ok(Array.isArray(manifest.icons) && manifest.icons.some(i => i.sizes === '512x512'));
+  assert.equal(typeof initPwaRuntime, 'function');
+  assert.equal(typeof getPwaRuntimeStatus, 'function');
+  assert.equal(typeof promptPwaInstall, 'function');
+  assert.equal(getPwaRuntimeStatus().online, true);
+});
+
+test('124. workspace-backup 扩展往返兼容：policyCalendar 与 roadmapProgress 及旧版备份兼容', () => {
+  assert.equal(POLICY_CALENDAR_BACKUP_KEY, POLICY_CALENDAR_STORAGE_KEY);
+  assert.equal(ROADMAP_DONE_BACKUP_KEY, 'wc-roadmap-done-v16');
+  const store = new Map();
+  const prevLS = globalThis.localStorage;
+  globalThis.localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k)
+  };
+  try {
+    const legacy = parseWorkspaceBackupBundle(JSON.stringify({
+      schema: BACKUP_SCHEMA_VERSION,
+      data: { bookmarks: [], toolHistory: [], timetable: { courses: [] }, archive: [] }
+    }));
+    assert.equal(legacy.ok, true);
+    assert.deepEqual(legacy.bundle.data.policyCalendar, {});
+    assert.deepEqual(legacy.bundle.data.roadmapProgress, {});
+    assert.equal(legacy.counts.policyCalendar, 0);
+    assert.equal(legacy.counts.roadmapProgress, 0);
+
+    const incoming = {
+      schema: BACKUP_SCHEMA_VERSION,
+      data: {
+        bookmarks: [],
+        toolHistory: [],
+        timetable: { courses: [] },
+        archive: [],
+        policyCalendar: { '清华大学': ['cal-transfer', 'cal-cet-spring'] },
+        roadmapProgress: { '清华大学': ['y1-dorm'] }
+      }
+    };
+    const res = restoreWorkspaceBackupBundle(incoming, { merge: true });
+    assert.equal(res.ok, true);
+    assert.equal(res.restored.policyCalendar, 2);
+    assert.equal(res.restored.roadmapProgress, 1);
+    const repacked = buildWorkspaceBackupBundle();
+    assert.equal(repacked.counts.policyCalendar, 2);
+    assert.equal(repacked.counts.roadmapProgress, 1);
+    assert.deepEqual(repacked.data.policyCalendar['清华大学'], ['cal-transfer', 'cal-cet-spring']);
+  } finally {
+    if (prevLS === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = prevLS;
+  }
+});
+
+test('125. 全站证据卡一键引用复制与 hero-demo 键盘无障碍/暂停定格护栏', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const cardSrc = fs.readFileSync(path.join(rootDir, 'src/components/evidence-card.js'), 'utf8');
+  assert.ok(cardSrc.includes('data-copy-cite') && cardSrc.includes('formatAnswerCitationMarkdown'));
+  const demoSrc = fs.readFileSync(path.join(rootDir, 'src/components/hero-demo.js'), 'utf8');
+  assert.ok(demoSrc.includes('demoPauseBtn') && demoSrc.includes('ArrowRight') && demoSrc.includes('ArrowLeft') && demoSrc.includes('Home') && demoSrc.includes('End'));
+});
+
+test('126. 四年路线图进度持久化与 v16 政策日历 CSS 类名护栏', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const sgSrc = fs.readFileSync(path.join(rootDir, 'src/components/scenario-guide.js'), 'utf8');
+  assert.ok(sgSrc.includes('wc-roadmap-done-v16') && sgSrc.includes('data-rm-done') && sgSrc.includes('rmStageDoneMeta') && sgSrc.includes('rmOpenCalendarBtn'));
+  const css = fs.readFileSync(path.join(rootDir, 'src/styles/components.css'), 'utf8');
+  assert.ok(css.includes('.pc-shell') && css.includes('.pc-event-card') && css.includes('.pc-progress-fill') && css.includes('.rm-node-check') && css.includes('.me-pwa-card'));
+});
+
+test('127. native-bridge 平台检测、Base64 编码与原生文件/打印/外链桥接', () => {
+  assert.equal(getNativePlatform(), 'web');
+  assert.equal(isNativeApp(), false);
+  assert.equal(getNativeInfo().label, 'Web 浏览器');
+  const txtB64 = encodeContentToBase64('智识校园 ICS');
+  assert.equal(Buffer.from(txtB64, 'base64').toString('utf8'), '智识校园 ICS');
+  assert.equal(encodeContentToBase64('data:image/png;base64,QUJD'), 'QUJD');
+
+  const calls = [];
+  const prevWin = globalThis.window;
+  globalThis.window = {
+    WCNative: {
+      getPlatform: () => 'android',
+      getVersion: () => '16.0.0',
+      saveBase64File: (...args) => calls.push(['save', ...args]),
+      printHtml: (...args) => calls.push(['print', ...args]),
+      openExternal: (...args) => calls.push(['open', ...args])
+    }
+  };
+  try {
+    assert.equal(getNativePlatform(), 'android');
+    assert.equal(isNativeApp(), true);
+    assert.equal(getNativeInfo().label, 'Android 原生客户端');
+    assert.equal(tryNativeSaveFile({ filename: 'cal.ics', content: 'BEGIN:VCALENDAR', mimeType: 'text/calendar', share: true }), true);
+    assert.equal(tryNativePrintHtml('研报', '<h1>Hi</h1>'), true);
+    assert.equal(tryNativeOpenExternal('javascript:alert(1)'), false);
+    assert.equal(tryNativeOpenExternal('https://www.tsinghua.edu.cn'), true);
+    assert.equal(calls.length, 3);
+    assert.equal(calls[0][1], 'cal.ics');
+    assert.equal(Buffer.from(calls[0][2], 'base64').toString('utf8'), 'BEGIN:VCALENDAR');
+    assert.equal(calls[1][0], 'print');
+    assert.equal(calls[2][1], 'https://www.tsinghua.edu.cn');
+  } finally {
+    if (prevWin === undefined) delete globalThis.window;
+    else globalThis.window = prevWin;
+  }
+});
+
+test('128. handleNativeBackPress 5 级智能返回键状态机全分支校验', () => {
+  let closedDlg = false;
+  let closedInsp = false;
+  let closedDrawer = false;
+  let navigatedHome = false;
+
+  const r1 = handleNativeBackPress({
+    doc: { querySelectorAll: () => [{ close: () => { closedDlg = true; } }], getElementById: () => null },
+    currentView: 'discover'
+  });
+  assert.deepEqual(r1, { handled: true, action: 'close-dialog' });
+  assert.equal(closedDlg, true);
+
+  const r2 = handleNativeBackPress({
+    doc: { querySelectorAll: () => [], getElementById: (id) => (id === 'wcInspectorBackdrop' ? { remove: () => {} } : null) },
+    currentView: 'discover',
+    onCloseInspector: () => { closedInsp = true; }
+  });
+  assert.deepEqual(r2, { handled: true, action: 'close-inspector' });
+  assert.equal(closedInsp, true);
+
+  const r3 = handleNativeBackPress({
+    doc: {
+      querySelectorAll: () => [],
+      getElementById: (id) => {
+        if (id === 'wcMobileDrawer') return { classList: { contains: (c) => c === 'open', remove: () => {} } };
+        if (id === 'drawerCloseBtn') return { click: () => { closedDrawer = true; } };
+        return null;
+      }
+    },
+    currentView: 'discover'
+  });
+  assert.deepEqual(r3, { handled: true, action: 'close-drawer' });
+  assert.equal(closedDrawer, true);
+
+  const r4 = handleNativeBackPress({
+    doc: { querySelectorAll: () => [], getElementById: () => null },
+    currentView: 'me',
+    onNavigateHome: () => { navigatedHome = true; }
+  });
+  assert.deepEqual(r4, { handled: true, action: 'back-home' });
+  assert.equal(navigatedHome, true);
+
+  const r5 = handleNativeBackPress({
+    doc: { querySelectorAll: () => [], getElementById: () => null },
+    currentView: 'ask'
+  });
+  assert.deepEqual(r5, { handled: false, action: 'exit-candidate' });
+});
+
+test('129. 全站导出/打印/主题与原生桥接接线护栏', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  assert.ok(fs.readFileSync(path.join(rootDir, 'src/lib/format-utils.js'), 'utf8').includes('tryNativeSaveFile'));
+  assert.ok(fs.readFileSync(path.join(rootDir, 'src/lib/share-card.js'), 'utf8').includes('tryNativeSaveFile'));
+  assert.ok(fs.readFileSync(path.join(rootDir, 'src/components/research-report-modal.js'), 'utf8').includes('tryNativePrintHtml'));
+  assert.ok(fs.readFileSync(path.join(rootDir, 'src/pages/me.js'), 'utf8').includes('getNativeInfo'));
+  assert.ok(fs.readFileSync(path.join(rootDir, 'src/lib/pwa-register.js'), 'utf8').includes('if (window.WCNative) return;'));
+  assert.ok(fs.readFileSync(path.join(rootDir, 'src/main.js'), 'utf8').includes('initNativeBridge'));
+});
+
+test('130. Android 与 Windows 原生工程结构与关键能力护栏', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const required = [
+    'apps/android/sync-www.mjs',
+    'apps/android/app/build.gradle',
+    'apps/android/app/src/main/AndroidManifest.xml',
+    'apps/android/app/src/main/java/cn/wisdomcampus/app/MainActivity.java',
+    'apps/android/app/src/main/res/xml/shortcuts.xml',
+    'apps/android/app/src/main/res/xml/file_paths.xml',
+    'apps/desktop/package.json',
+    'apps/desktop/sync-www.mjs',
+    'apps/desktop/preload.js',
+    'apps/desktop/main.js',
+    'apps/desktop/verify-native-ux.js'
+  ];
+  for (const rel of required) {
+    assert.ok(fs.existsSync(path.join(rootDir, rel)), `缺少原生工程关键文件: ${rel}`);
+  }
+  const javaSrc = fs.readFileSync(path.join(rootDir, 'apps/android/app/src/main/java/cn/wisdomcampus/app/MainActivity.java'), 'utf8');
+  assert.ok(javaSrc.includes('WCNative') && javaSrc.includes('saveBase64File') && javaSrc.includes('printHtml') && javaSrc.includes('onShowFileChooser') && javaSrc.includes('OnBackPressedCallback'));
+  const deskSrc = fs.readFileSync(path.join(rootDir, 'apps/desktop/main.js'), 'utf8');
+  assert.ok(deskSrc.includes('wcapp') && deskSrc.includes('printToPDF') && deskSrc.includes('Alt+Shift+W'));
+});
+
+test('131. 移动端原生安全区、防误选与触控回弹 CSS 护栏', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const layoutCss = fs.readFileSync(path.join(rootDir, 'src/styles/layout.css'), 'utf8');
+  assert.ok(layoutCss.includes('env(safe-area-inset-top'));
+  const compCss = fs.readFileSync(path.join(rootDir, 'src/styles/components.css'), 'utf8');
+  assert.ok(compCss.includes('data-native-platform="android"') && compCss.includes('overscroll-behavior-y: contain') && compCss.includes('env(safe-area-inset-bottom'));
 });
 
 console.log(`All ${passed} v10+ Engine tests passed!`);
