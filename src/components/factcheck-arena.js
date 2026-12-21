@@ -1,6 +1,6 @@
 import { inferSimulatorScenario } from '../lib/answer-helpers.js';
 import { appState, bus, esc } from '../lib/bus.js';
-import { FACTCHECK_PRESETS, auditClaimsAgainstCorpus, formatFactCheckMarkdownReport } from '../lib/factcheck-engine.js';
+import { FACTCHECK_PRESETS, auditClaimsAgainstCorpus, buildCalibratedReply, formatFactCheckMarkdownReport } from '../lib/factcheck-engine.js';
 import { fetchTopicSliceFast, searchHandbookAnswers } from '../lib/handbook-db.js';
 import { iconSvg } from '../lib/icons.js';
 import { detectSchools } from '../lib/school-mention.js';
@@ -40,6 +40,7 @@ export function openFactCheckArenaDialog({ initialText = '', initialSchool = '' 
       const renderReport = (report, firstOfficialRow) => {
         const scoreTone = report.trustScore >= 75 ? 'is-safe' : (report.trustScore >= 45 ? 'is-warn' : 'is-danger');
         const crossHit = (report.items || []).find(it => it.status === 'cross_school' && it.officialSchool && it.officialSchool !== report.targetSchool);
+        const calibrated = (report.counts.conflict > 0 || report.counts.crossSchool > 0) ? buildCalibratedReply(report) : { text: '' };
         resultHost.innerHTML = `
           <section class="fc-score-card surface-paper ${scoreTone}"><div class="fc-score-left"><span class="caption-5">本段说法可信度</span> <div class="fc-score-num-row"><strong class="fc-score-val tabular">${report.trustScore}</strong> <span class="caption-4 muted">/ 100</span> </div>
               <span class="caption-4 text-primary"><strong>${esc(report.headline)}</strong></span> </div><div class="fc-score-stats"><div class="fc-stat-pill is-verified"><span>官网证实</span><strong class="tabular">${report.counts.verified}</strong></div>
@@ -56,7 +57,7 @@ export function openFactCheckArenaDialog({ initialText = '', initialSchool = '' 
                         ${esc(it.officialDomain)} ${iconSvg('arrow-up-right', 'xs')}
                       </a>
                     ` : ''}
-                  </div><p class="fc-claim-text ${it.status === 'conflict' ? 'is-struck' : ''}">「${esc(it.claim)}」</p><p class="caption-4 fc-claim-reason">${esc(it.reason)}</p>
+                  </div><p class="fc-claim-text ${it.status === 'conflict' ? 'is-struck' : ''}">「${esc(it.claim)}」</p>${it.numericDiff ? `<div class="fc-num-diff"><span class="fc-num-bad">网传 ${esc(it.numericDiff.claimed)}</span><span aria-hidden="true">→</span><span class="fc-num-ok">官网 ${esc(it.numericDiff.official)}</span></div>` : ''}<p class="caption-4 fc-claim-reason">${esc(it.reason)}</p>
                   ${it.officialQuote ? `
                     <div class="fc-official-box"><div class="row-between">
                         <span class="caption-5 text-primary"><strong>${esc(it.officialSchool)}官网原文</strong>${it.officialDate ? ` · ${esc(it.officialDate)}` : ''}</span>
@@ -64,12 +65,16 @@ export function openFactCheckArenaDialog({ initialText = '', initialSchool = '' 
                   ` : ''}
                 </li>
               `).join('')}
-            </ol></section>
+            </ol></section>${calibrated.text ? `<section class="fc-calibrated-box surface-paper stack-xs"><div class="row-between"><strong class="title-4 text-primary">${iconSvg('check-circle', 'sm')} 去幻觉 · 官网校准版安全答复</strong><button type="button" class="btn primary sm" id="fcCopyCalibratedBtn">${iconSvg('copy', 'sm')} 一键复制发群辟谣</button></div><pre class="caption-4 fc-calibrated-pre">${esc(calibrated.text)}</pre></section>` : ''}
         `;
         resultHost.querySelectorAll('[data-fc-inspect]').forEach(btn => {
           btn.addEventListener('click', () => { const hit = report.items[Number(btn.getAttribute('data-fc-inspect'))]?.row; if (hit) openEvidenceInspector(hit); });
         });
         const onResClick = (id, fn) => resultHost.querySelector(`#${id}`)?.addEventListener('click', fn);
+        onResClick('fcCopyCalibratedBtn', async () => {
+          try { await navigator.clipboard.writeText(calibrated.text); showToast('校准版答复已复制，可直接发群辟谣', 'success'); }
+          catch { showToast('复制失败，请手动选中复制', 'error'); }
+        });
         onResClick('fcRadarBtn', () => { if (!crossHit) return; dlg.close(); bus.emit('navigate', { view: 'discover', tab: 'radar', schoolA: report.targetSchool, schoolB: crossHit.officialSchool }); });
         onResClick('fcPassportPkBtn', () => { if (!crossHit) return; dlg.close(); bus.emit('navigate', 'home'); setTimeout(() => bus.emit('passport:open-pk', { schoolA: report.targetSchool, schoolB: crossHit.officialSchool }), 120); });
         onResClick('fcCopyReportBtn', async () => {
@@ -110,6 +115,7 @@ export function openFactCheckArenaDialog({ initialText = '', initialSchool = '' 
             searchHandbookAnswers(searchQ, {
               school: resolvedSchool,
               strictSchool: true,
+              noFullFallback: true,
               limit: 8
             }).catch(() => []),
             topicNo
@@ -117,6 +123,7 @@ export function openFactCheckArenaDialog({ initialText = '', initialSchool = '' 
               : searchHandbookAnswers(topicKeywords || raw.slice(0, 26), {
                 school: '',
                 strictSchool: false,
+                noFullFallback: true,
                 limit: 24
               }).catch(() => [])
           ]);

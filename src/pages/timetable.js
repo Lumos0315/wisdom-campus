@@ -1,7 +1,7 @@
 import { openConfirmDialog, openSheetDialog, renderEmptyState, showToast } from '../components/feedback.js';
 import { renderCourseCardHtml, renderDialogFooterHtml, renderFormFieldHtml, renderPageHeaderHtml } from '../components/page-ui.js';
-import { esc } from '../lib/bus.js';
-import { readLS, writeLS } from '../lib/format-utils.js';
+import { appState, esc } from '../lib/bus.js';
+import { downloadBlobFile, readLS, sanitizeFilename, writeLS } from '../lib/format-utils.js';
 import { iconSvg } from '../lib/icons.js';
 const TT_PERSIST_KEY = 'wc-v8-tt-persist';
 const TT_DATA_KEY = 'wc-v8-tt-courses';
@@ -102,6 +102,167 @@ export function parseAiCourseJson(content) {
   }
   throw new Error('AI 没有返回可解析的课表结构');
 }
+const PERIOD_FALLBACK = {
+  1: [8 * 60, 8 * 60 + 45],
+  2: [8 * 60 + 55, 9 * 60 + 40],
+  3: [10 * 60, 10 * 60 + 45],
+  4: [10 * 60 + 55, 11 * 60 + 40],
+  5: [14 * 60, 14 * 60 + 45],
+  6: [14 * 60 + 55, 15 * 60 + 40],
+  7: [16 * 60, 16 * 60 + 45],
+  8: [16 * 60 + 55, 17 * 60 + 40],
+  9: [19 * 60, 19 * 60 + 45],
+  10: [19 * 60 + 55, 20 * 60 + 40],
+  11: [20 * 60 + 50, 21 * 60 + 35]
+};
+export function parseTimeRangeMinutes(slot) {
+  const s = String(slot || '').trim().replace(/：/g, ':').replace(/[–—−~～至到]/g, '-');
+  const m = s.match(/(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})/);
+  if (m) {
+    const sh = Number(m[1]); const sm = Number(m[2]);
+    const eh = Number(m[3]); const em = Number(m[4]);
+    if (sh >= 0 && sh <= 23 && eh >= 0 && eh <= 23 && sm >= 0 && sm <= 59 && em >= 0 && em <= 59) {
+      const startMin = sh * 60 + sm;
+      const endMin = eh * 60 + em;
+      if (endMin > startMin) return { startMin, endMin };
+    }
+    return null;
+  }
+  const pm = s.match(/第?\s*(\d{1,2})\s*-\s*(\d{1,2})\s*节/);
+  if (pm) {
+    const p1 = PERIOD_FALLBACK[Number(pm[1])];
+    const p2 = PERIOD_FALLBACK[Number(pm[2])];
+    if (p1 && p2 && p2[1] > p1[0]) return { startMin: p1[0], endMin: p2[1] };
+  }
+  return null;
+}
+export function detectTimetableConflicts(courses = []) {
+  const list = Array.isArray(courses) ? courses : [];
+  const conflictIds = new Set();
+  const pairs = [];
+  const reasonsById = new Map();
+  const pushReason = (id, text) => {
+    const key = String(id);
+    if (!reasonsById.has(key)) reasonsById.set(key, []);
+    reasonsById.get(key).push(text);
+  };
+  for (let i = 0; i < list.length; i += 1) {
+    const a = list[i];
+    const rangeA = parseTimeRangeMinutes(a?.slot);
+    if (!rangeA) continue;
+    const weeksA = new Set(Array.isArray(a?.weeks) ? a.weeks.map(Number) : []);
+    for (let j = i + 1; j < list.length; j += 1) {
+      const b = list[j];
+      if (Number(a?.day) !== Number(b?.day)) continue;
+      const rangeB = parseTimeRangeMinutes(b?.slot);
+      if (!rangeB) continue;
+      if (!(rangeA.startMin < rangeB.endMin && rangeB.startMin < rangeA.endMin)) continue;
+      const weeksB = Array.isArray(b?.weeks) ? b.weeks.map(Number) : [];
+      const overlapWeeks = weeksB.filter(w => weeksA.has(w)).sort((x, y) => x - y);
+      if (!overlapWeeks.length) continue;
+      conflictIds.add(String(a.id));
+      conflictIds.add(String(b.id));
+      pairs.push({ a, b, day: Number(a.day), overlapWeeks });
+      pushReason(a.id, `与「${b.name}」在 ${formatWeeks(overlapWeeks)} 重叠`);
+      pushReason(b.id, `与「${a.name}」在 ${formatWeeks(overlapWeeks)} 重叠`);
+    }
+  }
+  return { conflictIds, pairs, reasonsById };
+}
+export function pickNextTodayCourse(courses = [], now = new Date()) {
+  const ref = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
+  const todayDay = ((ref.getDay() + 6) % 7) + 1;
+  const nowMin = ref.getHours() * 60 + ref.getMinutes();
+  const todayList = (Array.isArray(courses) ? courses : []).filter(c => Number(c?.day) === todayDay);
+  if (!todayList.length) return { status: 'none', course: null, day: todayDay };
+  const timed = todayList
+    .map(c => ({ course: c, range: parseTimeRangeMinutes(c.slot) }))
+    .filter(x => x.range)
+    .sort((x, y) => x.range.startMin - y.range.startMin);
+  if (!timed.length) return { status: 'pending', course: todayList[0], day: todayDay };
+  const ongoing = timed.find(x => x.range.startMin <= nowMin && nowMin < x.range.endMin);
+  if (ongoing) return { status: 'ongoing', course: ongoing.course, remainingMin: ongoing.range.endMin - nowMin, day: todayDay };
+  const upcoming = timed.find(x => x.range.startMin > nowMin);
+  if (upcoming) return { status: 'upcoming', course: upcoming.course, inMin: upcoming.range.startMin - nowMin, day: todayDay };
+  return { status: 'done', course: timed[timed.length - 1].course, day: todayDay };
+}
+function pad2(n) { return String(n).padStart(2, '0'); }
+function escapeIcsText(val = '') {
+  return String(val || '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/;/g, '\\;').replace(/,/g, '\\,');
+}
+function defaultMondayIso(ref = new Date()) {
+  const d = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate());
+  const offset = (d.getDay() + 6) % 7;
+  d.setDate(d.getDate() - offset);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+function formatIcsLocalStamp(dateObj, hour, minute) {
+  return `${dateObj.getFullYear()}${pad2(dateObj.getMonth() + 1)}${pad2(dateObj.getDate())}T${pad2(hour)}${pad2(minute)}00`;
+}
+export function buildTimetableIcs(courses = [], { semesterStart = '', school = '' } = {}) {
+  const list = Array.isArray(courses) ? courses : [];
+  let startDate;
+  const sm = String(semesterStart || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (sm) startDate = new Date(Number(sm[1]), Number(sm[2]) - 1, Number(sm[3]));
+  else {
+    const def = defaultMondayIso().split('-').map(Number);
+    startDate = new Date(def[0], def[1] - 1, def[2]);
+  }
+  const now = new Date();
+  const dtStamp = `${now.getUTCFullYear()}${pad2(now.getUTCMonth() + 1)}${pad2(now.getUTCDate())}T${pad2(now.getUTCHours())}${pad2(now.getUTCMinutes())}${pad2(now.getUTCSeconds())}Z`;
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//WisdomCampus//SmartTimetable//ZH',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+    `X-WR-CALNAME:${escapeIcsText(school ? `${school}课表` : '智识校园课表')}`,
+    'X-WR-TIMEZONE:Asia/Shanghai',
+    'BEGIN:VTIMEZONE',
+    'TZID:Asia/Shanghai',
+    'BEGIN:STANDARD',
+    'DTSTART:19700101T000000',
+    'TZOFFSETFROM:+0800',
+    'TZOFFSETTO:+0800',
+    'TZNAME:CST',
+    'END:STANDARD',
+    'END:VTIMEZONE'
+  ];
+  let eventCount = 0;
+  for (const c of list) {
+    const range = parseTimeRangeMinutes(c?.slot);
+    if (!range) continue;
+    const dayOffset = Math.max(1, Math.min(7, Number(c?.day) || 1)) - 1;
+    const weeks = [...new Set((Array.isArray(c?.weeks) ? c.weeks : []).map(Number).filter(w => w >= 1 && w <= 30))].sort((a, b) => a - b);
+    const sh = Math.floor(range.startMin / 60); const smin = range.startMin % 60;
+    const eh = Math.floor(range.endMin / 60); const emin = range.endMin % 60;
+    const weeksLabel = formatWeeks(weeks);
+    for (const wk of weeks) {
+      const evDate = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate());
+      evDate.setDate(evDate.getDate() + (wk - 1) * 7 + dayOffset);
+      const uid = `wc-${String(c.id || 'course').replace(/[^a-zA-Z0-9_-]/g, '')}-w${wk}-d${dayOffset + 1}@wisdomcampus`;
+      lines.push(
+        'BEGIN:VEVENT',
+        `UID:${uid}`,
+        `DTSTAMP:${dtStamp}`,
+        `DTSTART;TZID=Asia/Shanghai:${formatIcsLocalStamp(evDate, sh, smin)}`,
+        `DTEND;TZID=Asia/Shanghai:${formatIcsLocalStamp(evDate, eh, emin)}`,
+        `SUMMARY:${escapeIcsText(c.name || '未命名课程')}`,
+        `LOCATION:${escapeIcsText(c.room || '教室待定')}`,
+        `DESCRIPTION:${escapeIcsText(`${school ? `${school} · ` : ''}第 ${wk} 周（${weeksLabel}）· 教室：${c.room || '待定'}`)}`,
+        'BEGIN:VALARM',
+        'TRIGGER:-PT15M',
+        'ACTION:DISPLAY',
+        `DESCRIPTION:${escapeIcsText(`上课提醒：${c.name || '课程'}（${c.room || '教室待定'}）`)}`,
+        'END:VALARM',
+        'END:VEVENT'
+      );
+      eventCount += 1;
+    }
+  }
+  lines.push('END:VCALENDAR');
+  return { content: `${lines.join('\r\n')}\r\n`, eventCount };
+}
 function drawScaledJpeg(src, w, h, maxDim) {
   const scale = Math.min(1, maxDim / Math.max(w || 1, h || 1));
   const canvas = document.createElement('canvas');
@@ -152,25 +313,49 @@ export function renderTimetablePage(host) {
       kicker: '隐私优先 · 默认仅内存运行',
       title: '智能课表',
       headingId: 'timetableHeading',
-      subtitleHtml: '<p class="body-6 muted mt-xs">支持任意周次（1-2 周、5-7 周、单双周、集中短课）与截图识别导入；点击课程卡片可编辑，勾选暂存后才写入本机。</p>',
-      actionsHtml: `<button type="button" class="btn ghost sm" id="ttSampleBtn">载入示例课表</button> <button type="button" class="btn ghost sm" id="ttClearBtn" hidden>清空课表</button> <button type="button" class="btn ghost sm" id="ttImportBtn">${iconSvg('sparkles', 'sm')} 从课表截图导入</button> <button type="button" class="btn primary sm" id="ttAddBtn">${iconSvg('plus', 'sm')} 添加课程</button>`
+      subtitleHtml: '<p class="body-6 muted mt-xs">支持任意周次、自动时间冲突检测、导入手机日历 (.ics)、JSON 备份恢复及截图粘贴识别；勾选暂存后才写入本机。</p>',
+      actionsHtml: `<button type="button" class="btn ghost sm" id="ttSampleBtn">载入示例课表</button> <button type="button" class="btn ghost sm" id="ttBackupBtn">${iconSvg('file-text', 'sm')} 备份/恢复</button> <button type="button" class="btn ghost sm" id="ttExportIcsBtn">${iconSvg('calendar', 'sm')} 导出日历 .ics</button> <button type="button" class="btn ghost sm" id="ttClearBtn" hidden>清空课表</button> <button type="button" class="btn ghost sm" id="ttImportBtn">${iconSvg('sparkles', 'sm')} 截图导入</button> <button type="button" class="btn primary sm" id="ttAddBtn">${iconSvg('plus', 'sm')} 添加课程</button>`
     })}<div class="wc-card row-between"><div class="row-wrap">
             <label class="caption-3 text-primary" for="ttWeekSelect"><strong>查看周次</strong></label> <select id="ttWeekSelect" class="field" style="width:auto;min-height:36px;padding:4px 12px;"><option value="all">全部周</option>
               ${Array.from({ length: 20 }, (_, i) => i + 1).map(w => `<option value="${w}">第 ${w} 周</option>`).join('')}
             </select><span class="caption-5">选中具体周次后，仅展示该周有排课的课程</span> </div><label class="row-sm caption-3" style="cursor:pointer;"><input type="checkbox" id="ttPersistChk" ${persist ? 'checked' : ''}> 保存在本机浏览器（取消立即清除）
-          </label> </div><div id="ttNextSlot"></div><div id="ttGridSlot"></div></div></div>
+          </label> </div><div id="ttConflictBanner"></div><div id="ttNextSlot"></div><div id="ttGridSlot"></div></div></div>
   `;
   const renderGrid = () => {
     const clearBtn = host.querySelector('#ttClearBtn');
     if (clearBtn) clearBtn.hidden = !memoryTimetable.length;
     const shown = filterCoursesByWeek(memoryTimetable, activeWeek);
-    const todayList = shown.filter(c => c.day === todayIdx);
+    const conflicts = detectTimetableConflicts(shown);
+    const conflictBanner = host.querySelector('#ttConflictBanner');
+    if (conflictBanner) {
+      if (conflicts.pairs.length) {
+        const preview = conflicts.pairs.slice(0, 3).map(p => `<li><strong>${DAYS[p.day - 1]}</strong>：「${esc(p.a.name)}」(${esc(p.a.slot)}) 与「${esc(p.b.name)}」(${esc(p.b.slot)}) 在 ${esc(formatWeeks(p.overlapWeeks))} 时间重叠</li>`).join('');
+        conflictBanner.innerHTML = `<div class="tt-conflict-banner stack-xs" role="alert"><div class="row-between"><strong class="caption-3 text-accent">${iconSvg('warning', 'sm')} 检测到 ${conflicts.pairs.length} 处课程时间冲突</strong><span class="caption-5">点击红色描边卡片即可调整时间或周次</span></div><ul class="tt-conflict-list caption-4">${preview}</ul></div>`;
+      } else {
+        conflictBanner.innerHTML = '';
+      }
+    }
+    const nextState = pickNextTodayCourse(shown, new Date());
     const nextSlot = host.querySelector('#ttNextSlot');
-    nextSlot.innerHTML = todayList.length
-      ? `<div class="surface-paper row-between">
-          <span class="caption-3 text-accent">${iconSvg('clock', 'sm')} 今日课程 · ${DAYS[todayIdx - 1]}</span> <strong class="title-3">${esc(todayList[0].name)} · ${esc(todayList[0].slot)} · ${esc(todayList[0].room)}</strong>
-        </div>`
-      : '';
+    if (nextSlot) {
+      if (nextState.status === 'ongoing') {
+        const c = nextState.course;
+        nextSlot.innerHTML = `<div class="surface-paper row-between tt-status-card is-ongoing"><span class="caption-3 text-accent">${iconSvg('clock', 'sm')} 正在上课 · 距下课约 ${nextState.remainingMin} 分钟</span> <strong class="title-3">${esc(c.name)} · ${esc(c.slot)} · ${esc(c.room)}</strong></div>`;
+      } else if (nextState.status === 'upcoming') {
+        const c = nextState.course;
+        const waitText = nextState.inMin >= 60 ? `${Math.floor(nextState.inMin / 60)} 小时 ${nextState.inMin % 60} 分钟后` : `${nextState.inMin} 分钟后`;
+        nextSlot.innerHTML = `<div class="surface-paper row-between tt-status-card"><span class="caption-3 text-accent">${iconSvg('clock', 'sm')} 下一节 · ${waitText}开始（${DAYS[todayIdx - 1]}）</span> <strong class="title-3">${esc(c.name)} · ${esc(c.slot)} · ${esc(c.room)}</strong></div>`;
+      } else if (nextState.status === 'done') {
+        nextSlot.innerHTML = `<div class="surface-paper row-between tt-status-card"><span class="caption-3 text-primary">${iconSvg('check-circle', 'sm')} 今日课程已全部结束</span> <span class="caption-4 muted">最后一节：${esc(nextState.course.name)}（${esc(nextState.course.slot)}）</span></div>`;
+      } else if (nextState.status === 'pending') {
+        const c = nextState.course;
+        nextSlot.innerHTML = `<div class="surface-paper row-between tt-status-card"><span class="caption-3 text-accent">${iconSvg('clock', 'sm')} 今日课程 · ${DAYS[todayIdx - 1]}</span> <strong class="title-3">${esc(c.name)} · ${esc(c.slot)} · ${esc(c.room)}</strong></div>`;
+      } else if (shown.length) {
+        nextSlot.innerHTML = `<div class="surface-paper row-between tt-status-card"><span class="caption-3 muted">${iconSvg('calendar', 'sm')} ${DAYS[todayIdx - 1]}暂无排课</span> <span class="caption-4 muted">可提前核对明日课程或导出手机日历提醒</span></div>`;
+      } else {
+        nextSlot.innerHTML = '';
+      }
+    }
     const gridSlot = host.querySelector('#ttGridSlot');
     if (!shown.length) {
       gridSlot.innerHTML = renderEmptyState({
@@ -178,7 +363,7 @@ export function renderTimetablePage(host) {
         title: memoryTimetable.length ? `第 ${activeWeek} 周没有排课` : '课表还是空的',
         desc: memoryTimetable.length
           ? '切换回「全部周」或其他周次查看完整课表。'
-          : '点击「从课表截图导入」一键识别，或先载入示例课表体验。',
+          : '点击「截图导入」一键识别（支持直接粘贴截图），或先载入示例课表体验。',
         actionLabel: memoryTimetable.length ? '查看全部周' : '载入示例课表',
         actionId: 'ttEmptyActionBtn'
       });
@@ -201,12 +386,20 @@ export function renderTimetablePage(host) {
       <div class="tt-week-grid">
         ${DAYS.map((dName, i) => {
           const dayNum = i + 1;
-          const cols = shown.filter(c => c.day === dayNum);
+          const cols = shown.filter(c => c.day === dayNum).sort((a, b) => {
+            const ra = parseTimeRangeMinutes(a.slot)?.startMin ?? 9999;
+            const rb = parseTimeRangeMinutes(b.slot)?.startMin ?? 9999;
+            return ra - rb;
+          });
           return `
             <div class="tt-day-col ${dayNum === todayIdx ? 'is-today' : ''}"><div class="row-between"><strong class="title-4">${dName}</strong>
                 ${dayNum === todayIdx ? `<span class="caption-5 text-accent"><strong>今天</strong></span>` : ''}
               </div>
-              ${cols.map(c => renderCourseCardHtml(c, { weeksText: formatWeeks(c.weeks) })).join('') || `<span class="caption-5" style="padding:8px 0;">无排课</span>`}
+              ${cols.map(c => renderCourseCardHtml(c, {
+                weeksText: formatWeeks(c.weeks),
+                isConflict: conflicts.conflictIds.has(String(c.id)),
+                conflictText: (conflicts.reasonsById.get(String(c.id)) || []).join('；')
+              })).join('') || `<span class="caption-5" style="padding:8px 0;">无排课</span>`}
             </div>
           `;
         }).join('')}
@@ -295,6 +488,70 @@ export function renderTimetablePage(host) {
     renderGrid();
   });
   host.querySelector('#ttAddBtn').addEventListener('click', () => openCourseDialog());
+  host.querySelector('#ttExportIcsBtn')?.addEventListener('click', () => {
+    if (!memoryTimetable.length) { showToast('请先添加或载入课程再导出日历', 'info'); return; }
+    const defMonday = defaultMondayIso();
+    openSheetDialog({
+      id: 'wcTtIcsDlg',
+      title: '导出手机日历 (.ics)',
+      bodyHtml: `<div class="stack-sm"><div class="community-notice-bar"><span>生成的 <code>.ics</code> 文件遵循 RFC 5545 标准，内含提前 15 分钟上课提醒，可直接导入苹果日历、Google 日历、华为/小米日历。</span></div>${renderFormFieldHtml({ id: 'ttSemesterStart', label: '本学期第 1 周周一日期', type: 'date', value: defMonday })}<div class="caption-4 muted" id="ttIcsPreviewMeta"></div></div>`,
+      footerHtml: renderDialogFooterHtml({ submitId: 'ttIcsDlBtn', submitLabel: '下载 .ics 日历文件', submitIcon: 'download' }),
+      onMount(dlg) {
+        const dateEl = dlg.querySelector('#ttSemesterStart');
+        const metaEl = dlg.querySelector('#ttIcsPreviewMeta');
+        const updateMeta = () => {
+          const { eventCount } = buildTimetableIcs(memoryTimetable, { semesterStart: dateEl.value || defMonday, school: appState.school || '' });
+          if (metaEl) metaEl.textContent = `当前 ${memoryTimetable.length} 门课，将生成 ${eventCount} 条带提醒的日历日程（无法解析具体时间的“待定”课程会自动跳过）。`;
+        };
+        dateEl?.addEventListener('change', updateMeta);
+        updateMeta();
+        dlg.querySelector('#ttIcsDlBtn')?.addEventListener('click', () => {
+          const { content, eventCount } = buildTimetableIcs(memoryTimetable, { semesterStart: dateEl.value || defMonday, school: appState.school || '' });
+          if (!eventCount) { showToast('没有含具体上课时间的课程可导出', 'error'); return; }
+          const fname = `${sanitizeFilename(appState.school || '智慧校园', '校园')}-课表-${dateEl.value || defMonday}.ics`;
+          downloadBlobFile(fname, content, 'text/calendar;charset=utf-8');
+          dlg.close();
+          showToast(`已导出 ${eventCount} 条日程至 ${fname}`, 'success', 4000);
+        });
+      }
+    });
+  });
+  host.querySelector('#ttBackupBtn')?.addEventListener('click', () => {
+    openSheetDialog({
+      id: 'wcTtBackupDlg',
+      title: '课表 JSON 备份与恢复',
+      bodyHtml: `<div class="stack-sm"><p class="caption-4 muted">课表默认仅保存在本机内存或浏览器，建议换设备前导出 JSON 备份；所有读写均在本地完成，不上传服务器。</p><div class="row-wrap"><button type="button" class="btn primary sm" id="ttJsonExportBtn">${iconSvg('download', 'sm')} 导出当前课表 (${memoryTimetable.length} 门)</button></div><div class="pt-sm border-t stack-xs"><label class="caption-3" for="ttJsonFileInput"><strong>从 JSON 备份恢复</strong></label><input type="file" id="ttJsonFileInput" accept=".json,application/json" class="field"><label class="row-sm caption-4"><input type="checkbox" id="ttJsonReplaceChk"> 覆盖当前全部课程（默认追加合并）</label><div id="ttJsonStatus" class="caption-4 muted"></div></div></div>`,
+      footerHtml: renderDialogFooterHtml({ cancelLabel: '关闭' }),
+      onMount(dlg) {
+        dlg.querySelector('#ttJsonExportBtn')?.addEventListener('click', () => {
+          if (!memoryTimetable.length) { showToast('课表为空，暂无内容可备份', 'info'); return; }
+          const payload = JSON.stringify({ version: 'v13', school: appState.school || '', exportedAt: new Date().toISOString(), courses: memoryTimetable }, null, 2);
+          const fname = `${sanitizeFilename(appState.school || '课表', '课表')}-备份.json`;
+          downloadBlobFile(fname, payload, 'application/json;charset=utf-8');
+          showToast(`已下载备份 ${fname}`, 'success');
+        });
+        const statusEl = dlg.querySelector('#ttJsonStatus');
+        dlg.querySelector('#ttJsonFileInput')?.addEventListener('change', async (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          try {
+            const parsed = JSON.parse(await file.text());
+            const list = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.courses) ? parsed.courses : null);
+            if (!list || !list.length) throw new Error('JSON 中未找到有效 courses 数组');
+            const normalized = list.map(normalizeCourse);
+            const replace = Boolean(dlg.querySelector('#ttJsonReplaceChk')?.checked);
+            memoryTimetable = replace ? normalized : [...memoryTimetable, ...normalized];
+            syncStorage();
+            renderGrid();
+            dlg.close();
+            showToast(`已${replace ? '恢复' : '追加导入'} ${normalized.length} 门课程`, 'success');
+          } catch (err) {
+            if (statusEl) { statusEl.textContent = err?.message || 'JSON 文件格式不正确'; statusEl.className = 'caption-4 text-danger'; }
+          }
+        });
+      }
+    });
+  });
   host.querySelector('#ttClearBtn')?.addEventListener('click', () => {
     if (!memoryTimetable.length) return;
     openConfirmDialog({
@@ -317,7 +574,7 @@ export function renderTimetablePage(host) {
       id: 'wcTtImportDlg',
       title: '从课表截图导入（AI 视觉识别）',
       bodyHtml: `
-        <div class="stack-sm"><div class="community-notice-bar"><span>截图只用于本次识别，不会保存到服务器。导入前请逐条核对周次，尤其是只上 1–2 周的短课。</span> </div><input type="file" id="ttShotInput" accept="image/*" class="field"><div id="ttShotPreview" style="display:none;border:1px solid var(--border);border-radius:var(--radius-sm);overflow:hidden;max-height:240px;">
+        <div class="stack-sm"><div class="community-notice-bar"><span>截图只用于本次识别，不会保存到服务器。支持选择图片文件，或直接在此弹窗按 <kbd>Ctrl+V</kbd> 粘贴截图。</span> </div><input type="file" id="ttShotInput" accept="image/*" class="field"><div id="ttShotPreview" style="display:none;border:1px solid var(--border);border-radius:var(--radius-sm);overflow:hidden;max-height:240px;">
             <img id="ttShotImg" style="width:100%;height:auto;display:block;" alt="课表截图预览"></div><div id="ttImportStatus" class="caption-4"></div><div id="ttImportDraft"></div></div>
       `,
       footerHtml: renderDialogFooterHtml({ cancelLabel: '关闭', submitId: 'ttRecognizeBtn', submitLabel: '开始识别', submitIcon: 'sparkles', submitDisabled: true }),
@@ -331,8 +588,7 @@ export function renderTimetablePage(host) {
         let dataUrl = '';
         let draft = [];
         const setStatus = (text, isError = false) => { statusEl.textContent = text || ''; statusEl.className = isError ? 'caption-4 text-danger' : 'caption-4'; };
-        fileEl.addEventListener('change', async () => {
-          const file = fileEl.files?.[0];
+        const loadShotFile = async (file, sourceLabel = '截图') => {
           if (!file) return;
           try {
             dataUrl = await readCompressedImageDataUrl(file, 1600);
@@ -340,8 +596,16 @@ export function renderTimetablePage(host) {
             preview.style.display = 'block';
             recognizeBtn.disabled = false;
             draftEl.innerHTML = '';
-            setStatus('截图已就绪，点击「开始识别」。');
+            setStatus(`${sourceLabel}已就绪，点击「开始识别」。`);
           } catch { setStatus('图片读取失败，请换一张 JPG/PNG 截图。', true); }
+        };
+        fileEl.addEventListener('change', () => loadShotFile(fileEl.files?.[0], '截图'));
+        dlg.addEventListener('paste', (e) => {
+          const items = Array.from(e.clipboardData?.items || []);
+          const imgItem = items.find(it => it.type && it.type.startsWith('image/'));
+          if (!imgItem) return;
+          const blob = imgItem.getAsFile();
+          if (blob) { e.preventDefault(); loadShotFile(blob, '剪贴板截图'); }
         });
 
         recognizeBtn.addEventListener('click', async () => {

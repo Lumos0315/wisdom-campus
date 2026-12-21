@@ -1,13 +1,8 @@
 import { fmtCount, getMetrics } from './data/metrics.js';
 import { esc } from './lib/bus.js';
+import { downloadBlobFile, readLS } from './lib/format-utils.js';
 import { fetchLast7dQueryStats } from './lib/supabase-extra.js';
 import { mountSubpageChrome } from './subpage-shell.js';
-function readLS(k, fb) {
-  try {
-    const v = JSON.parse(localStorage.getItem(k) || 'null');
-    return v == null ? fb : v;
-  } catch { return fb; }
-}
 async function initTransparencyPage() {
   const metricsPromise = mountSubpageChrome({ active: 'transparency' });
   const updatedEl = document.getElementById('tpUpdated');
@@ -83,10 +78,13 @@ async function initTransparencyPage() {
   if (logsEl) {
     const corrs = readLS('wc-v85-corrections', []);
     const myVotes = readLS('wc-v85-my-votes', {});
+    const bookmarks = readLS('wc-bookmarks-v12', []);
     const voteKeys = Object.keys(myVotes || {});
-    if (!corrs.length && !voteKeys.length) {
+    const bmCount = Array.isArray(bookmarks) ? bookmarks.length : 0;
+    const exportBarHtml = `<div class="row-between" style="margin-bottom:10px;"><span class="caption-4">本机审计概览：核验投票 <strong class="mono">${voteKeys.length}</strong> 次 · 纠错提交 <strong class="mono">${corrs.length}</strong> 条 · 校规笔记 <strong class="mono">${bmCount}</strong> 条</span><button type="button" class="btn ghost sm" id="tpExportAuditBtn">导出本机审计日志 JSON</button></div>`;
+    if (!corrs.length && !voteKeys.length && !bmCount) {
       logsEl.innerHTML = `
-        <div class="wc-empty"><strong class="title-3">当前本机还没有核验或纠错记录</strong> <p class="body-6 muted">在站内任意证据卡片点击「核对准确」或提交「纠错」后，这里会实时显示你的可追溯记录。</p><a class="btn primary sm" href="../">回到首页去查一条规定</a> </div>
+        <div class="wc-empty"><strong class="title-3">当前本机还没有核验或纠错记录</strong> <p class="body-6 muted">在站内任意证据卡片点击「核对准确」「收藏」或提交「纠错」后，这里会实时显示你的可追溯记录。</p><a class="btn primary sm" href="../">回到首页去查一条规定</a> </div>
       `;
     } else {
       const corrStatusLabel = (s) => {
@@ -106,7 +104,7 @@ async function initTransparencyPage() {
           meta: '已保存在本机'
         }))
       ];
-      logsEl.innerHTML = `
+      logsEl.innerHTML = `${exportBarHtml}
         <div style="display:flex;flex-direction:column;gap:8px;">
           ${rows.map(r => `
             <div style="padding:12px 16px;border-radius:var(--radius-md);border:1px solid var(--border);background:var(--bg-canvas);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><span class="badge accent">${esc(r.tag)}</span>
@@ -114,6 +112,10 @@ async function initTransparencyPage() {
           `).join('')}
         </div>
       `;
+      logsEl.querySelector('#tpExportAuditBtn')?.addEventListener('click', () => {
+        const payload = JSON.stringify({ exportedAt: new Date().toISOString(), corrections: corrs, votes: myVotes, bookmarkCount: bmCount }, null, 2);
+        downloadBlobFile(`WisdomCampus-本机审计日志-${new Date().toISOString().slice(0, 10)}.json`, payload, 'application/json;charset=utf-8');
+      });
     }
   }
 }

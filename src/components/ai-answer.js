@@ -20,9 +20,12 @@ import { formatDateTime } from '../lib/format-utils.js';
 import {
   buildGroundedDraft,
   buildRefusalHelpDraft,
+  buildRelatedFollowUpQuestions,
   buildResultEvidenceChainStates,
   cleanAiLeadText,
+  extractAnswerKeyBadges,
   formatAiEnhancementError,
+  formatAnswerCitationMarkdown,
   inferSimulatorScenario,
   parseAiEnhancementPayload,
   renderQuerySchoolText,
@@ -242,12 +245,21 @@ export function mountAskWorkspace(container) {
               ${archiveMeta ? `<p class="caption-4">保存于 <span class="mono">${esc(formatDateTime(archiveMeta.updatedAt || archiveMeta.createdAt))}</span>，学校规定可能已更新。</p>` : ''}
               ${isSampleSchool ? renderSampleSchoolNotice(displaySchoolTag) : ''}
               ${onlyOneInSchool ? `<p class="caption-3 text-accent">注：该校目前只找到 1 条对应出处，这里不混入外校规定。</p>` : ''}
+              ${(() => {
+                const keyBadges = extractAnswerKeyBadges(primaryRow, leadText);
+                if (!keyBadges.length) return '';
+                return `<div class="ask-key-badges" id="askKeyBadges" aria-label="校规核心速览">${keyBadges.map(b => `<span class="ask-key-badge is-${esc(b.kind)}"><strong>${esc(b.label)}：</strong>${esc(b.value)}</span>`).join('')}</div>`;
+              })()}
               <p class="article-lead" id="aiTypewriterLead">${leadHtml}</p><div id="askAiEnhanceBar" class="ask-ai-bar" hidden></div>
               ${renderScheduleHitBox(scheduleHit)}
               ${buildStepsDisclosureHtml(steps, primaryRow, isMobile)}
               <footer class="article-foot"><span class="caption-5">${esc(viaText || '依据学校公开原文整理 · 已存入本机历史')}</span> <div class="row-wrap"><button type="button" class="btn primary sm" id="askActionKitBtn">${iconSvg('check-circle', 'sm')} 按此校规生成办事包</button>
-                  <button type="button" class="btn ghost sm" id="askSimulateBtn">${iconSvg('sliders', 'sm')} 测测我符不符合</button> <button type="button" class="btn ghost sm" id="askFactCheckBtn">${iconSvg('shield-check', 'sm')} 照妖镜验真</button> <button type="button" class="btn ghost sm" id="askShareCardBtn">${iconSvg('download', 'sm')} 生成批注图</button> <button type="button" class="btn ghost sm" id="askCopyLinkBtn">${iconSvg('copy', 'sm')} 复制链接</button>
-                  <button type="button" class="btn ghost sm" id="askSettleForumBtn">${iconSvg('plus', 'sm')} 存成学长经验</button> </div></footer></div><aside class="article-margin-col" aria-label="官网出处批注"><div class="article-margin-top"><div class="stack-xs min-w-0"><span class="caption-3 text-primary"><strong>官网出处批注</strong></span>
+                  <button type="button" class="btn ghost sm" id="askSimulateBtn">${iconSvg('sliders', 'sm')} 测测我符不符合</button> <button type="button" class="btn ghost sm" id="askFactCheckBtn">${iconSvg('shield-check', 'sm')} 照妖镜验真</button> <button type="button" class="btn ghost sm" id="askShareCardBtn">${iconSvg('download', 'sm')} 生成批注图</button> <button type="button" class="btn ghost sm" id="askCopyCiteBtn">${iconSvg('file-text', 'sm')} 复制带出处摘要</button> <button type="button" class="btn ghost sm" id="askCopyLinkBtn">${iconSvg('copy', 'sm')} 复制链接</button>
+                  <button type="button" class="btn ghost sm" id="askSettleForumBtn">${iconSvg('plus', 'sm')} 存成学长经验</button> </div></footer>${(() => {
+                const followUps = buildRelatedFollowUpQuestions({ school: isSampleSchool ? '' : displaySchoolTag, topicLabel: topicLabel || primaryRow?.title || '', query: displayQ, row: primaryRow });
+                if (!followUps.length) return '';
+                return `<div class="ask-followup-bar" id="askFollowUpBar"><span class="caption-5 shrink-0">顺手再查：</span><div class="row-wrap">${followUps.map(f => `<button type="button" class="wc-filter-chip" data-followup-q="${esc(f.query)}">${esc(f.label)} ${iconSvg('arrow-right', 'xs')}</button>`).join('')}</div></div>`;
+              })()}</div><aside class="article-margin-col" aria-label="官网出处批注"><div class="article-margin-top"><div class="stack-xs min-w-0"><span class="caption-3 text-primary"><strong>官网出处批注</strong></span>
                   <span class="caption-5">共找到 ${evidenceList.length} 条可核验规定</span> </div>
                 ${renderSeal({ text: primaryBadge.historical ? '历史存档' : (primaryGrade === 'A' ? '官方核验' : '出处可查'), sub: primaryRow?.source_date ? String(primaryRow.source_date).slice(0, 7) : '官网原文', round: true, stampAnim: !archiveMeta })}
               </div><div class="stack-sm" id="articleMarginList">${topSources.map((ev, i) => renderMarginNote({ index: i + 1, row: ev, active: i === 0 })).join('')}</div>
@@ -273,6 +285,10 @@ export function mountAskWorkspace(container) {
         }
       }
     });
+    container.querySelectorAll('[data-followup-q]').forEach(btn => btn.addEventListener('click', () => {
+      const q = btn.getAttribute('data-followup-q');
+      if (q) executeAnswer(q, { skipReverse: true });
+    }));
     container.querySelectorAll('.article-margin-col [data-open-inspector]').forEach(btn => btn.addEventListener('click', () => {
       const hit = evidenceList.find(r => String(r.id) === String(btn.getAttribute('data-open-inspector')));
       if (hit) openEvidenceInspector(hit);
@@ -302,6 +318,11 @@ export function mountAskWorkspace(container) {
         const { exportAnnotationShareCard } = await import('../lib/share-card.js');
         await exportAnnotationShareCard({ mode: 'single', title: displayQ, school: displaySchoolTag, lead: leadText, steps, row: primaryRow, filenameTag: `${displaySchoolTag || '全国'}-${topicLabel || '校规'}` });
       } catch (err) { showToast(err?.message || '生成批注图失败', 'error'); }
+    });
+    onClick('askCopyCiteBtn', async () => {
+      const md = formatAnswerCitationMarkdown({ query: displayQ, school: displaySchoolTag, topicLabel: topicLabel || primaryRow?.title || '', leadText, steps, evidenceList });
+      try { await navigator.clipboard.writeText(md); showToast('已复制带官网出处的 Markdown 摘要', 'success'); }
+      catch { showToast('复制失败，请手动选中复制', 'info'); }
     });
     onClick('askCopyLinkBtn', async () => {
       try { await navigator.clipboard.writeText(window.location.href); showToast('已复制回放链接', 'success'); }

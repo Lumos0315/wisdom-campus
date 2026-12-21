@@ -19,7 +19,7 @@ export const ROADMAP_STAGES = [
     milestones: [
       { id: 'y2-transfer', month: '春季学期', title: '校内转专业硬性门槛', query: '转专业 条件 绩点', questionNo: 1, simId: 'transfer', risk: '一票否决' },
       { id: 'y2-defer', month: '期末周', title: '生病/冲突缓考申请时限', query: '缓考 申请 医院', questionNo: 15, simId: 'defer', risk: '逾期按旷考' },
-      { id: 'y2-pe', month: '秋季体测', title: '体测免测与保健班流程', query: '体测 免测', questionNo: 33, simId: '', risk: '影响毕业' }
+      { id: 'y2-pe', month: '秋季体测', title: '体测免测与保健班流程', query: '体测 免测', questionNo: 33, simId: 'pe', risk: '影响毕业' }
     ]
   },
   {

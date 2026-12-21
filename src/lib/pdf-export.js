@@ -1,5 +1,6 @@
 import { drawEvidenceChainOnCanvas } from '../components/evidence-chain.js';
 import { APP_VERSION } from '../data/metrics.js';
+import { listBookmarks } from './bookmarks.js';
 import { downloadBlobFile, extractDomain, sanitizeFilename } from './format-utils.js';
 import { fetchHandbookPage, getActiveAnswers, getSchoolCompletenessList } from './handbook-db.js';
 function wrapChineseLines(ctx, text, maxWidth) {
@@ -210,7 +211,8 @@ export async function exportFreshmanPackPdf(schoolName, options = {}) {
     for (const row of items) rawBlocks.push(measureCard(row));
   }
   const { pages, countCards, pageHeight } = paginatePdfBlocks(rawBlocks, PAGE_TOP_Y, PAGE_BOTTOM_LIMIT);
-  const totalPageCount = 2 + pages.length;
+  const bookmarkRows = options.includeBookmarks === false ? [] : listBookmarks().slice(0, 6);
+  const totalPageCount = 2 + pages.length + (bookmarkRows.length ? 1 : 0);
   const lastPageCardCount = pages.length ? countCards(pages[pages.length - 1]) : 0;
   report('render', 32, '正在渲染封面与证据链…');
   {
@@ -303,6 +305,33 @@ export async function exportFreshmanPackPdf(schoolName, options = {}) {
     report('render', 40 + Math.round(((pIdx + 1) / Math.max(1, pages.length)) * 50), `正在渲染第 ${pIdx + 1}/${pages.length} 页…`);
     await yieldToPaint();
   }
+  if (bookmarkRows.length) {
+    const { canvas, ctx } = newPageCanvas();
+    drawHeaderFooter(ctx, 3 + pages.length, totalPageCount);
+    drawText(ctx, 'PERSONAL APPENDIX · 个人校规批注笔记', PAD, 152, ACCENT, `600 22px ${MONO}`);
+    drawText(ctx, '附录 · 我的个人校规批注笔记', PAD, 208, '#1A1A18', `600 40px ${FONT}`);
+    ctx.font = `400 22px ${FONT}`;
+    let ay = drawLines(ctx, wrapChineseLines(ctx, `以下收录你本机收藏并批注的 ${bookmarkRows.length} 条校规（最多展示 6 条），私人批注已完成本地隐私脱敏。`, CONTENT_W), PAD, 252, 32, '#57554E') + 26;
+    for (let i = 0; i < bookmarkRows.length; i += 1) {
+      const bm = bookmarkRows[i];
+      ctx.font = `600 23px ${FONT}`;
+      const titleLines = clampLinesWithEllipsis(ctx, wrapChineseLines(ctx, `0${i + 1} · ${bm.school || '高校'} · ${bm.title || '公开条文'}`, innerW), 2, innerW);
+      ctx.font = `400 20px ${FONT}`;
+      const noteText = bm.note ? `我的批注：${bm.note}` : truncateClean(bm.answer || '（尚未填写个人批注）', 120);
+      const noteLines = clampLinesWithEllipsis(ctx, wrapChineseLines(ctx, noteText, innerW), 3, innerW);
+      const dom = extractDomain(bm.source_url) || bm.source_type || '公开渠道';
+      const boxH = 38 + titleLines.length * 30 + noteLines.length * 28 + 38;
+      if (ay + boxH > PAGE_BOTTOM_LIMIT) break;
+      fillRectBox(ctx, PAD, ay, CONTENT_W, boxH, '#FFFFFF', '#E2E0D8');
+      fillRectBox(ctx, PAD, ay, 8, boxH, bm.note ? ACCENT : '#1A1A18');
+      let ly = drawLines(ctx, titleLines, PAD + 26, ay + 36, 30, '#1A1A18', `600 23px ${FONT}`);
+      ly = drawLines(ctx, noteLines, PAD + 26, ly + 8, 28, bm.note ? '#2E2D29' : '#57554E', `400 20px ${FONT}`);
+      drawText(ctx, `出处：${dom}${bm.source_date ? ` · ${String(bm.source_date).slice(0, 10)}` : ''}`, PAD + 26, ay + boxH - 18, '#6B6A63', `400 18px ${MONO}`);
+      ay += boxH + 18;
+    }
+    commitPage(canvas);
+    await yieldToPaint();
+  }
   const filename = `${sanitizeFilename(targetSchool, '校园')}-新生入学包-WisdomCampus-v${APP_VERSION}.pdf`;
   const pdfBlob = doc.output('blob');
   if (!options.skipSave) {
@@ -310,7 +339,7 @@ export async function exportFreshmanPackPdf(schoolName, options = {}) {
     downloadBlobFile(filename, pdfBlob);
   }
   report('done', 100, '已生成并触发下载');
-  const result = { filename, pages: pageNo, lastPageCardCount, byteLength: pdfBlob?.size || 0, count: renderedCount, effectiveCount, guideCount: renderedCount, summaryText, school: targetSchool, capturedPages };
+  const result = { filename, pages: pageNo, lastPageCardCount, byteLength: pdfBlob?.size || 0, count: renderedCount, effectiveCount, guideCount: renderedCount, bookmarkAppendixCount: bookmarkRows.length, summaryText, school: targetSchool, capturedPages };
   if (typeof window !== 'undefined') {
     window.__WC_LAST_PDF_META__ = {
       filename: result.filename, pages: result.pages, lastPageCardCount: result.lastPageCardCount, byteLength: result.byteLength, effectiveCount: result.effectiveCount, guideCount: result.guideCount,

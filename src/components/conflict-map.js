@@ -1,8 +1,8 @@
-import { loadChinaProvincesGeo } from '../data/city-coords.js';
 import { getMetrics } from '../data/metrics.js';
 import { CONFLICT_CLUSTER_COLORS, MAP_THEME_PALETTE } from '../data/map-palette.js';
 import { inferSimulatorScenario } from '../lib/answer-helpers.js';
 import { appState, bus, esc } from '../lib/bus.js';
+import { getEchartsWithChinaMap } from '../lib/echarts-lite.js';
 import { normalizeGrade } from '../lib/grading.js';
 import { getConflictMapDataset, getTopicSchoolCounts, loadAllHandbookAnswers } from '../lib/handbook-db.js';
 import { filterConflictPoints } from '../lib/handbook-search.js';
@@ -10,17 +10,8 @@ import { iconSvg } from '../lib/icons.js';
 import { renderEvidenceCardHtml, wireEvidenceCards } from './evidence-card.js';
 import { renderEmptyState, showToast } from './feedback.js';
 import { openEvidenceInspector } from './inspector-drawer.js';
-let echartsMod = null;
-let mapRegistered = false;
-async function ensureEchartsWithMap() {
-  if (!echartsMod) echartsMod = await import('echarts');
-  if (!mapRegistered) {
-    const geo = await loadChinaProvincesGeo();
-    echartsMod.registerMap('wc_china_provinces', geo);
-    mapRegistered = true;
-  }
-  return echartsMod;
-}
+import { renderTrafficLight } from './traffic-light.js';
+const ensureEchartsWithMap = () => getEchartsWithChinaMap();
 const PRESET_TOPICS = [
   { label: '四六级报名', query: '44' },
   { label: '夏令营申请', query: '74' },
@@ -47,7 +38,7 @@ export function mountConflictMap(container, initialQuery = '44') {
           ${PRESET_TOPICS.map(p => `
             <button type="button" class="wc-filter-chip" data-preset-q="${esc(p.query)}" aria-pressed="${currentQuery === p.query ? 'true' : 'false'}">${esc(p.label)}</button>
           `).join('')}
-        </div><div id="cmapCoverageNote" class="ev-card-caveat" hidden></div></div><div class="conflict-map-layout"><div class="stack-sm"><div class="map-canvas-box" id="cmapChartEl" role="img" aria-label="全国高校规定分布地图"></div><div class="map-legend-row" id="cmapLegendRow"></div></div><aside class="map-detail-pane" id="cmapDetailPane" aria-label="选中高校规定详情">
+        </div><div id="cmapCoverageNote" class="ev-card-caveat" hidden></div><div class="row-wrap"><input type="search" id="cmapFindSchoolInput" list="cmapSchoolDatalist" class="field" style="min-width:200px;flex:1;" placeholder="在地图上快速搜校定位（如：复旦大学）" aria-label="搜校定位"><datalist id="cmapSchoolDatalist"></datalist><button type="button" class="btn ghost sm" id="cmapResetViewBtn">${iconSvg('refresh', 'xs')} 复位视角</button></div><div class="map-stance-bar" id="cmapStanceBar" role="img" aria-label="各立场高校占比分布" hidden></div></div><div class="conflict-map-layout"><div class="stack-sm"><div class="map-canvas-box" id="cmapChartEl" role="img" aria-label="全国高校规定分布地图"></div><div class="map-legend-row" id="cmapLegendRow"></div></div><aside class="map-detail-pane" id="cmapDetailPane" aria-label="选中高校规定详情">
           <div class="stack-sm" aria-busy="true"><div class="skeleton" style="height:20px;width:52%;"></div><div class="skeleton" style="height:110px;width:100%;"></div><div class="skeleton" style="height:36px;width:70%;"></div></div></aside></div></div>
   `;
   const chartEl = container.querySelector('#cmapChartEl');
@@ -273,6 +264,24 @@ export function mountConflictMap(container, initialQuery = '44') {
         renderDetail(anchorPoint);
       });
     });
+    const stanceBar = container.querySelector('#cmapStanceBar');
+    if (stanceBar) {
+      const totalB = buckets.reduce((sum, b) => sum + (b.count || 0), 0);
+      if (totalB > 0 && buckets.length > 0) {
+        stanceBar.hidden = false;
+        stanceBar.innerHTML = buckets.map((b, i) => {
+          const pct = Math.max(2, Math.round((b.count / totalB) * 100));
+          return `<span class="map-stance-seg" style="width:${pct}%;background:${palette[i % palette.length]};" title="${esc(b.name)}：${b.count} 校（${pct}%）"></span>`;
+        }).join('');
+      } else {
+        stanceBar.hidden = true;
+        stanceBar.innerHTML = '';
+      }
+    }
+    const dl = container.querySelector('#cmapSchoolDatalist');
+    if (dl) {
+      dl.innerHTML = getFilteredPoints().slice(0, 365).map(p => `<option value="${esc(p.school)}"></option>`).join('');
+    }
   };
   const loadTopic = async (query) => {
     currentQuery = query || '44';
@@ -297,6 +306,26 @@ export function mountConflictMap(container, initialQuery = '44') {
     await drawChart();
     renderDetail(anchorPoint);
   };
+  container.querySelector('#cmapFindSchoolInput')?.addEventListener('change', (e) => {
+    const val = String(e.target.value || '').trim();
+    if (!val) return;
+    const found = getFilteredPoints().find(p => p.school === val || p.school.includes(val));
+    if (found) {
+      if (anchorPoint && anchorPoint.school !== found.school) comparePoint = anchorPoint;
+      anchorPoint = found;
+      drawChart();
+      renderDetail(found);
+      showToast(`已定位到「${found.school}」`, 'success', 2000);
+    } else {
+      showToast(`当前议题筛选下未找到「${val}」`, 'info', 2200);
+    }
+  });
+  container.querySelector('#cmapResetViewBtn')?.addEventListener('click', () => {
+    if (chart) {
+      const theme = appState.theme === 'dark' ? MAP_THEME_PALETTE.dark : MAP_THEME_PALETTE.light;
+      chart.setOption({ geo: { ...buildGeoOption(theme), zoom: 1, center: undefined } });
+    }
+  });
   container.querySelector('#cmapSearchForm').addEventListener('submit', (e) => {
     e.preventDefault();
     const q = inputEl.value.trim();

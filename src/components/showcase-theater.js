@@ -54,7 +54,17 @@ export function mountShowcaseTheater() {
   let activeIdx = 0;
   let playing = false;
   let timer = null;
-  const clearTimer = () => { if (timer) { clearTimeout(timer); timer = null; } };
+  let tickTimer = null;
+  let remainingSec = 0;
+  const clearTimer = () => {
+    if (timer) { clearTimeout(timer); timer = null; }
+    if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
+    remainingSec = 0;
+  };
+  const syncCountdownText = () => {
+    const playBtn = dock.querySelector('#scDockPlayBtn');
+    if (playBtn) playBtn.textContent = playing ? (remainingSec > 0 ? `暂停连播 (${remainingSec}s)` : '暂停连播') : '自动连播';
+  };
   const closeOpenDialogs = () => {
     document.querySelectorAll('dialog[open]').forEach(d => { try { d.close(); } catch {} });
   };
@@ -88,6 +98,14 @@ export function mountShowcaseTheater() {
     clearTimer();
     if (!playing) return;
     const act = SHOWCASE_ACTS[activeIdx];
+    const totalSec = act?.durationSec || 14;
+    remainingSec = totalSec;
+    syncCountdownText();
+    tickTimer = setInterval(() => {
+      if (!playing) { clearTimer(); return; }
+      remainingSec = Math.max(0, remainingSec - 1);
+      syncCountdownText();
+    }, 1000);
     timer = setTimeout(() => {
       if (!playing) return;
       if (activeIdx < SHOWCASE_ACTS.length - 1) {
@@ -95,10 +113,11 @@ export function mountShowcaseTheater() {
         scheduleNext();
       } else {
         playing = false;
+        clearTimer();
         render();
         showToast('60 秒核心实测演示已完成，可点击任意幕自由复测', 'success');
       }
-    }, (act?.durationSec || 14) * 1000);
+    }, totalSec * 1000);
   };
   const startTour = (startIdx = 0) => {
     expanded = true;
@@ -144,7 +163,7 @@ export function mountShowcaseTheater() {
           </div>
           <div class="showcase-actions">
             <button type="button" class="btn primary sm" id="scDockRunBtn">${iconSvg('sparkles', 'sm')} ${esc(cur.cta)}</button>
-            <button type="button" class="btn ghost sm" id="scDockPlayBtn">${playing ? '暂停连播' : '自动连播'}</button>
+            <button type="button" class="btn ghost sm" id="scDockPlayBtn">${playing ? (remainingSec > 0 ? `暂停连播 (${remainingSec}s)` : '暂停连播') : '自动连播'}</button>
             <button type="button" class="btn ghost sm" id="scDockNextBtn">${activeIdx < SHOWCASE_ACTS.length - 1 ? '下一幕' : '重播第 1 幕'}</button>
           </div>
         </div>
@@ -167,10 +186,20 @@ export function mountShowcaseTheater() {
       });
     });
   };
+  const onEsc = (e) => {
+    if (e.key !== 'Escape' || !expanded) return;
+    if (document.querySelector('dialog[open]') || document.getElementById('wcInspectorBackdrop')) return;
+    playing = false;
+    clearTimer();
+    expanded = false;
+    render();
+  };
+  window.addEventListener('keydown', onEsc);
   const offStart = bus.on('showcase:start', (opts) => startTour(opts?.step || 0));
   const offOpen = bus.on('showcase:open', () => { expanded = true; render(); });
   render();
   return () => {
+    window.removeEventListener('keydown', onEsc);
     clearTimer();
     offStart();
     offOpen();

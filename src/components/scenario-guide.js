@@ -12,8 +12,12 @@ export function mountScenarioSection(container) {
   let activeStepIdx = 0;
   let activeStageId = 'year1';
   let roadmapSeq = 0;
+  let hasLoadedRoadmap = false;
+  let roadmapIo = null;
   const completedSteps = new Set();
   const renderRoadmap = async () => {
+    hasLoadedRoadmap = true;
+    if (roadmapIo) { roadmapIo.disconnect(); roadmapIo = null; }
     const slot = container.querySelector('#roadmapStageSlot');
     if (!slot) return;
     const seq = ++roadmapSeq;
@@ -203,6 +207,16 @@ export function mountScenarioSection(container) {
       }, 60);
     });
   });
-  renderRoadmap();
-  bus.on('school:change', () => { renderRoadmap(); if (activeScenarioId) renderRunner(); });
+  if (typeof IntersectionObserver === 'undefined') {
+    renderRoadmap();
+  } else {
+    const rmSlot = container.querySelector('#roadmapStageSlot');
+    if (rmSlot) rmSlot.innerHTML = `<div class="surface-paper caption-4">滚动至此处将自动加载本校四年校规防踩坑路线图…</div>`;
+    roadmapIo = new IntersectionObserver((entries) => {
+      if (entries.some(e => e.isIntersecting) && !hasLoadedRoadmap) renderRoadmap();
+    }, { rootMargin: '280px' });
+    roadmapIo.observe(container);
+  }
+  const offSchool = bus.on('school:change', () => { if (hasLoadedRoadmap) renderRoadmap(); if (activeScenarioId) renderRunner(); });
+  return () => { roadmapSeq++; roadmapIo?.disconnect(); roadmapIo = null; offSchool(); };
 }

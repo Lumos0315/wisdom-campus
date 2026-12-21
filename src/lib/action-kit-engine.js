@@ -22,6 +22,24 @@ export function maskSensitiveInput(text = '') {
     .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[邮箱已隐藏]')
     .replace(/(?:学号|工号)\s*[:：]?\s*[A-Za-z0-9]{6,16}/g, '学号：[学号已隐藏]');
 }
+export function applyDraftPlaceholders(text = '', fields = {}) {
+  const src = String(text || '');
+  const f = fields && typeof fields === 'object' ? fields : {};
+  const clean = (v) => String(v || '').trim();
+  const name = clean(f.name);
+  const college = clean(f.college);
+  const major = clean(f.major);
+  const studentId = clean(f.studentId);
+  let out = src;
+  if (name) out = out.replace(/\[你的姓名\]/g, name);
+  if (college) out = out.replace(/\[你的学院\]/g, college);
+  if (major) {
+    out = out.replace(/\[你的年级\/专业\]/g, major);
+    out = out.replace(/\[你的专业及班级\]/g, major);
+  }
+  if (studentId) out = out.replace(/\[你的学号\]/g, studentId);
+  return out;
+}
 function uniqueNonEmpty(arr, max = 8) {
   const seen = new Set();
   const out = [];

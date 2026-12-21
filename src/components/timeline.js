@@ -1,4 +1,5 @@
 import { appState, esc } from '../lib/bus.js';
+import { computeClauseSentenceDiff } from '../lib/handbook-analytics.js';
 import { getTimelineVersions, getTopicSchoolCounts } from '../lib/handbook-db.js';
 import { iconSvg } from '../lib/icons.js';
 import { renderHighlightText } from './annotation-ui.js';
@@ -47,6 +48,17 @@ export function mountTimeline(container, initialNo = 44, initialSchool = '') {
     const shownSourceType = overrideRow ? overrideRow.source_type : node.sourceType;
     const shownSourceUrl = overrideRow ? overrideRow.source_url : node.sourceUrl;
     const shownCaveat = overrideRow ? overrideRow.caveat : node.caveat;
+    const prevNode = activeIdx > 0 ? dataset.nodes[activeIdx - 1] : null;
+    const diffRes = (prevNode && prevNode.fullAnswer && shownAnswer)
+      ? computeClauseSentenceDiff(prevNode.fullAnswer, shownAnswer)
+      : null;
+    const diffHtml = (diffRes && (diffRes.added.length || diffRes.removed.length))
+      ? `<div class="tl-diff-box stack-xs">
+          <div class="row-between"><strong class="caption-3 text-primary">与「${esc(prevNode.version)}」句级对比</strong><span class="badge ${diffRes.changeRate >= 50 ? 'accent' : ''}">变动率 ${diffRes.changeRate}%</span></div>
+          ${diffRes.added.slice(0, 3).map(s => `<div class="tl-diff-add caption-4">+ ${esc(s)}</div>`).join('')}
+          ${diffRes.removed.slice(0, 3).map(s => `<div class="tl-diff-del caption-4">- ${esc(s)}</div>`).join('')}
+        </div>`
+      : '';
     snapBox.innerHTML = `
       <section class="surface-paper stack-sm"><div class="row-between"><div class="meta-line"><span class="badge ${node.isCurrent ? 'accent' : ''}">${esc(node.version)}</span> <strong class="text-primary">${esc(shownSchool)}</strong> <span class="meta-sep">·</span> <span class="mono">${esc(shownDate)}</span> </div><span class="caption-4">${esc(node.diffNote)}</span> </div>
         ${Array.isArray(node.peerSchools) && node.peerSchools.length > 1 ? `
@@ -59,6 +71,7 @@ export function mountTimeline(container, initialNo = 44, initialSchool = '') {
           </div>
         ` : ''}
         <h3 class="heading-4">${esc(dataset.title)}</h3><p class="ev-card-body">${renderHighlightText(shownAnswer)}</p>
+        ${diffHtml}
         ${shownCaveat ? `<p class="ev-card-caveat"><strong>适用范围：</strong>${esc(shownCaveat)}</p>` : ''}
         <div class="row-between pt-sm border-t"><span class="caption-4">来源：${esc(shownSourceType || '学校官方公告')}</span>
           ${shownSourceUrl ? `<a class="btn primary sm" href="${esc(shownSourceUrl)}" target="_blank" rel="noopener noreferrer">查看官网原文 ${iconSvg('arrow-up-right', 'sm')}</a>` : ''}

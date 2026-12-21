@@ -8,7 +8,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { AI_TOOLS } from '../src/components/handbook-ai-tools.js';
+import { AI_TOOLS, buildLocalToolTemplate, clearToolHistory, formatToolReportMarkdown, loadToolHistory, saveToolHistoryEntry } from '../src/components/handbook-ai-tools.js';
+import { EVIDENCE_CHAIN_COLORS } from '../src/components/evidence-chain.js';
+import { extractInspectorTimelineItems } from '../src/components/inspector-drawer.js';
 import { openConfirmDialog, withBusyButton } from '../src/components/feedback.js';
 import {
   renderArchiveRowHtml,
@@ -21,16 +23,22 @@ import {
   renderShortcutTileHtml,
   renderStatStripHtml
 } from '../src/components/page-ui.js';
-import { extractDimension } from '../src/components/policy-diff.js';
+import { computeDiffDivergenceScore, extractDimension } from '../src/components/policy-diff.js';
 import { RADAR_DIMENSIONS, findRadarKeyDifferences, formatRadarMarkdownReport, scorePolicyDimension, summarizeRadarComparison } from '../src/components/school-radar.js';
+import { buildSchoolScoreCsv } from '../src/components/school-score.js';
 import { getClientDeviceId, parseSseLines } from '../src/lib/ai-stream.js';
-import { buildGroundedDraft, buildRefusalHelpDraft, buildResultEvidenceChainStates, cleanAiLeadText, formatAiEnhancementError, inferSimulatorScenario, parseAiEnhancementPayload, renderQuerySchoolText, resolveCompareTopic } from '../src/lib/answer-helpers.js';
+import { buildGroundedDraft, buildRefusalHelpDraft, buildRelatedFollowUpQuestions, buildResultEvidenceChainStates, cleanAiLeadText, extractAnswerKeyBadges, formatAiEnhancementError, formatAnswerCitationMarkdown, inferSimulatorScenario, parseAiEnhancementPayload, renderQuerySchoolText, resolveCompareTopic } from '../src/lib/answer-helpers.js';
+import { filterBookmarks, formatBookmarksMarkdown, getBookmark, isBookmarked, listBookmarks, removeBookmark, toggleBookmark, updateBookmarkNote } from '../src/lib/bookmarks.js';
+import { buildRouteHash, parseRouteFromLocation } from '../src/lib/route-state.js';
+import { SCREENER_CRITERIA, SCREENER_PRESETS, evaluateSchoolAgainstCriteria, formatScreenerCsv, formatScreenerMarkdown, screenSchoolsByPolicy } from '../src/lib/school-screener-engine.js';
+import { BACKUP_SCHEMA_VERSION, buildWorkspaceBackupBundle, parseWorkspaceBackupBundle, restoreWorkspaceBackupBundle } from '../src/lib/workspace-backup.js';
 import { SHOWCASE_ACTS } from '../src/components/showcase-theater.js';
 import { PASSPORT_DIMENSIONS, PASSPORT_PK_PAIRS, PASSPORT_PROFILES, auditCampusPassport, compareCampusPassports, formatPassportMarkdown, formatPassportPkMarkdown } from '../src/lib/campus-passport-engine.js';
 import { ROADMAP_STAGES, buildFourYearRoadmap } from '../src/lib/roadmap-engine.js';
 import { filterCommunityFeed, mergeCommunityFeeds, normalizePost, normalizeTextNewlines } from '../src/lib/community-store.js';
-import { downloadBlobFile, extractDomain, formatDateTime, sanitizeFilename } from '../src/lib/format-utils.js';
+import { extractDomain, formatDateTime, downloadBlobFile, sanitizeFilename } from '../src/lib/format-utils.js';
 import { buildYearCategoryHeatmap, computeSchoolCompleteness, fetchSchoolRowsFast, verifyCrossSources } from '../src/lib/handbook-db.js';
+import { iconSvg } from '../src/lib/icons.js';
 import {
   DEFAULT_SUPABASE_ANON_KEY,
   DEFAULT_SUPABASE_URL,
@@ -39,15 +47,16 @@ import {
   getSupabaseUrl,
   isSupabaseFeatureEnabled
 } from '../src/lib/supabase-config.js';
-import { buildSingleSchoolTimelineNodes, buildTimelineYearNodes, extractSearchKeywords, matchConflictRowsByQuery } from '../src/lib/handbook-analytics.js';
+import { buildSingleSchoolTimelineNodes, buildTimelineYearNodes, computeClauseSentenceDiff, extractSearchKeywords, matchConflictRowsByQuery } from '../src/lib/handbook-analytics.js';
 import { applyNaturalFilters, classifyStances, currentSemesterStart, filterConflictPoints, pickSchoolServiceRows, scoreSearchPool, summarizeHandbookCategories } from '../src/lib/handbook-search.js';
 import { buildFreshmanPackMetadata, paginatePdfBlocks, selectFreshmanPackRows, truncateClean } from '../src/lib/pdf-export.js';
 import { answerKeyOf, applyVoteDelta } from '../src/lib/supabase-extra.js';
-import { resolvePostDraftDefaults } from '../src/pages/community-views.js';
+import { FORUM_DRAFT_KEY, countMaskedPrivacyHits, filterAndSortCommunityPosts, resolvePostDraftDefaults } from '../src/pages/community-views.js';
 import { filterArchiveItems, formatArchiveMarkdown } from '../src/pages/me.js';
-import { buildAiCourseDrafts, filterCoursesByWeek, formatWeeks, normalizeAiDay, normalizeCourse, parseAiCourseJson, parseWeeksText } from '../src/pages/timetable.js';
+import { buildAiCourseDrafts, buildTimetableIcs, detectTimetableConflicts, filterCoursesByWeek, formatWeeks, normalizeAiDay, normalizeCourse, parseAiCourseJson, parseTimeRangeMinutes, parseWeeksText, pickNextTodayCourse } from '../src/pages/timetable.js';
 import {
   SAMPLE_CAMPUS_NOTICES,
+  applyDraftPlaceholders,
   buildActionChecklist,
   buildActionKitIcs,
   buildCounselorMessage,
@@ -64,12 +73,15 @@ import { SHARE_CARD_MODES } from '../src/lib/share-card.js';
 import {
   FACTCHECK_PRESETS,
   auditClaimsAgainstCorpus,
+  buildCalibratedReply,
   detectClaimConflict,
+  findFirstNumericDiff,
   formatFactCheckMarkdownReport,
   splitAtomicClaims
 } from '../src/lib/factcheck-engine.js';
 import {
   SIMULATOR_SCENARIOS,
+  compareDualSchoolSimulation,
   computeCounterfactualHints,
   computeNationalBenchmark,
   evaluateScenario,
@@ -165,7 +177,7 @@ test('4. 校园通知核验台：精准拆解 3 条内置示例通知并识别�
 });
 
 test('5. AI 幻觉照妖镜：精准拆句、识别数值与极性冲突，并抓出跨校串校', () => {
-  assert.equal(FACTCHECK_PRESETS.length, 5);
+  assert.equal(FACTCHECK_PRESETS.length, 6);
   const claims = splitAtomicClaims(FACTCHECK_PRESETS[1].text);
   assert.ok(claims.length >= 2);
 
@@ -199,7 +211,7 @@ test('5. AI 幻觉照妖镜：精准拆句、识别数值与极性冲突，并�
 });
 
 test('6. 资格决策沙盘：动态解析门槛、实时判定红线与全国分位，缺条款诚实拒判', () => {
-  assert.equal(SIMULATOR_SCENARIOS.length, 5);
+  assert.equal(SIMULATOR_SCENARIOS.length, 7);
   const thresholds = extractPolicyThresholds('大一上学期暂不开放四级报名，严禁使用超过 800W 违章电器，申请转专业须无挂科且排名专业前 20%。');
   assert.equal(thresholds.blocksFreshmanCet, true);
   assert.equal(thresholds.requiresNoFail, true);
@@ -668,9 +680,10 @@ test('40. AI 幻觉照妖镜新增高危冲突规则 detectClaimConflict：奖�
   assert.ok(detectClaimConflict('休学期间不用办手续，可以直接参加期末考', '休学须书面申请经教务处批准，休学期间不得参加考试').some(r => r.includes('休学')));
 });
 
-test('41. AI 幻觉照妖镜内置打假预设 FACTCHECK_PRESETS：5 套高危校园谣言结构完整', () => {
-  assert.equal(FACTCHECK_PRESETS.length, 5);
+test('41. AI 幻觉照妖镜内置打假预设 FACTCHECK_PRESETS：6 套高危校园谣言结构完整', () => {
+  assert.equal(FACTCHECK_PRESETS.length, 6);
   assert.ok(FACTCHECK_PRESETS.some(p => p.id === 'fc-scholarship-fail'));
+  assert.ok(FACTCHECK_PRESETS.some(p => p.id === 'fc-baoyan-myth'));
   assert.ok(FACTCHECK_PRESETS.every(p => p.id && p.school && p.text.length >= 20));
 });
 
@@ -713,10 +726,10 @@ test('45. 双校雷达胜负与覆盖率聚合 summarizeRadarComparison：领先
   assert.ok(empty.headline.includes('如实留空'));
 });
 
-test('46. 双校六维雷达 RADAR_DIMENSIONS 联动 5 大沙盘场景且简报含综合结论', () => {
+test('46. 双校六维雷达 RADAR_DIMENSIONS 联动 6 大沙盘场景且简报含综合结论', () => {
   assert.equal(RADAR_DIMENSIONS.length, 6);
   const simIds = RADAR_DIMENSIONS.map(d => d.simId).filter(Boolean);
-  assert.deepEqual(simIds, ['transfer', 'cet', 'defer', 'dorm', 'scholarship']);
+  assert.deepEqual(simIds, ['transfer', 'cet', 'defer', 'dorm', 'scholarship', 'pe']);
   const md = formatRadarMarkdownReport('清华大学', '北京大学', [{ title: '转专业', answer: '不设门槛允许转出', source_url: TEST_SOURCE_URL }], [{ title: '转专业', answer: '严禁挂科申请，需前5%', source_url: TEST_SOURCE_URL }]);
   assert.ok(md.includes('综合结论：') && md.includes('清华大学'));
 });
@@ -994,6 +1007,538 @@ test('68. 并发查库组件与社区韧性护栏：noFullFallback 防雪崩与�
   });
   const commStoreSrc = fs.readFileSync(path.join(rootDir, 'src/lib/community-store.js'), 'utf8');
   assert.ok(commStoreSrc.includes('./supabase-config.js') && commStoreSrc.includes('for (let attempt = 0; attempt < 2; attempt += 1)'));
+});
+
+test('69. 视觉地基精度护栏：全仓 CSS 变量零断链、宣纸肌理 URI 合法与 iconSvg 零缺失', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const walkFiles = (dir, exts) => {
+    const out = [];
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) out.push(...walkFiles(full, exts));
+      else if (exts.some(ext => entry.name.endsWith(ext))) out.push(full);
+    }
+    return out;
+  };
+  const files = walkFiles(path.join(rootDir, 'src'), ['.css', '.js']);
+  const definedVars = new Set(['cmp-cols']);
+  for (const f of files) {
+    if (!f.endsWith('.css')) continue;
+    const css = fs.readFileSync(f, 'utf8');
+    for (const m of css.matchAll(/--([a-zA-Z0-9-]+)\s*:/g)) definedVars.add(m[1]);
+  }
+  const missingVars = [];
+  const fallbackIcon = iconSvg('__missing_icon_sentinel__');
+  const missingIcons = [];
+  for (const f of files) {
+    const txt = fs.readFileSync(f, 'utf8');
+    for (const m of txt.matchAll(/var\(--([a-zA-Z0-9-]+)(?:,[^)]+)?\)/g)) {
+      if (!definedVars.has(m[1])) missingVars.push(`${path.relative(rootDir, f)}: --${m[1]}`);
+    }
+    for (const m of txt.matchAll(/iconSvg\(\s*'([a-z0-9-]+)'/g)) {
+      const name = m[1];
+      if (name !== 'bolt' && iconSvg(name) === fallbackIcon) missingIcons.push(`${path.relative(rootDir, f)}: ${name}`);
+    }
+  }
+  assert.deepEqual(missingVars, [], `存在未定义 CSS 变量: ${missingVars.join(', ')}`);
+  assert.deepEqual(missingIcons, [], `存在未注册图标: ${missingIcons.join(', ')}`);
+  const baseCss = fs.readFileSync(path.join(rootDir, 'src/styles/base.css'), 'utf8');
+  assert.ok(baseCss.includes('url("data:image/svg+xml,'));
+  assert.ok(!baseCss.includes('data: image/svg+xml') && !baseCss.includes('http: //'));
+  assert.ok(baseCss.includes('.wc-icon.xs') && baseCss.includes('.text-muted'));
+});
+
+test('70. 批注本色彩体系护栏：清除冷蓝与暗色失真硬编码颜色', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  assert.equal(EVIDENCE_CHAIN_COLORS.active, '#C23B22');
+  assert.equal(EVIDENCE_CHAIN_COLORS.done, '#1B6B46');
+  const bannedRe = /#(?:1A47E5|15803D|B45309|F1F4FC|B8C6F8)\b/i;
+  ['src/styles/components.css', 'src/components/campus-passport.js', 'src/components/evidence-chain.js', 'src/lib/handbook-search.js'].forEach(rel => {
+    const txt = fs.readFileSync(path.join(rootDir, rel), 'utf8');
+    assert.ok(!bannedRe.test(txt), `${rel} 仍残留旧硬编码颜色`);
+  });
+});
+
+test('71. 抽屉时间线纯函数 extractInspectorTimelineItems：兼容 nodes、单校版本与旧 yearGroups', () => {
+  assert.deepEqual(extractInspectorTimelineItems(null), []);
+  assert.deepEqual(extractInspectorTimelineItems({}), []);
+  const fromTopic = extractInspectorTimelineItems({
+    nodes: [{ version: '2026 年实录', year: '2026', date: '2026-09-01', school: '清华大学', countInYear: 12, peerSchools: [{ school: '清华大学' }, { school: '北京大学' }], isCurrent: true, diffNote: '最新核验' }]
+  });
+  assert.equal(fromTopic.length, 1);
+  assert.equal(fromTopic[0].year, '2026');
+  assert.equal(fromTopic[0].count, 12);
+  assert.deepEqual(fromTopic[0].sampleSchools, ['清华大学', '北京大学']);
+  assert.equal(fromTopic[0].isCurrent, true);
+  const fromSingle = extractInspectorTimelineItems({
+    nodes: [{ version: 'v1', date: '2025-05-10', school: '复旦大学', countInYear: 1, diffNote: '生效版本' }]
+  });
+  assert.equal(fromSingle[0].year, '2025');
+  assert.deepEqual(fromSingle[0].sampleSchools, ['复旦大学']);
+  const fromLegacy = extractInspectorTimelineItems({
+    yearGroups: [{ year: '2024', count: 5, sampleSchools: ['浙江大学'] }]
+  });
+  assert.equal(fromLegacy[0].year, '2024');
+  assert.equal(fromLegacy[0].count, 5);
+  assert.deepEqual(fromLegacy[0].sampleSchools, ['浙江大学']);
+});
+
+test('72. 交互精度护栏：单卡重绑、命令面板防全表下载、桌面主题切换与 ESC 收起', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const cardSrc = fs.readFileSync(path.join(rootDir, 'src/components/evidence-card.js'), 'utf8');
+  assert.ok(cardSrc.includes('wireCardEvents(freshCard,') && cardSrc.includes('data-ev-compact'));
+  assert.ok(cardSrc.includes('verif.myVote === -1') && cardSrc.includes('aria-pressed'));
+  assert.ok(!cardSrc.includes('wireEvidenceCards(freshCard.parentElement'));
+  const cmdkSrc = fs.readFileSync(path.join(rootDir, 'src/components/command-palette.js'), 'utf8');
+  assert.ok(cmdkSrc.includes('noFullFallback: true') && cmdkSrc.includes("'Home'") && cmdkSrc.includes("'End'"));
+  assert.ok(cmdkSrc.includes('pointerenter') && cmdkSrc.includes('aria-selected'));
+  const navSrc = fs.readFileSync(path.join(rootDir, 'src/components/nav.js'), 'utf8');
+  assert.ok(navSrc.includes('navThemeBtn') && navSrc.includes('wc-theme-toggle'));
+  const inspSrc = fs.readFileSync(path.join(rootDir, 'src/components/inspector-drawer.js'), 'utf8');
+  assert.ok(inspSrc.includes('inspActionKitBtn') && inspSrc.includes('extractInspectorTimelineItems'));
+  const theaterSrc = fs.readFileSync(path.join(rootDir, 'src/components/showcase-theater.js'), 'utf8');
+  assert.ok(theaterSrc.includes("'Escape'") && theaterSrc.includes('remainingSec'));
+});
+
+test('73. route-state URL 深链编解码：支持多参数往返一致与未知路径 404', () => {
+  const hash = buildRouteHash({ view: 'discover', tab: 'radar', schoolA: '清华大学', schoolB: '北京大学' });
+  assert.ok(hash.includes('#discover?tab=radar'));
+  const parsed = parseRouteFromLocation({ hash, pathname: '/' });
+  assert.equal(parsed.view, 'discover');
+  assert.equal(parsed.tab, 'radar');
+  assert.equal(parsed.schoolA, '清华大学');
+  assert.equal(parsed.schoolB, '北京大学');
+  const diffHash = buildRouteHash({ view: 'discover', tab: 'diff', questionNo: 44, schools: ['清华大学', '浙江大学'] });
+  const diffParsed = parseRouteFromLocation({ hash: diffHash, pathname: '/' });
+  assert.equal(diffParsed.questionNo, 44);
+  assert.deepEqual(diffParsed.schools, ['清华大学', '浙江大学']);
+  assert.equal(parseRouteFromLocation({ hash: '', pathname: '/unknown-xyz' }).view, '404');
+  assert.equal(parseRouteFromLocation({ hash: '#toolbox', pathname: '/' }).view, 'handbook');
+});
+
+test('74. bookmarks 校规收藏与批注笔记本：CRUD、本地隐私脱敏、筛选与 Markdown 导出', () => {
+  const origLS = globalThis.localStorage;
+  const store = new Map();
+  globalThis.localStorage = {
+    getItem: k => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: k => store.delete(k)
+  };
+  try {
+    const sample = { id: 'bm-1', school: '复旦大学', title: '宿舍电器规定', answer: '严禁使用 2000W 违章电器。', source_url: TEST_SOURCE_URL, source_date: '2026-09-01', effectiveGrade: 'A' };
+    const t1 = toggleBookmark(sample);
+    assert.equal(t1.saved, true);
+    assert.equal(isBookmarked('bm-1'), true);
+    const updated = updateBookmarkNote('bm-1', '辅导员电话 13800138000，周五前交表', sample);
+    assert.ok(!updated.note.includes('13800138000') && updated.note.includes('[手机号已隐藏]'));
+    assert.equal(getBookmark('bm-1').title, '宿舍电器规定');
+    assert.equal(filterBookmarks(listBookmarks(), '复旦').length, 1);
+    assert.equal(filterBookmarks(listBookmarks(), '不存在').length, 0);
+    const md = formatBookmarksMarkdown(listBookmarks());
+    assert.ok(md.includes('复旦大学 · 宿舍电器规定') && md.includes('我的批注') && md.includes(TEST_SOURCE_URL));
+    removeBookmark('bm-1');
+    assert.equal(listBookmarks().length, 0);
+  } finally {
+    globalThis.localStorage = origLS;
+  }
+});
+
+test('75. 资格决策沙盘 7 场景与双校同条件 PK compareDualSchoolSimulation', () => {
+  assert.equal(SIMULATOR_SCENARIOS.length, 7);
+  assert.ok(SIMULATOR_SCENARIOS.some(s => s.id === 'baoyan'));
+  assert.ok(SIMULATOR_SCENARIOS.some(s => s.id === 'pe'));
+  const rowA = { school: '清华大学', title: '推免办法', answer: '前10%可申请推免，须通过英语六级425分，无挂科记录。', source_url: TEST_SOURCE_URL };
+  const rowB = { school: '北京大学', title: '推免办法', answer: '学院择优录取推免生，须无违纪处分。', source_url: TEST_SOURCE_URL };
+  const pk = compareDualSchoolSimulation({
+    scenarioId: 'baoyan', schoolA: '清华大学', schoolB: '北京大学',
+    userInputs: { rank: '前 10%', english: '仅四级通过', failed: '无挂科无重修', record: '无处分无失信' },
+    rowA, rowB, peerRows: [rowA, rowB]
+  });
+  assert.equal(pk.blockersA, 1);
+  assert.equal(pk.blockersB, 0);
+  assert.equal(pk.advantageSchool, '北京大学');
+});
+
+test('76. AI 幻觉照妖镜 12 规则、numericDiff 数值对照与 buildCalibratedReply 校准重写', () => {
+  assert.ok(detectClaimConflict('挂过科重修过且没考六级也能保研', '推免不得有不及格且须六级425').some(r => r.includes('保研')));
+  assert.ok(detectClaimConflict('期末前随时都能退课且选课不限学分', '退课截止第2周，每学期学分上限26分').some(r => r.includes('退课')));
+  assert.ok(detectClaimConflict('助学金不用证明人人都能领', '须完成家庭经济困难认定并公示').some(r => r.includes('资助')));
+  const nd = findFirstNumericDiff('允许用 2000W 吹风机', '严禁超过 800W 电器');
+  assert.deepEqual(nd, { claimed: '2000W', official: '800W' });
+  const report = auditClaimsAgainstCorpus('听说允许用 2000W 吹风机。', {
+    targetSchool: '武汉大学',
+    targetRows: [{ school: '武汉大学', title: '宿舍规定', answer: '严禁使用超过 800W 的大功率违章电器和吹风机。', source_url: TEST_SOURCE_URL, source_date: '2026-09-01' }],
+    allSchoolRows: []
+  });
+  assert.deepEqual(report.items[0].numericDiff, { claimed: '2000W', official: '800W' });
+  const cal = buildCalibratedReply(report);
+  assert.equal(cal.correctedCount, 1);
+  assert.ok(cal.text.includes('[纠偏]') && cal.text.includes(TEST_SOURCE_URL));
+});
+
+test('77. answer-helpers 智能关联追问 buildRelatedFollowUpQuestions 与新增场景推断', () => {
+  assert.equal(inferSimulatorScenario('大三保研推免需要六级吗'), 'baoyan');
+  assert.equal(inferSimulatorScenario('体测免测要什么证明'), 'pe');
+  const f1 = buildRelatedFollowUpQuestions({ school: '清华大学', topicLabel: '转专业', query: '清华大学 转专业' });
+  assert.ok(f1.length >= 2 && f1.every(x => x.query.startsWith('清华大学 ')));
+  const f2 = buildRelatedFollowUpQuestions({ school: '', topicLabel: '未知主题', query: '随便问问' });
+  assert.ok(f2.length >= 3);
+});
+
+test('78. policy-diff 4 维抽取（deadline/redline）与 computeDiffDivergenceScore 差异度量化', () => {
+  assert.ok(extractDimension('须在考前3天线上提交，每年9月办理。', 'deadline').includes('考前'));
+  assert.ok(extractDimension('严禁使用热得快，违者通报批评。', 'redline').includes('严禁'));
+  const div = computeDiffDivergenceScore([
+    { school: 'A校', row: { answer: '需 100 元，教务系统办理，考前3天截止，严禁补办。' } },
+    { school: 'B校', row: { answer: '免费，辅导员办理，第2周截止，允许特批补办。' } }
+  ]);
+  assert.equal(div.score, 100);
+  assert.equal(div.divergentKeys.length, 4);
+});
+
+test('79. handbook-analytics computeClauseSentenceDiff 跨年条文句级 Diff', () => {
+  const diff = computeClauseSentenceDiff(
+    '大一不得报考四级。报名费30元。须核对照片。',
+    '大一下学期可报考四级。报名费30元。须核对照片并线上缴费。'
+  );
+  assert.ok(diff.added.length >= 2);
+  assert.ok(diff.removed.length >= 1);
+  assert.ok(diff.unchanged.some(s => s.includes('30元')));
+  assert.ok(diff.changeRate > 0 && diff.changeRate <= 100);
+});
+
+test('80. ECharts 按需瘦身护栏：echarts-lite/bundle 仅注册必要模块且三处图表不再全量引入', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const liteSrc = fs.readFileSync(path.join(rootDir, 'src/lib/echarts-lite.js'), 'utf8');
+  const bundleSrc = fs.readFileSync(path.join(rootDir, 'src/lib/echarts-bundle.js'), 'utf8');
+  assert.ok(liteSrc.includes("import('./echarts-bundle.js')") && bundleSrc.includes('echarts/lib/export/core.js') && bundleSrc.includes('echarts/lib/chart/scatter/install.js'));
+  ['src/pages/home.js', 'src/components/conflict-map.js', 'src/components/heatmap.js'].forEach(rel => {
+    const txt = fs.readFileSync(path.join(rootDir, rel), 'utf8');
+    assert.ok(!txt.includes("import('echarts')"), `${rel} 仍残留全量 import('echarts')`);
+    assert.ok(txt.includes('echarts-lite.js'), `${rel} 未接入 echarts-lite.js`);
+  });
+});
+
+test('81. 全站防雪崩与防泄漏护栏：noFullFallback、scenario cleanup 与拍图识校规接线', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  ['src/components/policy-simulator.js', 'src/components/factcheck-arena.js', 'src/components/notice-auditor.js'].forEach(rel => {
+    const txt = fs.readFileSync(path.join(rootDir, rel), 'utf8');
+    assert.ok(txt.includes('noFullFallback: true'), `${rel} 缺少 noFullFallback: true`);
+  });
+  const scSrc = fs.readFileSync(path.join(rootDir, 'src/components/scenario-guide.js'), 'utf8');
+  assert.ok(scSrc.includes('const offSchool =') && scSrc.includes('offSchool()'));
+  const homeSrc = fs.readFileSync(path.join(rootDir, 'src/pages/home.js'), 'utf8');
+  assert.ok(homeSrc.includes('openPhotoOcrDialog') && homeSrc.includes("'paste'") && homeSrc.includes("'drop'"));
+  assert.ok(homeSrc.includes('cleanupScenario?.()'));
+  const dbSrc = fs.readFileSync(path.join(rootDir, 'src/lib/handbook-db.js'), 'utf8');
+  assert.ok(dbSrc.includes('fetchFullVersionsForTimeline') && dbSrc.includes('fastTopicRows'));
+});
+
+test('82. 全站功能闭环护栏：三幕舞台、本校置顶、365 校榜单多选 PK 与 /eval/ 活评测筛选', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const demoSrc = fs.readFileSync(path.join(rootDir, 'src/components/hero-demo.js'), 'utf8');
+  assert.ok(demoSrc.includes('DEMO_MODES') && demoSrc.includes('data-demo-mode'));
+  const wbSrc = fs.readFileSync(path.join(rootDir, 'src/components/hero-workbench.js'), 'utf8');
+  assert.ok(wbSrc.includes('我的学校') && wbSrc.includes('wbSwitchSchoolBtn'));
+  const scoreSrc = fs.readFileSync(path.join(rootDir, 'src/components/school-score.js'), 'utf8');
+  assert.ok(scoreSrc.includes('scorePkBar') && scoreSrc.includes('scoreAllBtn') && scoreSrc.includes('data-pk-pick'));
+  const evalSrc = fs.readFileSync(path.join(rootDir, 'src/eval-page.js'), 'utf8');
+  assert.ok(evalSrc.includes('data-case-filter') && evalSrc.includes('现场复测'));
+  const mainSrc = fs.readFileSync(path.join(rootDir, 'src/main.js'), 'utf8');
+  assert.ok(mainSrc.includes('wcShortcutsDialog') && mainSrc.includes('parseRouteFromLocation'));
+});
+
+test('83. 零 GSAP 首屏减负护栏：原生 Web Animations 与 IntersectionObserver 取代 GSAP', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  ['src/lib/motion.js', 'src/lib/master-ux.js', 'src/components/scroll-choreography.js', 'vite.config.js'].forEach(rel => {
+    const txt = fs.readFileSync(path.join(rootDir, rel), 'utf8');
+    assert.ok(!/from\s+['"]gsap|node_modules\/gsap/.test(txt), `${rel} 仍残留 gsap 引用`);
+  });
+  const choreo = fs.readFileSync(path.join(rootDir, 'src/components/scroll-choreography.js'), 'utf8');
+  assert.ok(choreo.includes('IntersectionObserver'));
+  const motion = fs.readFileSync(path.join(rootDir, 'src/lib/motion.js'), 'utf8');
+  assert.ok(motion.includes('el.animate'));
+});
+
+test('84. 智能课表纯函数：时间解析、冲突检测与今日下一节状态', () => {
+  assert.deepEqual(parseTimeRangeMinutes('08:00–09:40'), { startMin: 480, endMin: 580 });
+  assert.deepEqual(parseTimeRangeMinutes('14：05-15：45'), { startMin: 845, endMin: 945 });
+  assert.deepEqual(parseTimeRangeMinutes('第1-2节'), { startMin: 480, endMin: 580 });
+  assert.equal(parseTimeRangeMinutes('待定'), null);
+  const c1 = { id: 'a', name: '高数', day: 1, slot: '08:00-09:40', weeks: [1, 2, 3] };
+  const c2 = { id: 'b', name: '大物', day: 1, slot: '09:00-10:40', weeks: [2, 4] };
+  const c3 = { id: 'c', name: '英语', day: 1, slot: '09:00-10:40', weeks: [5, 6] };
+  const cf = detectTimetableConflicts([c1, c2, c3]);
+  assert.equal(cf.pairs.length, 1);
+  assert.equal(cf.conflictIds.has('a') && cf.conflictIds.has('b'), true);
+  assert.equal(cf.conflictIds.has('c'), false);
+  assert.deepEqual(cf.pairs[0].overlapWeeks, [2]);
+  const ongoing = pickNextTodayCourse([{ id: 't1', name: '高数', day: 1, slot: '08:00-09:40', weeks: [1] }], new Date(2026, 8, 7, 8, 30));
+  assert.equal(ongoing.status, 'ongoing');
+  assert.equal(ongoing.remainingMin, 70);
+  const upcoming = pickNextTodayCourse([{ id: 't1', name: '高数', day: 1, slot: '10:00-11:40', weeks: [1] }], new Date(2026, 8, 7, 9, 0));
+  assert.equal(upcoming.status, 'upcoming');
+  assert.equal(upcoming.inMin, 60);
+});
+
+test('85. 智能课表 RFC 5545 .ics 导出：跨月日期、时区与提前 15 分钟提醒', () => {
+  const { content, eventCount } = buildTimetableIcs([
+    { id: 'c1', name: '高数;强化,班', day: 1, slot: '08:00-09:40', room: '致远楼 204', weeks: [1, 2] },
+    { id: 'c2', name: '未定课', day: 2, slot: '待定', room: '待定', weeks: [1] }
+  ], { semesterStart: '2026-08-31', school: '清华大学' });
+  assert.equal(eventCount, 2);
+  assert.ok(content.includes('BEGIN:VCALENDAR') && content.includes('TZID:Asia/Shanghai'));
+  assert.ok(content.includes('DTSTART;TZID=Asia/Shanghai:20260831T080000'));
+  assert.ok(content.includes('DTSTART;TZID=Asia/Shanghai:20260907T080000'));
+  assert.ok(content.includes('TRIGGER:-PT15M') && content.includes('SUMMARY:高数\\;强化\\,班'));
+});
+
+test('86. 问学长社区纯函数：关键词筛选、排序、待回复求助与隐私脱敏计数', () => {
+  const items = [
+    { id: '1', _kind: 'help', school: '清华大学', title: '缓考怎么申', body: '急问流程', verified: 1, replyCount: 0, date: '2026-10-01' },
+    { id: '2', _kind: 'help', school: '北京大学', title: '转专业材料', body: '已解决', verified: 5, replyCount: 3, date: '2026-10-02' },
+    { id: '3', _kind: 'guide', school: '清华大学', title: '选课避坑', body: '经验分享', verified: 9, replyCount: 1, date: '2026-09-20' }
+  ];
+  assert.deepEqual(filterAndSortCommunityPosts(items, { keyword: '清华' }).map(x => x.id), ['1', '3']);
+  assert.deepEqual(filterAndSortCommunityPosts(items, { sortBy: 'popular' }).map(x => x.id), ['3', '2', '1']);
+  assert.deepEqual(filterAndSortCommunityPosts(items, { sortBy: 'replies' }).map(x => x.id), ['2', '3', '1']);
+  assert.deepEqual(filterAndSortCommunityPosts(items, { unresolvedOnly: true }).map(x => x.id), ['1']);
+  assert.equal(countMaskedPrivacyHits('找 13800138000 或 a@b.com', '找 [手机号已隐藏] 或 [邮箱已隐藏]'), 2);
+});
+
+test('87. 问学长社区草稿防丢与深链护栏：保留既有红线与防 IME 重绘静态工具栏', () => {
+  assert.equal(FORUM_DRAFT_KEY, 'wc-forum-draft-v13');
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const commSrc = fs.readFileSync(path.join(rootDir, 'src/pages/community-views.js'), 'utf8');
+  assert.ok(commSrc.includes('draftSchoolFromQuery') && commSrc.includes('data-pkind="help"'));
+  assert.ok(commSrc.includes('forumSearchInput') && commSrc.includes('forumFeedListSlot') && commSrc.includes('syncRouteHash'));
+  assert.ok(commSrc.includes('fpDraftRestoredHint') && commSrc.includes('countMaskedPrivacyHits'));
+});
+
+test('88. AI 专项工具：本地 0 联网框架、Markdown 导出与脱敏历史留存', () => {
+  AI_TOOLS.forEach(t => {
+    const out = buildLocalToolTemplate(t.id, '测试概念一定成立，请核对 13800138000', '复旦大学');
+    assert.ok(out.includes('0 联网') && !out.includes('13800138000'));
+  });
+  const origLS = globalThis.localStorage;
+  const store = new Map();
+  globalThis.localStorage = {
+    getItem: k => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: k => store.delete(k)
+  };
+  try {
+    const entry = saveToolHistoryEntry({ toolId: 'feynman', toolName: '费曼镜子', input: '联系 13800138000', output: '结果内容', mode: 'local', school: '清华大学' });
+    assert.ok(!entry.input.includes('13800138000') && entry.input.includes('[手机号已隐藏]'));
+    assert.equal(loadToolHistory().length, 1);
+    const md = formatToolReportMarkdown(entry);
+    assert.ok(md.includes('费曼镜子') && md.includes('本地框架（0 联网）') && md.includes('清华大学'));
+    clearToolHistory();
+    assert.equal(loadToolHistory().length, 0);
+  } finally {
+    globalThis.localStorage = origLS;
+  }
+});
+
+test('89. 照妖镜强化 findFirstNumericDiff：支持次数、绩点与年级三类量化门槛对照', () => {
+  assert.deepEqual(findFirstNumericDiff('在校期间不限转专业次数', '每名学生原则上只能转专业一次'), { claimed: '不限次数', official: '仅限 1 次' });
+  assert.deepEqual(findFirstNumericDiff('绩点达到 3.8 以上才能报名', '平均学分绩点达到 2.8 及以上即可报名'), { claimed: '绩点 3.8', official: '绩点 2.8' });
+  assert.deepEqual(findFirstNumericDiff('大一不能申请转专业', '一年级学生春季学期可申请转专业'), { claimed: '大二才可申请', official: '一年级/大一可申请' });
+  assert.deepEqual(findFirstNumericDiff('允许用 2000W 吹风机', '严禁超过 800W 电器'), { claimed: '2000W', official: '800W' });
+  assert.equal(findFirstNumericDiff('需要提交成绩单', '须提交成绩单原件'), null);
+});
+
+test('90. 分享卡、双校 PK 沙盘图与 PDF 批注附录护栏（维持 8 模式不变）', () => {
+  assert.equal(SHARE_CARD_MODES.length, 8);
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const shareSrc = fs.readFileSync(path.join(rootDir, 'src/lib/share-card.js'), 'utf8');
+  assert.ok(shareSrc.includes('it.numericDiff') && shareSrc.includes('shareCardCopyImgBtn') && shareSrc.includes('双校 PK 沙盘图'));
+  const simSrc = fs.readFileSync(path.join(rootDir, 'src/components/policy-simulator.js'), 'utf8');
+  assert.ok(simSrc.includes('simPkExportCardBtn'));
+  const pdfSrc = fs.readFileSync(path.join(rootDir, 'src/lib/pdf-export.js'), 'utf8');
+  assert.ok(pdfSrc.includes('listBookmarks') && pdfSrc.includes('bookmarkAppendixCount') && pdfSrc.includes('附录 · 我的个人校规批注笔记'));
+});
+
+test('91. 390px 移动端浮标防遮挡 CSS 护栏：折叠态贴右下角紧凑显示', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const css = fs.readFileSync(path.join(rootDir, 'src/styles/components.css'), 'utf8');
+  assert.ok(css.includes('.showcase-dock.is-collapsed') && css.includes('right: 12px') && css.includes('left: auto'));
+  assert.ok(css.includes('.tt-course-card.is-conflict') && css.includes('.forum-toolbar') && css.includes('.mod-history-btn'));
+});
+
+test('92. 智能课表 UI 接线护栏：冲突横幅、.ics 日历导出、JSON 备份与粘贴截图识别', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const ttSrc = fs.readFileSync(path.join(rootDir, 'src/pages/timetable.js'), 'utf8');
+  assert.ok(ttSrc.includes('ttExportIcsBtn') && ttSrc.includes('ttBackupBtn') && ttSrc.includes('ttConflictBanner'));
+  assert.ok(ttSrc.includes("addEventListener('paste'") && ttSrc.includes('detectTimetableConflicts'));
+  const uiSrc = fs.readFileSync(path.join(rootDir, 'src/components/page-ui.js'), 'utf8');
+  assert.ok(uiSrc.includes('is-conflict') && uiSrc.includes('tt-conflict-chip'));
+});
+
+test('93. 选校筛查引擎 evaluateSchoolAgainstCriteria：匹配、不匹配、未收录留白与综合分', () => {
+  assert.equal(SCREENER_CRITERIA.length, 6);
+  assert.equal(SCREENER_PRESETS.length, 3);
+  const meta = { school: '甲校', city: '北京', score: 85, linkRatio: 90, total: 10, aCount: 6, bCount: 3 };
+  const rows = [
+    { school: '甲校', title: '转专业管理办法', answer: '本校零门槛不限制转出，可申请转专业。', grade: 'A', source_url: TEST_SOURCE_URL },
+    { school: '甲校', title: '四六级报考通知', answer: '大一不得报考英语四级。', grade: 'A', source_url: TEST_SOURCE_URL }
+  ];
+  const res = evaluateSchoolAgainstCriteria(meta, rows, ['transfer_flex', 'cet_freshman', 'dorm_flex', 'high_transparency']);
+  assert.equal(res.matchCount, 2);
+  assert.equal(res.matchRate, 50);
+  assert.equal(res.details.find(d => d.id === 'transfer_flex').status, 'match');
+  assert.equal(res.details.find(d => d.id === 'cet_freshman').status, 'mismatch');
+  assert.equal(res.details.find(d => d.id === 'dorm_flex').status, 'missing');
+  assert.equal(res.details.find(d => d.id === 'high_transparency').status, 'match');
+  assert.equal(res.compositeScore, Math.round(50 * 0.72 + 85 * 0.28));
+});
+
+test('94. 选校筛查引擎 screenSchoolsByPolicy：多校分组、地区/关键词过滤与空条件排序', () => {
+  const schoolsMeta = [
+    { school: '甲校', city: '北京', score: 88, linkRatio: 92, total: 12, aCount: 8, bCount: 3 },
+    { school: '乙校', city: '上海', score: 70, linkRatio: 60, total: 8, aCount: 2, bCount: 3 }
+  ];
+  const allRows = [
+    { school: '甲校', city: '北京', title: '转专业', answer: '不设门槛自由转专业。', grade: 'A', source_url: TEST_SOURCE_URL },
+    { school: '乙校', city: '上海', title: '转专业', answer: '严禁转专业。', grade: 'A', source_url: TEST_SOURCE_URL }
+  ];
+  const hit = screenSchoolsByPolicy({ allRows, schoolsMeta, selectedCriteria: ['transfer_flex', 'high_transparency'], region: '京津', minMatch: 1 });
+  assert.equal(hit.totalScanned, 1);
+  assert.equal(hit.matchedCount, 1);
+  assert.equal(hit.results[0].school, '甲校');
+  const all = screenSchoolsByPolicy({ allRows, schoolsMeta, selectedCriteria: [] });
+  assert.equal(all.matchedCount, 2);
+  assert.equal(all.results[0].school, '甲校');
+  const kw = screenSchoolsByPolicy({ allRows, schoolsMeta, selectedCriteria: [], keyword: '上海' });
+  assert.equal(kw.results[0].school, '乙校');
+});
+
+test('95. 选校筛查导出 formatScreenerCsv 与 formatScreenerMarkdown：BOM、转义与完整引用', () => {
+  const sample = [{
+    school: '测试,大学', city: '北京', compositeScore: 86, matchCount: 1, totalCriteria: 1, matchRate: 100, linkRatio: 90, total: 10,
+    details: [{ id: 'transfer_flex', label: '转专业更宽松', status: 'match', quote: '可"自由转"专业', sourceUrl: TEST_SOURCE_URL }]
+  }];
+  const csv = formatScreenerCsv(sample, ['transfer_flex']);
+  assert.ok(csv.startsWith('\uFEFF') && csv.includes('"测试,大学"') && csv.includes('""自由转""'));
+  const md = formatScreenerMarkdown(sample, ['transfer_flex']);
+  assert.ok(md.includes('测试,大学') && md.includes('转专业更宽松') && md.includes(TEST_SOURCE_URL));
+});
+
+test('96. 问答速览胶囊 extractAnswerKeyBadges 与带出处引用 formatAnswerCitationMarkdown', () => {
+  const badges = extractAnswerKeyBadges({
+    title: '转专业办法',
+    answer: '请于 2026年3月12日 前提交申请表和成绩单至教务处，逾期不予受理。'
+  });
+  assert.ok(badges.length >= 3 && badges.length <= 4);
+  assert.ok(badges.some(b => b.kind === 'deadline') && badges.some(b => b.kind === 'office') && badges.some(b => b.kind === 'risk'));
+  const md = formatAnswerCitationMarkdown({
+    query: '转专业条件', school: '清华大学', topicLabel: '转专业', leadText: '核心结论在此。',
+    steps: [{ title: '准备材料', detail: '下载申请表' }],
+    evidenceList: [{ school: '清华大学', title: '转专业办法', source_url: TEST_SOURCE_URL, source_date: '2026-03-01' }]
+  });
+  assert.ok(md.includes('【清华大学】转专业条件') && md.includes(TEST_SOURCE_URL) && md.includes('准备材料'));
+});
+
+test('97. 办事包快捷填槽 applyDraftPlaceholders：替换非空项且空项保留原占位符', () => {
+  const tpl = '我是[你的姓名]，来自[你的学院]的[你的年级/专业]（学号：[你的学号]），专业班级[你的专业及班级]。';
+  const filled = applyDraftPlaceholders(tpl, { name: '林同学', college: '信息学院', major: '2024级软工1班', studentId: '' });
+  assert.ok(filled.includes('我是林同学') && filled.includes('信息学院') && filled.includes('2024级软工1班'));
+  assert.ok(filled.includes('[你的学号]') && !filled.includes('[你的姓名]'));
+  assert.equal(applyDraftPlaceholders(tpl, {}), tpl);
+});
+
+test('98. 全站本机数据备份 workspace-backup：打包、校验拦截与往返合并恢复', () => {
+  const origLS = globalThis.localStorage;
+  const store = new Map();
+  globalThis.localStorage = {
+    getItem: k => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: k => store.delete(k)
+  };
+  try {
+    assert.equal(BACKUP_SCHEMA_VERSION, 'wc-workspace-v14');
+    toggleBookmark({ id: 'wb-bm-1', school: '复旦大学', title: '宿舍规定', answer: '严禁2000W' });
+    updateBookmarkNote('wb-bm-1', '联系 13800138000', { id: 'wb-bm-1', school: '复旦大学', title: '宿舍规定' });
+    saveToolHistoryEntry({ toolId: 'feynman', toolName: '费曼镜子', input: '输入13800138000', output: '输出', mode: 'local' });
+    store.set('wc-v8-tt-courses', JSON.stringify([{ id: 'tt-1', name: '高数', day: 1, slot: '08:00-09:40', weeks: [1, 2] }]));
+    const bundle = buildWorkspaceBackupBundle();
+    assert.equal(bundle.counts.bookmarks, 1);
+    assert.equal(bundle.counts.toolHistory, 1);
+    assert.equal(bundle.counts.timetable, 1);
+    assert.equal(parseWorkspaceBackupBundle('not-json').ok, false);
+    assert.equal(parseWorkspaceBackupBundle(JSON.stringify({ schema: 'bad-v1' })).ok, false);
+    const jsonStr = JSON.stringify(bundle);
+    store.clear();
+    const res = restoreWorkspaceBackupBundle(jsonStr, { merge: true });
+    assert.equal(res.ok, true);
+    assert.equal(res.restored.bookmarks, 1);
+    assert.equal(res.restored.toolHistory, 1);
+    assert.equal(res.restored.timetable, 1);
+    assert.ok(!listBookmarks()[0].note.includes('13800138000'));
+  } finally {
+    globalThis.localStorage = origLS;
+  }
+});
+
+test('99. 365 校榜单 CSV 导出 buildSchoolScoreCsv：BOM、表头与特殊字符转义', () => {
+  const csv = buildSchoolScoreCsv([{ school: '示例"大学"', city: '长沙,岳麓', score: 92, direct: 80, total: 90, aCount: 50, bCount: 30, linkRatio: 89 }]);
+  assert.ok(csv.startsWith('\uFEFF学校名称,城市,覆盖度'));
+  assert.ok(csv.includes('"示例""大学"""') && csv.includes('"长沙,岳麓"') && csv.includes(',92,80,90,50,30,89'));
+});
+
+test('100. 缺陷修复护栏：me.js 批注按钮参数、handbook.js 静态壳与全场景沙盘正则', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const meSrc = fs.readFileSync(path.join(rootDir, 'src/pages/me.js'), 'utf8');
+  assert.ok(meSrc.includes("submitId: 'bmNoteSaveConfirm'") && !meSrc.includes("okId: 'bmNoteSaveConfirm'"));
+  assert.ok(meSrc.includes('meWorkspaceBackupCard') && meSrc.includes('meExportWorkspaceBtn'));
+  const hbSrc = fs.readFileSync(path.join(rootDir, 'src/pages/handbook.js'), 'utf8');
+  assert.ok(hbSrc.includes('hbCatListSlot') && hbSrc.includes('hbExportVisibleBtn') && hbSrc.includes('保研') && hbSrc.includes('体测'));
+});
+
+test('101. 首屏懒加载、动态分包与 dist/js 精准瘦身护栏', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  ['src/components/campus-passport.js', 'src/components/scenario-guide.js'].forEach(rel => {
+    const src = fs.readFileSync(path.join(rootDir, rel), 'utf8');
+    assert.ok(src.includes('IntersectionObserver'), `${rel} 缺少 IntersectionObserver 懒加载`);
+  });
+  const discSrc = fs.readFileSync(path.join(rootDir, 'src/pages/discover.js'), 'utf8');
+  assert.ok(discSrc.includes("id: 'screener'") && discSrc.includes("import('../components/school-screener.js')") && discSrc.includes("import('../components/school-score.js')"));
+  const viteSrc = fs.readFileSync(path.join(rootDir, 'vite.config.js'), 'utf8');
+  assert.ok(viteSrc.includes('runtimeJsFiles') && !viteSrc.includes("['assets', 'fonts', 'js']"));
+});
+
+test('102. 沙盘 7 场景全贯通护栏：护照、雷达、路线图均已联通 pe 体测场景', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  ['src/lib/campus-passport-engine.js', 'src/components/school-radar.js', 'src/lib/roadmap-engine.js'].forEach(rel => {
+    const src = fs.readFileSync(path.join(rootDir, rel), 'utf8');
+    assert.ok(src.includes("simId: 'pe'"), `${rel} 未联动 pe 沙盘`);
+  });
+});
+
+test('103. route-state 深链支持 #discover?tab=screener 往返一致', () => {
+  const h = buildRouteHash({ view: 'discover', tab: 'screener' });
+  assert.equal(h, '#discover?tab=screener');
+  const p = parseRouteFromLocation({ hash: h, pathname: '/' });
+  assert.equal(p.view, 'discover');
+  assert.equal(p.tab, 'screener');
+});
+
+test('104. 斜杠指令与快捷键速查同步护栏：/screen 与 /backup', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const cmdSrc = fs.readFileSync(path.join(rootDir, 'src/components/command-palette.js'), 'utf8');
+  const mainSrc = fs.readFileSync(path.join(rootDir, 'src/main.js'), 'utf8');
+  assert.ok(cmdSrc.includes("id: 'cmd-screen'") && cmdSrc.includes("id: 'cmd-backup'"));
+  assert.ok(mainSrc.includes('/screen') && mainSrc.includes('/backup'));
+});
+
+test('105. v14 样式与问答/办事包接线护栏', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const css = fs.readFileSync(path.join(rootDir, 'src/styles/components.css'), 'utf8');
+  assert.ok(css.includes('.ask-key-badges') && css.includes('.ak-fill-panel') && css.includes('.scr-criteria-grid') && css.includes('.scr-card'));
+  const aiSrc = fs.readFileSync(path.join(rootDir, 'src/components/ai-answer.js'), 'utf8');
+  assert.ok(aiSrc.includes('askKeyBadges') && aiSrc.includes('askCopyCiteBtn'));
+  const akSrc = fs.readFileSync(path.join(rootDir, 'src/components/action-kit.js'), 'utf8');
+  assert.ok(akSrc.includes('akFillPanel') && akSrc.includes('akFillApplyBtn') && akSrc.includes('applyDraftPlaceholders'));
 });
 
 console.log(`All ${passed} v10+ Engine tests passed!`);

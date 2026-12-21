@@ -1,12 +1,12 @@
 # AGENTS.md — WisdomCampus（智识校园）开发与交接指南
 
-本项目为 **WisdomCampus（智识校园）**，2026 TRAE AI 全国大学生创造力大赛参赛作品（线上站点：`https://37ni49zdkqqnbtrl1t7.traesite.cn/`，技术栈：Vite 6 + 原生 ES Modules + ECharts + jsPDF + GSAP）。
+本项目为 **WisdomCampus（智识校园）**，2026 TRAE AI 全国大学生创造力大赛参赛作品（线上站点：`https://37ni49zdkqqnbtrl1t7.traesite.cn/`，技术栈：Vite 6 + 原生 ES Modules + 按需 ECharts + jsPDF，首屏已彻底移除 GSAP 改为原生 Web Animations / IntersectionObserver）。
 
 ---
 
 ## 1. 接手第一步：立刻运行全量回归与构建
 
-近期已连续完成多轮重构与功能升级，**接手后请先在本地终端运行以下 PowerShell 5.1 命令**，确认 40 项逻辑护栏、68 项引擎与组件单测与生产构建 100% 通过：
+近期已连续完成多轮重构与功能升级，**接手后请先在本地终端运行以下 PowerShell 5.1 命令**，确认 40 项逻辑护栏、105 项引擎与全站精度单测与生产构建 100% 通过：
 
 ```powershell
 Set-Location "D:\trae下载\temp_20261203_10\source"
@@ -14,7 +14,7 @@ npm run test:logic; if ($?) { node tests/upgrade-v10-tests.mjs }; if ($?) { npm 
 ```
 
 - `npm run test:logic`：`tests/logic-tests.js`（40 项静态与逻辑护栏，CommonJS）
-- `node tests/upgrade-v10-tests.mjs`：68 项引擎与组件单测（ESM，含 **#26 全仓动态导入符号一致性校验**）
+- `node tests/upgrade-v10-tests.mjs`：105 项引擎与全站精度单测（ESM，含 **#26 动态导入校验**、**#69 CSS/宣纸/图标校验**、**#70 批注本色彩校验**、**#80 ECharts 按需瘦身校验**、**#83 零 GSAP 首屏减负校验**、**#84–#92 v13 模块校验**、**#93–#105 v14 条件选校筛查/问答速览胶囊/快捷填槽/全站备份/榜单 CSV/懒加载与构建瘦身校验**）
 - `npm run build`：Vite 生产构建，输出至 `dist/`
 
 ---
@@ -41,6 +41,10 @@ npm run test:logic; if ($?) { node tests/upgrade-v10-tests.mjs }; if ($?) { npm 
 | 模块路径 | 核心职责与已导出关键能力 |
 | :--- | :--- |
 | `src/lib/supabase-config.js` | 统一 Supabase 连接配置兜底层：`DEFAULT_SUPABASE_URL`、`DEFAULT_SUPABASE_ANON_KEY`、`getSupabaseUrl`、`getSupabaseAnonKey`、`getSupabaseHeaders`、`isSupabaseFeatureEnabled` |
+| `src/lib/echarts-lite.js` | 按需 ECharts 轻量化入口（`echarts/core` 仅注册 8 个组件），导出 `getEchartsLite` 与 `getEchartsWithChinaMap` |
+| `src/lib/route-state.js` | 全站 URL 深链编解码纯函数层：`parseRouteFromLocation`、`buildRouteHash`、`syncRouteHash` |
+| `src/lib/bookmarks.js` | 个人校规收藏夹与批注笔记本（隐私脱敏持久化）：`listBookmarks`、`toggleBookmark`、`updateBookmarkNote`、`filterBookmarks`、`formatBookmarksMarkdown` |
+| `src/components/photo-ocr-modal.js` | 拍图/粘贴/拖拽识校规弹层，一键联通查官网、通知核验台与照妖镜 |
 | `src/lib/handbook-db.js` | 数据库查询与缓存层（含暖缓存防误清空、`fetchSchoolRowsFast` 单校合并去重与 `noFullFallback` 保护） |
 | `src/lib/format-utils.js` | `readLS`、`writeLS`、`formatDateTime`、`extractDomain`、`sanitizeFilename`、`downloadBlobFile`（`action-kit.js`、`notice-auditor.js`、`pdf-export.js` 均已统一复用） |
 | `src/lib/handbook-analytics.js` | 从 `handbook-db.js` 拆出的 8 个纯分析函数：`extractSearchKeywords`、`verifyCrossSources`、`countSchoolsByTopic`、`computeSchoolCompleteness`、`buildYearCategoryHeatmap`、`matchConflictRowsByQuery`、`buildSingleSchoolTimelineNodes`、`buildTimelineYearNodes` |
@@ -54,9 +58,13 @@ npm run test:logic; if ($?) { node tests/upgrade-v10-tests.mjs }; if ($?) { npm 
 | `src/components/feedback.js` | `showToast`、`wireDialogLightDismiss`、`openSheetDialog`、`renderEmptyState`、`renderSkeletonCards`、`withBusyButton`（防连点提交）、`openConfirmDialog`（默认聚焦取消按钮的确认弹窗） |
 | `src/components/page-ui.js` | 零副作用公共纯渲染组件层：`renderPageHeaderHtml`、`renderFormFieldHtml`、`renderDialogFooterHtml`、`renderStatStripHtml`、`renderShortcutTileHtml`、`renderArchiveRowHtml`、`renderCourseCardHtml`、`renderCommunityPostCardHtml`、`renderScheduleCardHtml` |
 | `src/pages/me.js` | 个人中心页及纯函数 `filterArchiveItems`、`formatArchiveMarkdown` |
-| `src/pages/timetable.js` | 智能课表页及纯函数 `parseWeeksText`、`formatWeeks`、`normalizeCourse`、`normalizeAiDay`、`parseAiCourseJson`、`filterCoursesByWeek`、`buildAiCourseDrafts` |
-| `src/pages/community-views.js` | 问学长/广场页及纯函数 `resolvePostDraftDefaults` |
-| `src/lib/pdf-export.js` | 朱砂红批注本风格新生入学包 PDF 导出（复用 `downloadBlobFile` / `sanitizeFilename`） |
+| `src/pages/timetable.js` | 智能课表页及纯函数 `parseWeeksText`、`formatWeeks`、`normalizeCourse`、`normalizeAiDay`、`parseAiCourseJson`、`filterCoursesByWeek`、`buildAiCourseDrafts`、`parseTimeRangeMinutes`、`detectTimetableConflicts`、`pickNextTodayCourse`、`buildTimetableIcs`（含 JSON 备份/恢复与粘贴截图） |
+| `src/pages/community-views.js` | 问学长/广场页及纯函数 `resolvePostDraftDefaults`、`filterAndSortCommunityPosts`、`countMaskedPrivacyHits`（含静态工具栏防 IME 失焦、脱敏草稿自动保存 `FORUM_DRAFT_KEY`、深链同步） |
+| `src/lib/school-screener-engine.js` | 365 校政策条件反向选校筛查引擎：`SCREENER_CRITERIA`、`SCREENER_PRESETS`、`evaluateSchoolAgainstCriteria`、`screenSchoolsByPolicy`、`formatScreenerCsv`、`formatScreenerMarkdown` |
+| `src/components/school-screener.js` | 选校筛查交互视图（`#discover?tab=screener`），含预设组合、防 IME 搜索、多选 PK 联动与 CSV/MD 导出 |
+| `src/lib/workspace-backup.js` | 全站本机数据一键打包与跨设备恢复：`BACKUP_SCHEMA_VERSION`、`buildWorkspaceBackupBundle`、`parseWorkspaceBackupBundle`、`restoreWorkspaceBackupBundle` |
+| `src/components/handbook-ai-tools.js` | 4 大 AI 专项工具及纯函数 `loadToolHistory`、`saveToolHistoryEntry`、`clearToolHistory`、`buildLocalToolTemplate`（0 联网本地框架）、`formatToolReportMarkdown` |
+| `src/lib/pdf-export.js` | 朱砂红批注本风格新生入学包 PDF 导出（复用 `downloadBlobFile` / `sanitizeFilename`，末尾可选追加个人校规批注笔记附录页） |
 
 ---
 

@@ -12,7 +12,7 @@ export const PASSPORT_DIMENSIONS = [
   { id: 'defer', label: '缓考与补考', query: '缓考', simId: 'defer', icon: 'clock' },
   { id: 'dorm', label: '宿舍电器红线', query: '违章电器 吹风机 功率', simId: 'dorm', icon: 'warning' },
   { id: 'scholarship', label: '奖学金评定', query: '奖学金 评定', simId: 'scholarship', icon: 'medal' },
-  { id: 'pe', label: '体测免测', query: '体测 免测', simId: '', icon: 'check-circle' },
+  { id: 'pe', label: '体测免测', query: '体测 免测', simId: 'pe', icon: 'check-circle' },
   { id: 'library', label: '图书馆与自习', query: '图书馆 预约', simId: '', icon: 'book' },
   { id: 'mental', label: '心理援助预约', query: '心理 咨询', simId: '', icon: 'lifebuoy' }
 ];

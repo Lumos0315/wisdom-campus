@@ -33,11 +33,35 @@ export function extractDimension(text, kind) {
     return out.length ? out.slice(0, 4).join(' / ') : '原文未列明具体数字';
   }
   if (kind === 'portal') { const matches = s.match(/(?:教务系统|教务处|学生处|学工系统|宿管|辅导员|学院教务办|cet-bm\.neea\.edu\.cn|小程序|服务大厅|研究生院|校医院)/g); return matches ? Array.from(new Set(matches)).slice(0, 4).join(' → ') : '按本校院系/官网通知办理'; }
+  if (kind === 'deadline') {
+    const matches = s.match(/(?:考前\s*\d+[^，。；]{0,6}|开考前|每年\s*\d{1,2}月|\d{1,2}月\d{1,2}日|第\s*\d+\s*周|开学第[^，。；]{0,6}|\d+\s*个工作日|春季学期|秋季学期|截止[^，。；]{0,10})/g);
+    return matches ? Array.from(new Set(matches)).slice(0, 3).join(' / ') : '原文未注具体截止节点';
+  }
+  if (kind === 'redline') {
+    const hits = s.split(/[。！？；\n]/).map(x => x.trim()).filter(x => /(?:严禁|禁止|不得|不允许|一票否决|取消.*资格|纪律处分|按旷考|按结业|不予)/.test(x));
+    return hits.length ? hits[0].slice(0, 42) + (hits[0].length > 42 ? '…' : '') : '未见硬性禁止性措辞';
+  }
   return s;
+}
+export function computeDiffDivergenceScore(compareItems = []) {
+  const valid = (Array.isArray(compareItems) ? compareItems : []).filter(x => x && x.row);
+  const dimKeys = ['numbers', 'portal', 'deadline', 'redline'];
+  if (valid.length < 2) return { score: 0, divergentKeys: [], totalDims: dimKeys.length, summary: '至少选择 2 所已收录高校方可计算差异度' };
+  const divergentKeys = [];
+  for (const k of dimKeys) {
+    const vals = new Set(valid.map(x => extractDimension(x.row.answer, k)));
+    if (vals.size > 1) divergentKeys.push(k);
+  }
+  const score = Math.round((divergentKeys.length / dimKeys.length) * 100);
+  const summary = divergentKeys.length === 0
+    ? '核心 4 维口径基本一致，细节请核对原文'
+    : `4 个核心维度中有 ${divergentKeys.length} 维存在明显分歧`;
+  return { score, divergentKeys, totalDims: dimKeys.length, summary };
 }
 export function mountPolicyDiffStudio(container, initial = {}) {
   if (!container) return () => {};
   let selectedTopicNo = Number(initial.questionNo) || 44;
+  let diffOnly = false;
   let pickedSchools = Array.isArray(initial.schools) && initial.schools.length >= 2
     ? initial.schools.slice(0, 3)
     : ['清华大学', '浙江大学', '湖南文理学院'];
@@ -88,13 +112,15 @@ export function mountPolicyDiffStudio(container, initial = {}) {
       return availableSchoolNames.find(n => !pickedSchools.includes(n)) || availableSchoolNames[idx] || sch;
     });
     const compareItems = pickedSchools.map(sch => ({ school: sch, row: bySchool.get(sch) || null }));
-    const numSet = new Set(compareItems.filter(x => x.row).map(x => extractDimension(x.row.answer, 'numbers')));
-    const portalSet = new Set(compareItems.filter(x => x.row).map(x => extractDimension(x.row.answer, 'portal')));
-    const numDivergent = numSet.size > 1;
-    const portalDivergent = portalSet.size > 1;
+    const divergence = computeDiffDivergenceScore(compareItems);
+    const numDivergent = divergence.divergentKeys.includes('numbers');
+    const portalDivergent = divergence.divergentKeys.includes('portal');
+    const deadlineDivergent = divergence.divergentKeys.includes('deadline');
+    const redlineDivergent = divergence.divergentKeys.includes('redline');
     const curTopic = topicMap.get(selectedTopicNo);
+    const showDim = (key, isDiv) => !diffOnly || !divergence.divergentKeys.length || isDiv;
     container.innerHTML = `
-      <div class="stack-md"><section class="wc-card stack-sm"><div class="row-between"><div><h2 class="heading-4" id="policyDiffHeading" data-anchor>多校规定逐条对比</h2><p class="caption-3 mt-xs">从 ${topics.length} 个常见校园问题中任选 1 项与 2–3 所学校，荧光高亮标出各校不同之处。</p></div><div class="row-sm shrink-0"><button type="button" class="btn ghost sm" id="diffShareCardBtn">${iconSvg('download', 'sm')} 生成对比图</button><button type="button" class="btn ghost sm" id="diffCopyBtn">${iconSvg('copy', 'sm')} 复制摘要</button></div>
+      <div class="stack-md"><section class="wc-card stack-sm"><div class="row-between"><div><div class="row-sm"><h2 class="heading-4" id="policyDiffHeading" data-anchor>多校规定逐条对比</h2><span class="badge ${divergence.score >= 50 ? 'accent' : ''}">各校差异度 ${divergence.score}%</span></div><p class="caption-3 mt-xs">从 ${topics.length} 个常见校园问题中任选 1 项与 2–3 所学校，荧光高亮标出各校不同之处（${esc(divergence.summary)}）。</p></div><div class="row-wrap shrink-0"><button type="button" class="wc-filter-chip" id="diffOnlyBtn" aria-pressed="${diffOnly ? 'true' : 'false'}">仅看有分歧维度</button>${appState.school ? `<button type="button" class="btn ghost sm" id="diffAddMySchoolBtn">置入本校</button>` : ''}<button type="button" class="btn ghost sm" id="diffSwapBtn">${iconSvg('arrows-left-right', 'xs')} 轮换顺序</button><button type="button" class="btn ghost sm" id="diffShareCardBtn">${iconSvg('download', 'sm')} 生成对比图</button><button type="button" class="btn ghost sm" id="diffCopyBtn">${iconSvg('copy', 'sm')} 复制摘要</button></div>
           </div><div class="diff-controls-grid"><div><label class="caption-5" for="diffTopicSel">选择问题</label> <select id="diffTopicSel" class="field mt-xs">
                 ${topics.map(t => `<option value="${t.no}" ${t.no === selectedTopicNo ? 'selected' : ''}>${esc(t.title)}${t.count ? `（${t.count} 校）` : ''}</option>`).join('')}
               </select></div>
@@ -116,17 +142,23 @@ export function mountPolicyDiffStudio(container, initial = {}) {
             }
             const nums = extractDimension(row.answer, 'numbers');
             const portals = extractDimension(row.answer, 'portal');
+            const deadlines = extractDimension(row.answer, 'deadline');
+            const redlines = extractDimension(row.answer, 'redline');
             const dom = extractDomain(row.source_url) || row.source_type || '学校官网';
             const unit = describeSourceUnit(row.source_url, row.school) || dom;
             const srcLink = describeSourceLink(row);
             return `
               <article class="diff-col-card"><header class="row-between"><div><strong class="title-2">${esc(row.school)}</strong> <div class="caption-5 mt-xs">${esc(row.city || '')} · ${esc(row.source_date || '近期核验')}</div></div>
                   ${renderTrafficLight(row.trafficLight)}
-                </header><div class="diff-field-box ${numDivergent ? 'is-divergent' : ''}"><span class="caption-5">${numDivergent ? '门槛与数字 · 各校不同' : '门槛与数字'}</span>
+                </header>${showDim('numbers', numDivergent) ? `<div class="diff-field-box ${numDivergent ? 'is-divergent' : ''}"><span class="caption-5">${numDivergent ? '门槛与数字 · 各校不同' : '门槛与数字'}</span>
                   <strong class="title-4">${numDivergent ? `<mark class="wc-hl is-diff">${esc(nums)}</mark>` : esc(nums)}</strong>
-                </div><div class="diff-field-box ${portalDivergent ? 'is-divergent' : ''}"><span class="caption-5">${portalDivergent ? '办理入口 · 路径不同' : '办理入口'}</span>
+                </div>` : ''}${showDim('portal', portalDivergent) ? `<div class="diff-field-box ${portalDivergent ? 'is-divergent' : ''}"><span class="caption-5">${portalDivergent ? '办理入口 · 路径不同' : '办理入口'}</span>
                   <span class="caption-3 text-primary">${portalDivergent ? `<mark class="wc-hl is-diff">${esc(portals)}</mark>` : esc(portals)}</span>
-                </div><div class="stack-xs"><span class="caption-5">官网原文摘录</span> <p class="body-6 muted" style="white-space:pre-line;">${renderHighlightText(row.answer, { diff: true })}</p></div>
+                </div>` : ''}${showDim('deadline', deadlineDivergent) ? `<div class="diff-field-box ${deadlineDivergent ? 'is-divergent' : ''}"><span class="caption-5">${deadlineDivergent ? '时间与节点 · 各校不同' : '时间与节点'}</span>
+                  <span class="caption-3 text-primary">${deadlineDivergent ? `<mark class="wc-hl is-diff">${esc(deadlines)}</mark>` : esc(deadlines)}</span>
+                </div>` : ''}${showDim('redline', redlineDivergent) ? `<div class="diff-field-box ${redlineDivergent ? 'is-divergent' : ''}"><span class="caption-5">${redlineDivergent ? '禁止与红线 · 各校不同' : '禁止与红线'}</span>
+                  <span class="caption-3 text-primary">${redlineDivergent ? `<mark class="wc-hl is-diff">${esc(redlines)}</mark>` : esc(redlines)}</span>
+                </div>` : ''}<div class="stack-xs"><span class="caption-5">官网原文摘录</span> <p class="body-6 muted" style="white-space:pre-line;">${renderHighlightText(row.answer, { diff: true })}</p></div>
                 ${row.caveat ? `<div class="ev-card-caveat"><strong>适用范围：</strong>${esc(row.caveat)}</div>` : ''}
                 <footer class="row-between mt-auto pt-sm border-t"><span class="caption-5 mono truncate" title="${esc(dom)}">${esc(unit)}</span> <div class="row-sm shrink-0"><button type="button" class="btn link caption-4" data-diff-inspect="${esc(row.id)}">看全文</button>
                     ${srcLink ? `<a class="btn link caption-4" href="${esc(srcLink.href)}" target="_blank" rel="noopener noreferrer" title="${esc(srcLink.title)}">${esc(srcLink.short)} ${iconSvg('arrow-up-right', 'sm')}</a>` : ''}
@@ -136,6 +168,16 @@ export function mountPolicyDiffStudio(container, initial = {}) {
         </div></div>
     `;
     container.querySelector('#diffTopicSel')?.addEventListener('change', (e) => { selectedTopicNo = Number(e.target.value); render(); });
+    container.querySelector('#diffOnlyBtn')?.addEventListener('click', () => { diffOnly = !diffOnly; render(); });
+    container.querySelector('#diffSwapBtn')?.addEventListener('click', () => {
+      if (pickedSchools.length >= 2) { pickedSchools = [...pickedSchools.slice(1), pickedSchools[0]]; render(); }
+    });
+    container.querySelector('#diffAddMySchoolBtn')?.addEventListener('click', () => {
+      if (appState.school) {
+        pickedSchools = [appState.school, ...pickedSchools.filter(s => s !== appState.school)].slice(0, pickedSchools.length);
+        render();
+      }
+    });
     container.querySelectorAll('[data-diff-slot]').forEach(sel => {
       sel.addEventListener('change', () => {
         const idx = Number(sel.getAttribute('data-diff-slot'));

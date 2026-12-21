@@ -4,12 +4,9 @@
      步骤数量、名称、顺序、颜色 100% 一致
    - 第 3 步「查找出处」重点呈现学校官网域名与发布日期
    ========================================================================== */
-import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { bus, esc } from '../lib/bus.js';
 import { prefersReducedMotion } from '../lib/motion.js';
 import { EVIDENCE_CHAIN_STEPS, renderEvidenceChainHtml } from './evidence-chain.js';
-gsap.registerPlugin(ScrollTrigger);
 const STAGE_DEMOS = [
   {
     stepNum: 1,
@@ -59,7 +56,7 @@ function buildStepStates(activeIdx) {
 export function mountScrollChoreography(container) {
   if (!container) return () => {};
   let activeIdx = 2; // 默认聚焦最核心的第 3 步「查找出处」展示域名和发布日期
-  const triggers = [];
+  let observer = null;
   container.innerHTML = `
     <div class="wc-container"><div class="wc-section-head"><div><span class="editorial-kicker"><span class="editorial-kicker-dot"></span>全站统一五步循证链</span> <h2 class="heading-2" style="margin-top:8px;">每一条答案，如何追到学校官网原文</h2></div><span class="caption-3">首页、结果页与导出 PDF 严格执行同一套 5 步核验标准</span> </div><div class="choreo-grid"><div class="choreo-sticky-wrap">
           <div class="choreo-stage-card" id="choreoStageBox"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;"><span class="badge accent">全站统一 5 步证据链</span> <span class="caption-4 mono" id="choreoCounter">步骤 0${activeIdx + 1} / 05</span> </div><div id="choreoVisualSlot">
@@ -97,19 +94,18 @@ export function mountScrollChoreography(container) {
     });
   });
   actionBtn?.addEventListener('click', () => { STAGE_DEMOS[activeIdx]?.ctaAction?.(); });
-  if (!prefersReducedMotion() && typeof window !== 'undefined' && window.innerWidth > 1080) {
-    stepEls.forEach((el, idx) => {
-      const trig = ScrollTrigger.create({
-        trigger: el,
-        start: 'top 58%',
-        end: 'bottom 42%',
-        onEnter: () => setActive(idx),
-        onEnterBack: () => setActive(idx)
-      });
-      triggers.push(trig);
-    });
+  if (!prefersReducedMotion() && typeof window !== 'undefined' && window.innerWidth > 1080 && typeof IntersectionObserver !== 'undefined') {
+    observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const idx = Number(entry.target.getAttribute('data-choreo-idx'));
+        if (Number.isFinite(idx)) setActive(idx);
+      }
+    }, { rootMargin: '-38% 0px -42% 0px', threshold: 0.05 });
+    stepEls.forEach(el => observer.observe(el));
   }
   return () => {
-    triggers.forEach(t => { try { t.kill(); } catch {} });
+    try { observer?.disconnect(); } catch {}
+    observer = null;
   };
 }

@@ -40,7 +40,7 @@ function buildCompassSvg(passport, passportB = null) {
     return `<svg viewBox="0 0 300 300" class="passport-compass-svg" role="img" aria-label="${esc(passport.school)}与${esc(passportB.school)}双校八维指南针">${rings}${axes}<polygon points="${polyA}" fill="rgba(22,21,19,0.12)" stroke="var(--text-primary)" stroke-width="2"/><polygon points="${polyB}" fill="rgba(194,59,34,0.16)" stroke="var(--accent)" stroke-width="2" stroke-dasharray="5 2.5"/>${dotsA}${dotsB}</svg>`;
   }
   const dots = valsA.map((p, i) => {
-    const col = items[i].severity === 'danger' ? 'var(--accent)' : (items[i].severity === 'safe' ? '#15803D' : '#B45309');
+    const col = items[i].severity === 'danger' ? 'var(--accent)' : (items[i].severity === 'safe' ? 'var(--status-green)' : 'var(--status-yellow)');
     return `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="4.2" fill="${col}" stroke="var(--bg-elevated)" stroke-width="1.5"/>`;
   }).join('');
   return `<svg viewBox="0 0 300 300" class="passport-compass-svg" role="img" aria-label="${esc(passport.school)}八维校规指南针">${rings}${axes}<polygon points="${polyA}" fill="rgba(194,59,34,0.14)" stroke="var(--accent)" stroke-width="2"/>${dots}</svg>`;
@@ -61,6 +61,8 @@ export function mountCampusPassport(host, initial = {}) {
   let loadSeq = 0;
   let lastPassport = null;
   let lastPk = null;
+  let hasStartedAudit = false;
+  let lazyIo = null;
   host.innerHTML = `
     <div class="passport-shell stack-md" id="campusPassportCard">
       <div class="wc-section-head">
@@ -251,6 +253,8 @@ export function mountCampusPassport(host, initial = {}) {
     }));
   };
   const runAudit = async () => {
+    hasStartedAudit = true;
+    if (lazyIo) { lazyIo.disconnect(); lazyIo = null; }
     const seq = ++loadSeq;
     syncControls();
     if (mode === 'pk') {
@@ -302,6 +306,15 @@ export function mountCampusPassport(host, initial = {}) {
     mode = 'pk';
     runAudit();
   });
-  runAudit();
-  return () => { loadSeq++; offOpenPk(); };
+  syncControls();
+  if (mode === 'pk' || typeof IntersectionObserver === 'undefined') {
+    runAudit();
+  } else {
+    stageEl.innerHTML = `<div class="surface-paper caption-4">滚动至此处将自动并行核验「${esc(school)}」8 大核心校规真库条文…</div>`;
+    lazyIo = new IntersectionObserver((entries) => {
+      if (entries.some(e => e.isIntersecting) && !hasStartedAudit) runAudit();
+    }, { rootMargin: '280px' });
+    lazyIo.observe(host);
+  }
+  return () => { loadSeq++; lazyIo?.disconnect(); lazyIo = null; offOpenPk(); };
 }

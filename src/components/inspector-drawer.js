@@ -1,3 +1,4 @@
+import { getBookmark, isBookmarked, toggleBookmark, updateBookmarkNote } from '../lib/bookmarks.js';
 import { bus, esc } from '../lib/bus.js';
 import { describeGradeBadge, normalizeGrade, sourceGradeTitle } from '../lib/grading.js';
 import { fetchTopicSliceFast, getTimelineVersions } from '../lib/handbook-db.js';
@@ -19,6 +20,40 @@ export function closeEvidenceInspector() {
   }
   prevInspectorFocus = null;
 }
+export function extractInspectorTimelineItems(timelineData) {
+  if (!timelineData) return [];
+  if (Array.isArray(timelineData.nodes) && timelineData.nodes.length) {
+    return timelineData.nodes.map(n => {
+      const year = String(n.year || (n.date ? String(n.date).slice(0, 4) : '') || n.version || '实录');
+      const peerNames = Array.isArray(n.peerSchools)
+        ? n.peerSchools.map(p => (typeof p === 'string' ? p : p?.school)).filter(Boolean)
+        : [];
+      const sampleSchools = peerNames.length ? peerNames : (n.school ? [n.school] : []);
+      const count = Number(n.countInYear || n.count || sampleSchools.length || 1);
+      return {
+        year,
+        version: n.version || `${year} 年`,
+        date: n.date || '',
+        count,
+        sampleSchools,
+        diffNote: n.diffNote || '',
+        isCurrent: Boolean(n.isCurrent)
+      };
+    });
+  }
+  if (Array.isArray(timelineData.yearGroups) && timelineData.yearGroups.length) {
+    return timelineData.yearGroups.map(g => ({
+      year: String(g.year || '实录'),
+      version: `${g.year || '实录'} 年`,
+      date: '',
+      count: Number(g.count || (Array.isArray(g.sampleSchools) ? g.sampleSchools.length : 0)),
+      sampleSchools: Array.isArray(g.sampleSchools) ? g.sampleSchools.filter(Boolean) : [],
+      diffNote: '',
+      isCurrent: false
+    }));
+  }
+  return [];
+}
 export async function openEvidenceInspector(row, opts = {}) {
   const root = document.getElementById('wcInspectorRoot');
   if (!root || !row) return;
@@ -27,6 +62,7 @@ export async function openEvidenceInspector(row, opts = {}) {
   let compareRow = null;
   let peerRows = [];
   let timelineData = null;
+  let timelineLoaded = false;
   document.body.style.overflow = 'hidden';
   if (escHandler) window.removeEventListener('keydown', escHandler);
   escHandler = (e) => { if (e.key === 'Escape') closeEvidenceInspector(); };
@@ -39,8 +75,12 @@ export async function openEvidenceInspector(row, opts = {}) {
   }).catch(() => {});
   getTimelineVersions(row.question_no, row.school).then(res => {
     timelineData = res;
+  }).catch(() => {
+    timelineData = null;
+  }).finally(() => {
+    timelineLoaded = true;
     if (activeTab === 'history') renderBody();
-  }).catch(() => {});
+  });
   const drawShell = () => {
     const grade = normalizeGrade(row.effectiveGrade);
     const gradeBadge = describeGradeBadge(row);
@@ -61,12 +101,15 @@ export async function openEvidenceInspector(row, opts = {}) {
       });
     });
     renderBody();
+    try { root.querySelector('#inspCloseBtn')?.focus({ preventScroll: true }); } catch {}
   };
   const renderBody = () => {
     const slot = root.querySelector('#inspBodySlot');
     if (!slot) return;
     if (activeTab === 'detail') {
       const verif = getVerificationInfo(row);
+      const savedBm = getBookmark(row.id);
+      const saved = Boolean(savedBm);
       const hostDomain = extractDomain(row.source_url);
       slot.innerHTML = `
         <div class="row-between">
@@ -88,12 +131,47 @@ export async function openEvidenceInspector(row, opts = {}) {
                 </a>
               `;
             })()}
-            <button type="button" class="btn ghost sm" id="inspCopyBtn">${iconSvg('copy', 'sm')} 复制引用</button> <button type="button" class="btn ghost sm" id="inspJumpDiffBtn">${iconSvg('layers', 'sm')} 逐条对比其他学校</button> </div><div class="row-between pt-sm border-t"><div class="row-sm"><button type="button" class="btn ghost sm" id="inspVoteUpBtn">
+            <button type="button" class="btn ghost sm" id="inspActionKitBtn">${iconSvg('check-circle', 'sm')} 生成办事包</button> <button type="button" class="btn ghost sm ${saved ? 'text-accent' : ''}" id="inspBookmarkBtn" aria-pressed="${saved ? 'true' : 'false'}">${iconSvg('bookmark', 'sm')} <span>${saved ? '已收藏' : '收藏到笔记本'}</span></button> <button type="button" class="btn ghost sm" id="inspCopyBtn">${iconSvg('copy', 'sm')} 复制引用</button> <button type="button" class="btn ghost sm" id="inspJumpDiffBtn">${iconSvg('layers', 'sm')} 逐条对比其他学校</button> </div><div class="row-between pt-sm border-t"><div class="row-sm"><button type="button" class="btn ghost sm ${verif.myVote === 1 ? 'text-accent' : ''}" id="inspVoteUpBtn" aria-pressed="${verif.myVote === 1 ? 'true' : 'false'}">
                 ${iconSvg('thumbs-up', 'sm')} 核对准确 (${verif.up})
-              </button> <button type="button" class="btn ghost sm" id="inspVoteDownBtn">
+              </button> <button type="button" class="btn ghost sm ${verif.myVote === -1 ? 'text-danger' : ''}" id="inspVoteDownBtn" aria-pressed="${verif.myVote === -1 ? 'true' : 'false'}">
                 ${iconSvg('thumbs-down', 'sm')} 有变动 (${verif.down})
-              </button> </div><span class="caption-5">${isCloudSyncEnabled() ? '已同步云端' : '仅保存在本机'}</span> </div></section>
+              </button> </div><span class="caption-5">${isCloudSyncEnabled() ? '已同步云端' : '仅保存在本机'}</span> </div></section><section class="bookmark-note-box stack-xs" id="inspNoteBox"><div class="row-between"><label class="caption-3 text-primary" for="inspNoteInput"><strong>${iconSvg('bookmark', 'xs')} 我的私人批注便签</strong></label><span class="caption-5" id="inspNoteStatus">${savedBm?.note ? '已保存在本机（已脱敏）' : '保存时自动收藏并本地脱敏'}</span></div><textarea id="inspNoteInput" class="field" rows="3" placeholder="记下你自己的办理要点，例如：需要找班主任先签字、周五前交给教务办…">${esc(savedBm?.note || '')}</textarea><div class="row-between"><span class="caption-5">仅存储在当前浏览器，绝不上传云端。</span><button type="button" class="btn primary sm" id="inspNoteSaveBtn">保存批注</button></div></section>
       `;
+      slot.querySelector('#inspBookmarkBtn')?.addEventListener('click', () => {
+        const res = toggleBookmark(row);
+        const btn = slot.querySelector('#inspBookmarkBtn');
+        if (btn) {
+          btn.classList.toggle('text-accent', res.saved);
+          btn.setAttribute('aria-pressed', res.saved ? 'true' : 'false');
+          const lbl = btn.querySelector('span');
+          if (lbl) lbl.textContent = res.saved ? '已收藏' : '收藏到笔记本';
+        }
+        showToast(res.saved ? '已收藏到「我的 · 校规批注笔记本」' : '已取消收藏', res.saved ? 'success' : 'info', 2200);
+      });
+      slot.querySelector('#inspNoteSaveBtn')?.addEventListener('click', () => {
+        const noteVal = slot.querySelector('#inspNoteInput')?.value || '';
+        const updated = updateBookmarkNote(row.id, noteVal, row);
+        const st = slot.querySelector('#inspNoteStatus');
+        if (st) st.textContent = updated ? '刚刚已保存在本机（已脱敏）' : '保存失败';
+        const bmBtn = slot.querySelector('#inspBookmarkBtn');
+        if (bmBtn && updated) {
+          bmBtn.classList.add('text-accent');
+          bmBtn.setAttribute('aria-pressed', 'true');
+          const lbl = bmBtn.querySelector('span');
+          if (lbl) lbl.textContent = '已收藏';
+        }
+        showToast(noteVal.trim() ? '批注已保存并同步收藏' : '已清空批注', 'success', 2200);
+      });
+      slot.querySelector('#inspActionKitBtn')?.addEventListener('click', async () => {
+        const { openActionKitDialog } = await import('./action-kit.js');
+        openActionKitDialog({
+          school: row.school || '',
+          topicLabel: row.title || '',
+          query: `${row.school || ''} ${row.title || ''}`.trim(),
+          leadText: row.answer || '',
+          row
+        });
+      });
       slot.querySelector('#inspCopyBtn')?.addEventListener('click', async () => {
         const citation = `[${row.school}·${row.title}] ${row.answer}${row.source_url ? `\n官网原文：${row.source_url}` : ''}`;
         try {
@@ -156,12 +234,12 @@ export async function openEvidenceInspector(row, opts = {}) {
       return;
     }
     if (activeTab === 'history') {
-      const years = timelineData?.yearGroups || [];
+      const items = extractInspectorTimelineItems(timelineData);
       slot.innerHTML = `
         <p class="caption-3">以下年份节点均来自各校实际公开文件的发布日期，绝不虚构历史版本。</p><div class="stack-xs">
-          ${years.slice(0, 8).map(g => `
-            <div class="surface-flat stack-xs"><div class="row-between"><strong class="title-4 tabular">${esc(g.year)} 年</strong> <span class="caption-4">${g.count} 所学校</span> </div><div class="caption-5">涉及学校：${esc(g.sampleSchools.join('、'))}</div></div>
-          `).join('') || `<p class="body-6 muted">暂无跨年度归档记录。</p>`}
+          ${items.slice(0, 8).map(g => `
+            <div class="surface-flat stack-xs"><div class="row-between"><div class="row-sm"><strong class="title-4 tabular">${esc(g.version || `${g.year} 年`)}</strong>${g.isCurrent ? '<span class="badge accent">当前版本</span>' : ''}</div><span class="caption-4">${g.count} 所学校${g.date ? ` · ${esc(g.date)}` : ''}</span> </div>${g.sampleSchools.length ? `<div class="caption-5">涉及学校：${esc(g.sampleSchools.join('、'))}</div>` : ''}${g.diffNote ? `<div class="caption-5 muted">${esc(g.diffNote)}</div>` : ''}</div>
+          `).join('') || `<p class="body-6 muted">${timelineLoaded ? '暂无跨年度归档记录。' : '正在核对历年公开版本…'}</p>`}
         </div><div class="row-between pt-sm border-t"><span class="caption-4">发现本校新学期规定有变化？</span> <button type="button" class="btn primary sm" id="inspCorrBtn">${iconSvg('flag', 'sm')} 提交纠错</button> </div>
       `;
       slot.querySelector('#inspCorrBtn')?.addEventListener('click', () => openCorrectionDialog(row));

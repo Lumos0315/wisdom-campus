@@ -1,18 +1,14 @@
-import { mountConflictMap } from '../components/conflict-map.js';
-import { mountHeatmap } from '../components/heatmap.js';
-import { mountPolicyDiffStudio } from '../components/policy-diff.js';
-import { mountSchoolRadar } from '../components/school-radar.js';
-import { mountSchoolScoreBoard } from '../components/school-score.js';
-import { mountTimeline } from '../components/timeline.js';
 import { REGION_GROUPS } from '../data/city-coords.js';
 import { getMetrics } from '../data/metrics.js';
 import { appState, bus, esc } from '../lib/bus.js';
 import { iconSvg } from '../lib/icons.js';
 import { scrollToTopInstant, syncSegmentedIndicator } from '../lib/master-ux.js';
+import { syncRouteHash } from '../lib/route-state.js';
 const MAIN_TABS = [
   { id: 'map', label: '各校分布地图', icon: 'map' },
   { id: 'radar', label: '双校六维雷达', icon: 'sparkles' },
   { id: 'diff', label: '逐条对比', icon: 'layers' },
+  { id: 'screener', label: '条件选校筛查', icon: 'sliders' },
   { id: 'scores', label: '学校列表', icon: 'table' }
 ];
 const MAP_LAYERS = [
@@ -31,6 +27,7 @@ export function renderDiscoverPage(host, routeParams = {}) {
   }
   let activeTab = MAIN_TABS.some(t => t.id === rawTab) ? rawTab : 'map';
   let activeCleanup = null;
+  let tabSeq = 0;
   const sf = appState.studioFilters;
   host.innerHTML = `
     <div class="wc-page page-enter page-shell-pad"><div class="wc-container stack-lg"><header class="row-end"><div><span class="editorial-kicker"><span class="editorial-kicker-dot"></span>跨校规定对比</span> <h1 class="heading-2 mt-xs" id="discoverHeading" data-anchor>比比各校规定差在哪</h1><p class="body-6 muted mt-xs" id="discoverSubMeta">
@@ -73,7 +70,8 @@ export function renderDiscoverPage(host, routeParams = {}) {
     linkBtn?.setAttribute('aria-pressed', 'false');
     emitStudioChange();
   });
-  const renderTab = (tabId, extra = {}) => {
+  const renderTab = async (tabId, extra = {}) => {
+    const seq = ++tabSeq;
     if (typeof activeCleanup === 'function') { activeCleanup(); activeCleanup = null; }
     activeTab = tabId;
     appState.discoverTab = tabId;
@@ -85,19 +83,51 @@ export function renderDiscoverPage(host, routeParams = {}) {
     if (layerBar) layerBar.hidden = tabId !== 'map';
     host.querySelectorAll('[data-map-layer]').forEach(btn => { btn.setAttribute('aria-pressed', btn.getAttribute('data-map-layer') === mapLayer ? 'true' : 'false'); });
     requestAnimationFrame(() => syncSegmentedIndicator(tabBar));
+    syncRouteHash({
+      view: 'discover',
+      tab: tabId === 'map' && mapLayer !== 'geo' ? mapLayer : tabId,
+      schoolA: extra.schoolA || (tabId === 'radar' ? routeParams.schoolA : ''),
+      schoolB: extra.schoolB || (tabId === 'radar' ? routeParams.schoolB : ''),
+      questionNo: tabId === 'diff' ? (extra.questionNo || routeParams.questionNo || 0) : 0,
+      schools: tabId === 'diff' ? (extra.schools || routeParams.schools || []) : [],
+      query: tabId === 'map' && mapLayer === 'geo' ? (extra.query || routeParams.query || '') : ''
+    });
     scrollToTopInstant();
-    bodyEl.innerHTML = '';
+    bodyEl.innerHTML = `<div class="surface-paper caption-4" style="padding:20px;">正在加载视图模块…</div>`;
+    let cleanup = null;
     if (tabId === 'map') {
       if (mapLayer === 'timeline') {
+        const { mountTimeline } = await import('../components/timeline.js');
+        if (seq !== tabSeq || !bodyEl.isConnected) return;
         mountTimeline(bodyEl, extra.questionNo || routeParams.questionNo || 44, extra.school || routeParams.school || '');
       } else if (mapLayer === 'heatmap') {
-        activeCleanup = mountHeatmap(bodyEl);
-      } else { activeCleanup = mountConflictMap(bodyEl, extra.query || routeParams.query || '44'); }
+        const { mountHeatmap } = await import('../components/heatmap.js');
+        if (seq !== tabSeq || !bodyEl.isConnected) return;
+        cleanup = mountHeatmap(bodyEl);
+      } else {
+        const { mountConflictMap } = await import('../components/conflict-map.js');
+        if (seq !== tabSeq || !bodyEl.isConnected) return;
+        cleanup = mountConflictMap(bodyEl, extra.query || routeParams.query || '44');
+      }
     } else if (tabId === 'radar') {
-      activeCleanup = mountSchoolRadar(bodyEl, { schoolA: extra.schoolA || routeParams.schoolA, schoolB: extra.schoolB || routeParams.schoolB });
+      const { mountSchoolRadar } = await import('../components/school-radar.js');
+      if (seq !== tabSeq || !bodyEl.isConnected) return;
+      cleanup = mountSchoolRadar(bodyEl, { schoolA: extra.schoolA || routeParams.schoolA, schoolB: extra.schoolB || routeParams.schoolB });
     } else if (tabId === 'diff') {
-      activeCleanup = mountPolicyDiffStudio(bodyEl, { questionNo: extra.questionNo || routeParams.questionNo || 44, schools: extra.schools || routeParams.schools });
-    } else if (tabId === 'scores') { activeCleanup = mountSchoolScoreBoard(bodyEl); }
+      const { mountPolicyDiffStudio } = await import('../components/policy-diff.js');
+      if (seq !== tabSeq || !bodyEl.isConnected) return;
+      cleanup = mountPolicyDiffStudio(bodyEl, { questionNo: extra.questionNo || routeParams.questionNo || 44, schools: extra.schools || routeParams.schools });
+    } else if (tabId === 'screener') {
+      const { mountSchoolScreener } = await import('../components/school-screener.js');
+      if (seq !== tabSeq || !bodyEl.isConnected) return;
+      cleanup = mountSchoolScreener(bodyEl);
+    } else if (tabId === 'scores') {
+      const { mountSchoolScoreBoard } = await import('../components/school-score.js');
+      if (seq !== tabSeq || !bodyEl.isConnected) return;
+      cleanup = mountSchoolScoreBoard(bodyEl);
+    }
+    if (seq === tabSeq) activeCleanup = cleanup;
+    else if (typeof cleanup === 'function') cleanup();
   };
   host.querySelectorAll('[data-dtab]').forEach(btn => { btn.addEventListener('click', () => renderTab(btn.getAttribute('data-dtab'))); });
   host.querySelectorAll('[data-map-layer]').forEach(btn => {
@@ -120,5 +150,5 @@ export function renderDiscoverPage(host, routeParams = {}) {
     }
   });
   renderTab(activeTab, routeParams);
-  return () => { offQuickStats(); if (typeof activeCleanup === 'function') activeCleanup(); };
+  return () => { tabSeq++; offQuickStats(); if (typeof activeCleanup === 'function') activeCleanup(); };
 }

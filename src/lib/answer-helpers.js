@@ -1,3 +1,4 @@
+import { extractStructuredSignals } from './action-kit-engine.js';
 import { esc } from './bus.js';
 import { extractDomain } from './format-utils.js';
 import { iconSvg } from './icons.js';
@@ -10,11 +11,47 @@ export function cleanAiLeadText(text) {
 }
 export function inferSimulatorScenario(text = '') {
   const q = String(text || '');
+  if (/(保研|推免|免试攻读)/.test(q)) return 'baoyan';
+  if (/(体测|体质健康|免测)/.test(q)) return 'pe';
   if (/(奖学金|国奖|励志|评优)/.test(q)) return 'scholarship';
   if (/(四六级|四级|六级)/.test(q)) return 'cet';
   if (/(缓考|补考|旷考)/.test(q)) return 'defer';
   if (/(宿舍|寝室|吹风机|电器)/.test(q)) return 'dorm';
   return 'transfer';
+}
+
+const FOLLOW_UP_MAP = [
+  { re: /转专业/, items: [['绩点与排名怎么算', '转专业绩点排名要求'], ['挂科了还能转吗', '挂科可以转专业吗'], ['转专业后怎么补修课程', '转专业学分认定与补修']] },
+  { re: /四六级|四级|六级/, items: [['缺考会停考下次吗', '四六级缺考停考规定'], ['报名费与缴费时间', '四六级报名费用'], ['口试怎么报考', '四六级口试报考条件']] },
+  { re: /缓考|补考/, items: [['缓考成绩怎么计算', '缓考成绩计算方式'], ['需要哪级医院证明', '缓考医院诊断证明要求'], ['补考没过怎么办', '补考不及格重修规定']] },
+  { re: /宿舍|寝室|吹风机|电器|断电/, items: [['几点断电熄灯', '宿舍几点断电熄灯'], ['违章电器怎么处分', '宿舍违章电器处分规定'], ['如何申请换宿舍', '怎么申请换宿舍']] },
+  { re: /奖学金|国奖|评优/, items: [['挂科补考影响评奖吗', '挂科补考能评奖学金吗'], ['体测未达标能评优吗', '体测没过影响奖学金吗'], ['助学金能和奖学金兼得吗', '国家助学金和奖学金兼得']] },
+  { re: /保研|推免|夏令营/, items: [['推免外语六级门槛', '保研六级分数要求'], ['重修课程影响推免吗', '挂科重修影响保研吗'], ['竞赛加分怎么认定', '保研科研竞赛加分细则']] },
+  { re: /体测|免测/, items: [['体测不及格影响毕业吗', '体测没过能毕业吗'], ['免测需要什么材料', '体测免测申请材料'], ['体测缓测怎么预约', '体测缓测申请流程']] },
+  { re: /选课|退课|学分/, items: [['退课截止时间', '选课退课截止时间'], ['每学期学分上限', '每学期选课学分上限'], ['重修怎么选课', '课程重修报名流程']] },
+  { re: /报到|迎新|新生/, items: [['报到要带哪些材料', '新生报到材料清单'], ['校园卡与一卡通', '校园卡办理与挂失'], ['宿舍物品与床铺尺寸', '宿舍床铺尺寸规定']] }
+];
+
+export function buildRelatedFollowUpQuestions({ school = '', topicLabel = '', query = '', row = null } = {}) {
+  const hay = `${topicLabel || ''} ${row?.title || ''} ${query || ''}`;
+  const sch = String(school || '').trim();
+  const matched = FOLLOW_UP_MAP.find(g => g.re.test(hay));
+  const pool = matched ? matched.items : [
+    ['转专业要什么条件', '转专业条件'],
+    ['四六级大一能考吗', '四六级报名条件'],
+    ['缓考怎么申请', '缓考申请流程'],
+    ['宿舍违章电器红线', '宿舍吹风机功率限制']
+  ];
+  const normQ = String(query || '').replace(/\s+/g, '');
+  const out = [];
+  for (const [label, qCore] of pool) {
+    const fullQ = sch ? `${sch} ${qCore}` : qCore;
+    if (normQ && fullQ.replace(/\s+/g, '') === normQ) continue;
+    if (normQ && normQ.includes(qCore.slice(0, 4)) && !matched) continue;
+    out.push({ label, query: fullQ });
+    if (out.length >= 4) break;
+  }
+  return out;
 }
 
 export function renderSampleSchoolNotice(school) {
@@ -130,6 +167,44 @@ export function formatAiEnhancementError(status, serverMsg = '') {
     ? '今日 AI 补答次数已用完，可明天再试；上方官网条款与证据链不受影响。'
     : `AI 补答服务返回异常（${status}）${msg ? `：${msg}` : ''}`;
   return { ok: false, reason: 'http', status, message };
+}
+export function extractAnswerKeyBadges(row = null, leadText = '') {
+  const hay = [row?.title || '', row?.answer || '', row?.caveat || '', leadText || ''].filter(Boolean).join('\n');
+  if (!hay.trim()) return [];
+  const signals = extractStructuredSignals(hay);
+  const clip = (s) => {
+    const clean = String(s || '').replace(/\s+/g, ' ').trim();
+    return clean.length > 24 ? `${clean.slice(0, 24)}…` : clean;
+  };
+  const out = [];
+  if (signals.deadlines.length) out.push({ kind: 'deadline', label: '关键节点', value: clip(signals.deadlines[0]) });
+  if (signals.offices.length) out.push({ kind: 'office', label: '受理部门', value: clip(signals.offices[0]) });
+  if (signals.materials.length) out.push({ kind: 'material', label: '核心材料', value: clip(signals.materials.slice(0, 2).join('、')) });
+  if (signals.risks.length) out.push({ kind: 'risk', label: '防跑空红线', value: clip(signals.risks[0]) });
+  return out.slice(0, 4);
+}
+export function formatAnswerCitationMarkdown({ query = '', school = '', topicLabel = '', leadText = '', steps = [], evidenceList = [] } = {}) {
+  const lines = [
+    `## ${school ? `【${school}】` : ''}${query || topicLabel || '校规核验结论'}`,
+    `- **核验范围**：${school || '全国高校'}${topicLabel ? ` · ${topicLabel}` : ''}`,
+    leadText ? `\n> ${cleanAiLeadText(leadText)}` : ''
+  ];
+  const stList = Array.isArray(steps) ? steps.slice(0, 5) : [];
+  if (stList.length) {
+    lines.push('', '### 办理要点');
+    stList.forEach((st, i) => lines.push(`${i + 1}. **${st.title || `要点 ${i + 1}`}**：${st.detail || ''}`));
+  }
+  const refs = (Array.isArray(evidenceList) ? evidenceList : []).filter(ev => ev?.source_url || ev?.title).slice(0, 3);
+  if (refs.length) {
+    lines.push('', '### 官网出处');
+    refs.forEach((ev, i) => {
+      const dom = extractDomain(ev.source_url || '') || ev.source_type || '公开渠道';
+      const dt = ev.source_date ? `（${String(ev.source_date).slice(0, 10)}）` : '';
+      lines.push(`${i + 1}. ${ev.school || school}《${ev.title || '公开条文'}》— ${dom}${dt}${ev.source_url ? ` ${ev.source_url}` : ''}`);
+    });
+  }
+  lines.push('', `> 来源：WisdomCampus 365 校公开校规批注本（关键政策请以官网最新通知为准）`);
+  return lines.filter(x => x !== undefined && x !== null).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 export function parseAiEnhancementPayload(data) {
   const content = data?.choices?.[0]?.message?.content || data?.content || '';

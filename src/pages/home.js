@@ -2,16 +2,18 @@ import { mountAskWorkspace } from '../components/ai-answer.js';
 import { showToast } from '../components/feedback.js';
 import { mountHeroDemo } from '../components/hero-demo.js';
 import { mountHeroWorkbench } from '../components/hero-workbench.js';
+import { openPhotoOcrDialog } from '../components/photo-ocr-modal.js';
 import { mountScenarioSection } from '../components/scenario-guide.js';
 import { openSchoolSwitcherDialog } from '../components/school-switcher.js';
-import { CITY_COORDS, coordsForCity, loadChinaProvincesGeo } from '../data/city-coords.js';
+import { CITY_COORDS, coordsForCity } from '../data/city-coords.js';
 import { MAP_THEME_PALETTE } from '../data/map-palette.js';
 import { fmtCount, getMetrics } from '../data/metrics.js';
 import { appState, bus, esc } from '../lib/bus.js';
+import { getEchartsWithChinaMap } from '../lib/echarts-lite.js';
 import { getSchoolCompletenessList, getSchoolPickerList, getSearchSuggestions, isHandbookCacheLive, loadAllHandbookAnswers } from '../lib/handbook-db.js';
 import { iconSvg } from '../lib/icons.js';
 import { scrollToElement } from '../lib/master-ux.js';
-import { observeReveals } from '../lib/motion.js';
+import { animateCounter, observeReveals } from '../lib/motion.js';
 import { mountCampusPassport } from '../components/campus-passport.js';
 import { startVoiceInput } from '../lib/speech-ocr.js';
 const HERO_SAMPLES = [
@@ -32,10 +34,9 @@ function mountMiniDotMap(el) {
     if (el.clientWidth === 0 || el.clientHeight === 0) { pendingDraw = true; return; }
     pendingDraw = false;
     try {
-      const [echarts, geo] = await Promise.all([import('echarts'), loadChinaProvincesGeo()]);
+      const echarts = await getEchartsWithChinaMap();
       if (disposed || !el.isConnected) return;
       if (el.clientWidth === 0 || el.clientHeight === 0) { pendingDraw = true; return; }
-      if (!echarts.getMap('wc_china_provinces')) { echarts.registerMap('wc_china_provinces', geo); }
       if (!chart) chart = echarts.init(el);
       const isDark = appState.theme === 'dark';
       const theme = isDark ? MAP_THEME_PALETTE.dark : MAP_THEME_PALETTE.light;
@@ -179,7 +180,20 @@ export function renderHomePage(host, routeParams = {}) {
   const cleanupWorkbench = mountHeroWorkbench(host.querySelector('#heroWorkbenchHost'));
   const cleanupMiniMap = mountMiniDotMap(host.querySelector('#homeMiniMapCanvas'));
   const cleanupPassport = mountCampusPassport(host.querySelector('#campusPassportHost'));
-  mountScenarioSection(host.querySelector('#scenarioSectionHost'));
+  const cleanupScenario = mountScenarioSection(host.querySelector('#scenarioSectionHost'));
+  let statsAnimated = false;
+  let statsSectionVisible = false;
+  const maybeAnimateStats = (m) => {
+    if (statsAnimated || !statsSectionVisible || appState.dbStatus === 'offline') return;
+    if (!m.totalSchools || !m.totalAnswers) return;
+    statsAnimated = true;
+    const aEl = host.querySelector('#statAnswers');
+    const sEl = host.querySelector('#statSchools');
+    const tEl = host.querySelector('#statTopics');
+    if (aEl) animateCounter(aEl, m.totalAnswers, { duration: 680 });
+    if (sEl) animateCounter(sEl, m.totalSchools, { duration: 680 });
+    if (tEl && m.totalTopics) animateCounter(tEl, m.totalTopics, { duration: 680 });
+  };
   const syncSingleSourceStats = () => {
     const isOffline = appState.dbStatus === 'offline';
     const subEl = host.querySelector('#heroSubCopy');
@@ -208,9 +222,13 @@ export function renderHomePage(host, routeParams = {}) {
           subEl.innerHTML = `已收录 <strong class="tabular">${sTxt}</strong> 所高校、<strong class="tabular">${aTxt}</strong> 条公开规定。查得到就附官网出处，查不到就如实说明。`;
         }
       }
-      host.querySelector('#statAnswers').textContent = aTxt;
-      host.querySelector('#statSchools').textContent = sTxt;
-      if (m.totalTopics) host.querySelector('#statTopics').textContent = String(m.totalTopics);
+      if (!statsAnimated && statsSectionVisible) {
+        maybeAnimateStats(m);
+      } else {
+        host.querySelector('#statAnswers').textContent = aTxt;
+        host.querySelector('#statSchools').textContent = sTxt;
+        if (m.totalTopics) host.querySelector('#statTopics').textContent = String(m.totalTopics);
+      }
       if (m.linkRatio && Number(m.linkRatio) > 0) {
         const lblEl = host.querySelector('#statLinkLabel');
         if (lblEl) lblEl.textContent = '可直达官网原文';
@@ -227,6 +245,19 @@ export function renderHomePage(host, routeParams = {}) {
       }
     }
   };
+  let statsIo = null;
+  const statsSectionEl = host.querySelector('.monument-stats');
+  if (statsSectionEl && typeof IntersectionObserver !== 'undefined') {
+    statsIo = new IntersectionObserver((entries) => {
+      if (entries[0]?.isIntersecting) {
+        statsSectionVisible = true;
+        maybeAnimateStats(getMetrics());
+        statsIo.disconnect();
+        statsIo = null;
+      }
+    }, { threshold: 0.2 });
+    statsIo.observe(statsSectionEl);
+  }
   syncSingleSourceStats();
   const offQuickStats = bus.on('stats:quick', syncSingleSourceStats);
   const offDbReady = bus.on('db:ready', syncSingleSourceStats);
@@ -357,18 +388,47 @@ export function renderHomePage(host, routeParams = {}) {
       onEnd: () => { voiceHandle = null; }
     });
   });
+  const launchPhotoOcr = (file) => {
+    if (!file || !String(file.type || '').startsWith('image/')) return;
+    openPhotoOcrDialog(file, {
+      onAsk: (q) => runAsk(q),
+      onNoticeAudit: (txt) => openNotice({ initialSchool: appState.school || '', initialText: txt }),
+      onFactCheck: (txt) => openFactCheck({ initialSchool: appState.school || '', initialText: txt })
+    });
+  };
   host.querySelector('#heroPhotoBtn').addEventListener('click', () => {
     const picker = document.createElement('input');
     picker.type = 'file';
     picker.accept = 'image/*';
     picker.onchange = () => {
       const f = picker.files?.[0];
-      if (!f) return;
-      showToast(`已载入「${f.name}」，请输入关键词直接查询对应规定`, 'info', 3500);
-      inputEl.focus();
+      if (f) launchPhotoOcr(f);
     };
     picker.click();
   });
+  inputEl.addEventListener('paste', (e) => {
+    const items = Array.from(e.clipboardData?.items || []);
+    const imgItem = items.find(it => it.type && it.type.startsWith('image/'));
+    if (imgItem) {
+      const f = imgItem.getAsFile();
+      if (f) { e.preventDefault(); launchPhotoOcr(f); }
+    }
+  });
+  const searchBoxEl = host.querySelector('.wc-search-box');
+  if (searchBoxEl) {
+    searchBoxEl.addEventListener('dragover', (e) => {
+      if (Array.from(e.dataTransfer?.types || []).includes('Files')) {
+        e.preventDefault();
+        searchBoxEl.classList.add('is-drop-active');
+      }
+    });
+    searchBoxEl.addEventListener('dragleave', () => searchBoxEl.classList.remove('is-drop-active'));
+    searchBoxEl.addEventListener('drop', (e) => {
+      searchBoxEl.classList.remove('is-drop-active');
+      const f = Array.from(e.dataTransfer?.files || []).find(file => file.type && file.type.startsWith('image/'));
+      if (f) { e.preventDefault(); launchPhotoOcr(f); }
+    });
+  }
   const offFocus = bus.on('search:focus', () => {
     inputEl.focus();
     inputEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -387,6 +447,7 @@ export function renderHomePage(host, routeParams = {}) {
     setTimeout(() => workspace.ask(routeParams.q), 40);
   }
   return () => {
+    statsIo?.disconnect();
     narrowMq?.removeEventListener?.('change', syncSearchPlaceholder);
     try { workspace?.destroy?.(); } catch {}
     offQuickStats();
@@ -399,5 +460,6 @@ export function renderHomePage(host, routeParams = {}) {
     cleanupWorkbench();
     cleanupMiniMap();
     cleanupPassport();
+    cleanupScenario?.();
   };
 }

@@ -149,6 +149,7 @@ export function openNoticeAuditorDialog({ initialText = '', initialSchool = '' }
             const hits = await searchHandbookAnswers(q, {
               school: parsed.school || '',
               strictSchool: Boolean(parsed.school),
+              noFullFallback: true,
               limit: 4
             }).catch(() => []);
             matchedRow = Array.isArray(hits) && hits.length ? hits[0] : null;

@@ -5,41 +5,30 @@ import './styles/motion.css';
 import './styles/layout.css';
 import './styles/components.css';
 import { openCommandPalette } from './components/command-palette.js';
-import { openSheetDialog } from './components/feedback.js';
+import { openSheetDialog, showToast } from './components/feedback.js';
 import { closeEvidenceInspector } from './components/inspector-drawer.js';
 import { mountNavigation } from './components/nav.js';
 import { mountShowcaseTheater } from './components/showcase-theater.js';
 import { APP_VERSION, fmtCount, getMetrics } from './data/metrics.js';
 import { appState, bus, getSavedSchool } from './lib/bus.js';
 import { fetchQuickStats, prefetchSchoolDirectory } from './lib/handbook-db.js';
-import { applyThemePreference, attachAllSegmentedIndicators, getThemePreference, initSmoothScroll, refreshScrollTriggers, scrollToTopInstant } from './lib/master-ux.js';
+import { applyThemePreference, attachAllSegmentedIndicators, getThemePreference, initSmoothScroll, refreshScrollTriggers, scrollToTopInstant, toggleThemeWithTransition } from './lib/master-ux.js';
+import { buildRouteHash, parseRouteFromLocation } from './lib/route-state.js';
 import { syncCloudExtraTables } from './lib/supabase-extra.js';
 import { renderHomePage } from './pages/home.js';
-const VALID_VIEWS = new Set(['ask', 'discover', 'handbook', 'forum', 'plaza', 'timetable', 'me']);
 let currentPageCleanup = null;
 let mountSeq = 0;
+let lastMountedHash = '';
 function initThemeAndSchool() {
   applyThemePreference(getThemePreference(), { persist: false });
   appState.school = getSavedSchool();
 }
 function parseInitialRoute() {
-  const searchParams = new URLSearchParams(window.location.search);
-  const hashRaw = String(window.location.hash || '').replace(/^#\/?/, '').trim();
-  const [hashView, hashQuery = ''] = hashRaw.split('?');
-  const hashParams = new URLSearchParams(hashQuery);
-  const q = hashParams.get('q') || searchParams.get('q') || '';
-  const archiveId = hashParams.get('archive') || (q.startsWith('pa-') ? q : '');
-  const viewParam = searchParams.get('view') || hashView || '';
-  const tabParam = hashParams.get('tab') || searchParams.get('tab') || '';
-  const pathname = String(window.location.pathname || '/').replace(/\/+$/, '') || '/';
-  const isKnownPath = pathname === '/' || pathname === '/index.html' || pathname === '/eval' || pathname === '/eval/index.html' || pathname === '/transparency' || pathname === '/transparency/index.html';
-  if (!viewParam && !q && !archiveId && !isKnownPath) {
-    return { view: '404' };
-  }
-  if (!viewParam) return { view: 'ask', q: archiveId ? '' : q, archiveId };
-  if (viewParam === 'toolbox') return { view: 'handbook', q };
-  if (VALID_VIEWS.has(viewParam)) return { view: viewParam, tab: tabParam, q: archiveId ? '' : q, archiveId };
-  return { view: '404' };
+  return parseRouteFromLocation({
+    search: window.location.search,
+    hash: window.location.hash,
+    pathname: window.location.pathname
+  });
 }
 async function mountView({ view = 'ask', ...params }) {
   const mainEl = document.getElementById('wcMain');
@@ -48,10 +37,9 @@ async function mountView({ view = 'ask', ...params }) {
   closeEvidenceInspector();
   if (typeof currentPageCleanup === 'function') { try { currentPageCleanup(); } catch {} currentPageCleanup = null; }
   appState.view = view;
-  const targetHash = view === 'ask'
-    ? (params.archiveId ? `#ask?q=${encodeURIComponent(params.archiveId)}` : (params.preserveHash ? window.location.hash : ''))
-    : `#${view}`;
+  const targetHash = params.preserveHash ? (window.location.hash || '') : buildRouteHash({ view, ...params });
   if (window.location.hash !== targetHash && view !== '404') { try { history.replaceState(null, '', targetHash || window.location.pathname + window.location.search); } catch {} }
+  lastMountedHash = window.location.hash || '';
   const m = getMetrics();
   const titleMap = { ask: 'WisdomCampus｜问校规，直接给你官网原文', discover: '比学校 · 各校规定对比地图 · WisdomCampus', handbook: `政策手册与 ${m.toolCount} 个 AI 工具 · WisdomCampus`, forum: '问学长 · 校园经验与求助 · WisdomCampus', plaza: '问学长 · 校园动态与求助 · WisdomCampus', timetable: '单双周课表 · WisdomCampus', me: '我的 · 个人档案与设置 · WisdomCampus', 404: '页面未找到 · WisdomCampus' };
   document.title = titleMap[view] || titleMap.ask;
@@ -119,10 +107,69 @@ function wireGlobalFooterAndShortcuts() {
       footerHtml: `<form method="dialog"><button class="btn primary sm" value="ok">同意并关闭</button></form>`
     });
   });
+  const openShortcutsDialog = () => {
+    openSheetDialog({
+      id: 'wcShortcutsDialog',
+      title: '键盘快捷键与斜杠指令',
+      bodyHtml: `
+        <div class="stack-md">
+          <div class="stack-xs">
+            <strong class="title-4">全局快捷键</strong>
+            <div class="kbd-grid">
+              <div class="kbd-row"><span class="row-sm"><kbd class="wc-kbd">⌘K</kbd> / <kbd class="wc-kbd">Ctrl K</kbd></span><span class="caption-3">打开快捷跳转与指令面板</span></div>
+              <div class="kbd-row"><kbd class="wc-kbd">/</kbd><span class="caption-3">快速聚焦首页查校规输入框</span></div>
+              <div class="kbd-row"><kbd class="wc-kbd">Alt + T</kbd><span class="caption-3">一键切换暖纸亮色 / 暖墨暗色</span></div>
+              <div class="kbd-row"><kbd class="wc-kbd">?</kbd><span class="caption-3">打开本快捷键速查弹层</span></div>
+              <div class="kbd-row"><kbd class="wc-kbd">Esc</kbd><span class="caption-3">关闭抽屉、弹层或收起剧场</span></div>
+            </div>
+          </div>
+          <div class="stack-xs pt-sm border-t">
+            <strong class="title-4">快捷斜杠指令（在 ⌘K 面板内输入）</strong>
+            <div class="kbd-grid">
+              <div class="kbd-row"><code class="wc-kbd">/demo</code><span class="caption-3">开启 60 秒 4 幕实测剧场</span></div>
+              <div class="kbd-row"><code class="wc-kbd">/pk</code><span class="caption-3">发起双校 8 维校规护照 PK</span></div>
+              <div class="kbd-row"><code class="wc-kbd">/factcheck</code><span class="caption-3">打开 AI 幻觉照妖镜打假台</span></div>
+              <div class="kbd-row"><code class="wc-kbd">/simulate</code><span class="caption-3">打开资格决策沙盘推演</span></div>
+              <div class="kbd-row"><code class="wc-kbd">/notice</code><span class="caption-3">粘贴群通知核验并拆清单</span></div>
+              <div class="kbd-row"><code class="wc-kbd">/radar</code><span class="caption-3">直达双校六维政策体检雷达</span></div>
+              <div class="kbd-row"><code class="wc-kbd">/screen</code><span class="caption-3">打开 365 校政策条件反向选校筛查</span></div>
+              <div class="kbd-row"><code class="wc-kbd">/backup</code><span class="caption-3">直达全站本机数据一键打包与恢复</span></div>
+            </div>
+          </div>
+        </div>
+      `,
+      footerHtml: `<form method="dialog"><button class="btn primary sm" value="ok">我知道了</button></form>`
+    });
+  };
   window.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCommandPalette(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCommandPalette(); return; }
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 't') {
+      e.preventDefault();
+      const next = toggleThemeWithTransition();
+      showToast(next === 'dark' ? '已切换为暖墨暗色' : '已切换为暖纸亮色', 'info', 1800);
+      return;
+    }
+    const active = document.activeElement;
+    const isEditing = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT' || active.isContentEditable);
+    if (isEditing || document.querySelector('dialog[open]') || document.getElementById('wcInspectorBackdrop')) return;
+    if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      if (appState.view !== 'ask') {
+        mountView({ view: 'ask' }).then(() => setTimeout(() => bus.emit('search:focus'), 60));
+      } else {
+        bus.emit('search:focus');
+      }
+    } else if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      openShortcutsDialog();
+    }
   });
-  window.addEventListener('hashchange', () => { const r = parseInitialRoute(); if (r.view !== appState.view || r.archiveId) mountView(r); });
+  window.addEventListener('hashchange', () => {
+    const curHash = window.location.hash || '';
+    if (curHash === lastMountedHash) return;
+    const r = parseInitialRoute();
+    mountView({ ...r, preserveHash: true });
+  });
 }
 function syncFooterMetrics() {
   const m = getMetrics();

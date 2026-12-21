@@ -11,7 +11,7 @@ export const RADAR_DIMENSIONS = [
   { id: 'defer', label: '缓考', query: '缓考', simId: 'defer' },
   { id: 'dorm', label: '宿舍电器', query: '违章电器 功率', simId: 'dorm' },
   { id: 'scholarship', label: '奖学金', query: '奖学金 评定', simId: 'scholarship' },
-  { id: 'pe', label: '体测免测', query: '体测 免测', simId: '' }
+  { id: 'pe', label: '体测免测', query: '体测 免测', simId: 'pe' }
 ];
 const RADAR_PRESETS = [
   ['清华大学', '北京大学'],
@@ -89,17 +89,17 @@ function buildRadarSvg(schoolA, schoolB, scoresA, scoresB) {
     const [x, y] = pt(i, 1);
     const [lx, ly] = pt(i, 1.2);
     return `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="var(--border)" stroke-width="1"/>
-      <text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" dominant-baseline="middle" fill="var(--ink-2)" font-size="11.5" font-weight="600">${esc(d.label)}</text>`;
+      <text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" dominant-baseline="middle" fill="var(--text-secondary)" font-size="11.5" font-weight="600">${esc(d.label)}</text>`;
   }).join('');
   const dots = (vals, color) => vals.map((v, i) => {
     const [x, y] = pt(i, v / 100);
-    return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.6" fill="${color}" stroke="var(--surface)" stroke-width="1.5"/>`;
+    return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.6" fill="${color}" stroke="var(--bg-secondary)" stroke-width="1.5"/>`;
   }).join('');
   return `
     <svg viewBox="0 0 340 310" class="radar-svg" role="img" aria-label="${esc(schoolA)}与${esc(schoolB)}六维校规对比雷达图">
       ${rings}${axes}
-      <polygon points="${poly(scoresA)}" fill="rgba(26,26,24,0.14)" stroke="var(--ink)" stroke-width="2"/><polygon points="${poly(scoresB)}" fill="rgba(194,59,34,0.16)" stroke="var(--accent)" stroke-width="2"/>
-      ${dots(scoresA, 'var(--ink)')}${dots(scoresB, 'var(--accent)')}
+      <polygon points="${poly(scoresA)}" fill="rgba(26,26,24,0.14)" stroke="var(--text-primary)" stroke-width="2"/><polygon points="${poly(scoresB)}" fill="rgba(194,59,34,0.16)" stroke="var(--accent)" stroke-width="2"/>
+      ${dots(scoresA, 'var(--text-primary)')}${dots(scoresB, 'var(--accent)')}
     </svg>`;
 }
 export function mountSchoolRadar(host, initial = {}) {
@@ -160,7 +160,7 @@ export function mountSchoolRadar(host, initial = {}) {
     bodyEl.innerHTML = `
       <section class="radar-hero-grid"><div class="wc-card radar-chart-box">
           ${buildRadarSvg(schoolA, schoolB, evalA.map(x => x.score), evalB.map(x => x.score))}
-          <div class="row-between caption-5 pt-xs border-t"><span><strong style="color:var(--ink);">● ${esc(schoolA)}</strong> · 均分 ${summary.avgA}（${summary.coveredA}/6）</span> <span><strong style="color:var(--accent);">● ${esc(schoolB)}</strong> · 均分 ${summary.avgB}（${summary.coveredB}/6）</span> </div></div><div class="wc-card stack-sm"><div class="row-between"><strong class="title-4">六维政策差异速览</strong><span class="sim-pill is-${summary.winner ? 'pass' : 'warn'}">${esc(summary.headline)}</span></div>
+          <div class="row-between caption-5 pt-xs border-t"><span><strong style="color:var(--text-primary);">● ${esc(schoolA)}</strong> · 均分 ${summary.avgA}（${summary.coveredA}/6）</span> <span><strong style="color:var(--accent);">● ${esc(schoolB)}</strong> · 均分 ${summary.avgB}（${summary.coveredB}/6）</span> </div></div><div class="wc-card stack-sm"><div class="row-between"><strong class="title-4">六维政策差异速览</strong><span class="sim-pill is-${summary.winner ? 'pass' : 'warn'}">${esc(summary.headline)}</span></div>
           <p class="caption-4 muted">${keyDiff.maxGapDim ? `最大差异在「<strong>${esc(keyDiff.maxGapDim.label)}</strong>」（${esc(keyDiff.maxGapDim.leader)}领先 ${keyDiff.maxGapDim.gap} 分）；` : ''}分数反映公开条文宽松与清晰度（30–95，未收录为 0）。</p><div class="radar-mini-list">
             ${RADAR_DIMENSIONS.map((d, i) => `
               <div class="radar-mini-row"><span class="caption-4 text-primary"><strong>${esc(d.label)}</strong></span> <span class="caption-5 tabular">${esc(schoolA)} <strong>${evalA[i].score || '—'}</strong> (${esc(evalA[i].tag)})</span> <span class="caption-5 tabular text-accent">${esc(schoolB)} <strong>${evalB[i].score || '—'}</strong> (${esc(evalB[i].tag)})</span>

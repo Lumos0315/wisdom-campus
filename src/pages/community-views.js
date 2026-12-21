@@ -6,13 +6,48 @@ import { renderCommunityEcosystemPanel } from '../components/verify-crowd.js';
 import { maskSensitiveInput } from '../lib/action-kit-engine.js';
 import { appState, bus, esc } from '../lib/bus.js';
 import { bumpCommunityCounter, createCommunityPost, deleteCommunityPost, filterCommunityFeed, isCommunityCloudConfigured, isMyCommunityPost, listCommunityPosts, mergeCommunityFeeds, reportCommunityPost, replyCommunityPost } from '../lib/community-store.js';
-import { extractDomain } from '../lib/format-utils.js';
+import { extractDomain, readLS, writeLS } from '../lib/format-utils.js';
 import { fetchHandbookPage } from '../lib/handbook-db.js';
 import { pickSchoolServiceRows } from '../lib/handbook-search.js';
 import { iconSvg } from '../lib/icons.js';
 import { scrollToTopInstant } from '../lib/master-ux.js';
 import { fetchMyRoles, roleLabel } from '../lib/roles.js';
+import { syncRouteHash } from '../lib/route-state.js';
 import { getCurrentActor, getVoterKey } from '../lib/supabase-extra.js';
+export const FORUM_DRAFT_KEY = 'wc-forum-draft-v13';
+export function countMaskedPrivacyHits(raw = '', cleaned = '') {
+  const re = /\[[^\]]*(?:已隐藏|已脱敏|隐藏)[^\]]*\]|\*{3,}|[Xx]{4,}/g;
+  const rawHits = (String(raw || '').match(re) || []).length;
+  const cleanHits = (String(cleaned || '').match(re) || []).length;
+  return Math.max(0, cleanHits - rawHits);
+}
+export function filterAndSortCommunityPosts(items = [], { keyword = '', sortBy = 'latest', unresolvedOnly = false } = {}) {
+  const kw = String(keyword || '').trim().toLowerCase();
+  let list = (Array.isArray(items) ? items : []).filter(p => {
+    if (!p) return false;
+    if (unresolvedOnly && !(p._kind === 'help' && !(Number(p.replyCount) > 0 || (Array.isArray(p.replies) && p.replies.length > 0)))) {
+      return false;
+    }
+    if (!kw) return true;
+    return `${p.title || ''} ${p.body || ''} ${p.school || ''} ${p.author || ''}`.toLowerCase().includes(kw);
+  });
+  const scoreOf = (p) => Number(p.verified || p.likes || 0);
+  const repliesOf = (p) => Number(p.replyCount ?? (Array.isArray(p.replies) ? p.replies.length : 0));
+  const timeOf = (p) => {
+    const raw = p.createdAt || p.created_at || p.date || '';
+    const t = typeof raw === 'number' ? raw : Date.parse(String(raw));
+    return Number.isFinite(t) ? t : 0;
+  };
+  list = [...list];
+  if (sortBy === 'popular') {
+    list.sort((a, b) => scoreOf(b) - scoreOf(a) || timeOf(b) - timeOf(a));
+  } else if (sortBy === 'replies') {
+    list.sort((a, b) => repliesOf(b) - repliesOf(a) || timeOf(b) - timeOf(a));
+  } else {
+    list.sort((a, b) => timeOf(b) - timeOf(a));
+  }
+  return list;
+}
 function renderStorageNoticeHtml(mode) {
   if (mode === 'cloud') {
     return `<div class="community-notice-bar is-cloud" role="status"><span><strong>已连通云端</strong> · 发布的求助、经验与回复，同校同学换设备也能看到。</span> <span class="caption-5">云端共享</span> </div>`;
@@ -55,6 +90,10 @@ export function renderForumPage(host, routeParams = {}) {
   let subView = routeParams.tab || 'feed'; // 'feed' | 'schedules' | 'graduation' | 'salvage' | 'ambassadors'
   let activeKind = routeParams.kind || 'all'; // 'all' | 'help' | 'guide' | 'trade' | 'team'
   let scopeSchool = 'ALL';
+  let feedKeyword = '';
+  let feedSortBy = 'latest';
+  let unresolvedOnly = false;
+  let searchTimer = 0;
   host.innerHTML = `
     <div class="wc-page page-enter page-shell-pad"><div class="wc-container stack-lg">${renderPageHeaderHtml({
       kicker: '同校互助与经验流转',
@@ -67,9 +106,10 @@ export function renderForumPage(host, routeParams = {}) {
             <button type="button" class="${subView === 'feed' && activeKind === 'guide' ? 'on' : ''}" data-pkind="guide">经验</button> <button type="button" class="${subView === 'feed' && activeKind === 'trade' ? 'on' : ''}" data-pkind="trade">闲置</button>
             <button type="button" class="${subView === 'feed' && activeKind === 'team' ? 'on' : ''}" data-pkind="team">组队</button> </div><div class="row-wrap forum-subnav-chips"><button type="button" class="wc-filter-chip" data-fmode="schedules" aria-pressed="${subView === 'schedules' ? 'true' : 'false'}">服务时间表</button>
             <button type="button" class="wc-filter-chip" data-fmode="graduation" aria-pressed="${subView === 'graduation' ? 'true' : 'false'}">毕业三封信</button> <button type="button" class="wc-filter-chip" data-fmode="salvage" aria-pressed="${subView === 'salvage' ? 'true' : 'false'}">群聊整理</button>
-            <button type="button" class="wc-filter-chip" data-fmode="ambassadors" aria-pressed="${subView === 'ambassadors' ? 'true' : 'false'}">高校大使</button> </div></div><div id="forumBodySlot"></div></div></div>
+            <button type="button" class="wc-filter-chip" data-fmode="ambassadors" aria-pressed="${subView === 'ambassadors' ? 'true' : 'false'}">高校大使</button> </div></div><div class="forum-toolbar wc-card" id="forumFeedToolbar"${subView === 'feed' ? '' : ' hidden'}><div class="forum-search-wrap">${iconSvg('search', 'sm')}<input type="search" id="forumSearchInput" class="field" placeholder="搜索标题、学校或正文关键词…" aria-label="搜索问学长动态"></div><div class="row-wrap shrink-0"><select id="forumSortSel" class="field" aria-label="排序方式" style="width:auto;min-height:36px;padding:4px 10px;"><option value="latest">最新发布</option><option value="popular">最多有用</option><option value="replies">最多回复</option></select><button type="button" class="wc-filter-chip" id="forumUnresolvedBtn" aria-pressed="false">只看待回复求助</button></div></div><div id="forumBodySlot"></div></div></div>
   `;
   const slot = host.querySelector('#forumBodySlot');
+  const feedToolbar = host.querySelector('#forumFeedToolbar');
   const closeAllMenus = () => {
     slot.querySelectorAll('.feed-card-menu').forEach(m => { m.hidden = true; });
     slot.querySelectorAll('[data-fp-more]').forEach(b => b.setAttribute('aria-expanded', 'false'));
@@ -130,7 +170,14 @@ export function renderForumPage(host, routeParams = {}) {
     }
   });
   const openNewPostDialog = (opts = {}) => {
-    const { prefillTitle, prefillBody, resolvedSchool, fromQuery, initType } = resolvePostDraftDefaults(opts, appState.school || '');
+    const base = resolvePostDraftDefaults(opts, appState.school || '');
+    const savedDraft = (!base.prefillTitle && !base.prefillBody) ? readLS(FORUM_DRAFT_KEY, null) : null;
+    const restoredDraft = Boolean(savedDraft && (String(savedDraft.title || '').trim() || String(savedDraft.body || '').trim()));
+    const prefillTitle = base.prefillTitle || (restoredDraft ? String(savedDraft.title || '') : '');
+    const prefillBody = base.prefillBody || (restoredDraft ? String(savedDraft.body || '') : '');
+    const resolvedSchool = base.draftSchool || (restoredDraft && savedDraft.school ? String(savedDraft.school) : base.resolvedSchool);
+    const initType = opts?.draftType ? base.initType : (restoredDraft && savedDraft.postType ? String(savedDraft.postType) : base.initType);
+    const { fromQuery } = base;
     const isCloud = isCommunityCloudConfigured();
     openSheetDialog({
       id: 'wcForumPostDlg',
@@ -139,6 +186,7 @@ export function renderForumPage(host, routeParams = {}) {
         <div class="stack-sm">
           ${renderStorageNoticeHtml(isCloud ? 'cloud' : 'local')}
           ${fromQuery ? `<div class="surface-paper caption-3" id="fpSchoolOriginHint">来自你刚才问的学校：<strong>${esc(resolvedSchool)}</strong> </div>` : ''}
+          ${restoredDraft ? `<div class="surface-paper row-between caption-4" id="fpDraftRestoredHint"><span>已恢复上次未发布的本地草稿（已脱敏）。</span><button type="button" class="btn quiet sm" id="fpClearDraftBtn">清空草稿</button></div>` : ''}
           ${renderFormFieldHtml({ id: 'fpType', label: '分类', type: 'select', value: initType, options: POST_TYPE_OPTIONS })}
           ${renderFormFieldHtml({ id: 'fpTitle', label: '标题（至少 5 字）', value: prefillTitle, placeholder: '例如：高数补考前怎么准备 / 宿舍洗衣房几点关门' })}
           ${renderFormFieldHtml({ id: 'fpSchool', label: '适用学校', value: resolvedSchool, placeholder: '留空表示全国高校通用' })}
@@ -148,12 +196,46 @@ export function renderForumPage(host, routeParams = {}) {
       footerHtml: renderDialogFooterHtml({ submitId: 'fpSubmitBtn', submitLabel: initType === 'help' ? '发布求助' : '确认发布' }),
       onMount(dlg) {
         const typeEl = dlg.querySelector('#fpType');
+        const titleEl = dlg.querySelector('#fpTitle');
+        const schoolEl = dlg.querySelector('#fpSchool');
+        const bodyEl = dlg.querySelector('#fpBody');
         const submitBtn = dlg.querySelector('#fpSubmitBtn');
-        typeEl.addEventListener('change', () => { submitBtn.textContent = typeEl.value === 'help' ? '发布求助' : '确认发布'; });
+        let draftTimer = 0;
+        const clearDraft = () => { try { localStorage.removeItem(FORUM_DRAFT_KEY); } catch {} };
+        const persistDraft = () => {
+          const title = maskSensitiveInput(titleEl.value.trim());
+          const body = maskSensitiveInput(bodyEl.value.trim());
+          if (!title && !body) { clearDraft(); return; }
+          writeLS(FORUM_DRAFT_KEY, {
+            postType: typeEl.value,
+            title,
+            school: schoolEl.value.trim(),
+            body,
+            updatedAt: Date.now()
+          });
+        };
+        const scheduleDraftSave = () => {
+          clearTimeout(draftTimer);
+          draftTimer = setTimeout(persistDraft, 150);
+        };
+        dlg.addEventListener('close', () => clearTimeout(draftTimer));
+        [titleEl, schoolEl, bodyEl].forEach(el => el?.addEventListener('input', scheduleDraftSave));
+        typeEl.addEventListener('change', () => {
+          submitBtn.textContent = typeEl.value === 'help' ? '发布求助' : '确认发布';
+          scheduleDraftSave();
+        });
+        dlg.querySelector('#fpClearDraftBtn')?.addEventListener('click', () => {
+          clearTimeout(draftTimer);
+          clearDraft();
+          titleEl.value = '';
+          bodyEl.value = '';
+          dlg.querySelector('#fpDraftRestoredHint')?.remove();
+          showToast('已清空未发布草稿', 'info');
+        });
         submitBtn.addEventListener('click', async () => {
-          const title = dlg.querySelector('#fpTitle').value.trim();
-          const body = dlg.querySelector('#fpBody').value.trim();
-          const school = dlg.querySelector('#fpSchool').value.trim() || '全国高校通用';
+          const title = titleEl.value.trim();
+          const body = bodyEl.value.trim();
+          const school = schoolEl.value.trim() || '全国高校通用';
           const postType = typeEl.value;
           const anon = dlg.querySelector('#fpAnon').checked;
           const errEl = dlg.querySelector('#fpErr');
@@ -176,6 +258,8 @@ export function renderForumPage(host, routeParams = {}) {
             return createCommunityPost(channel, { kind: postType, postType, school, title, body, author: anon ? (postType === 'help' ? '匿名求助同学' : '匿名同学') : getCurrentActor().name, authorBadge });
           });
           if (res?.mode === 'failed') { showToast(res.error || '发布失败，请稍后重试', 'error', 4000); return; }
+          clearTimeout(draftTimer);
+          clearDraft();
           showToast(res?.mode === 'cloud' ? `已发布到「${school}」` : `已保存到本机「${school}」列表`, 'success', 3500);
           dlg.close();
           subView = 'feed';
@@ -229,6 +313,96 @@ export function renderForumPage(host, routeParams = {}) {
   const syncHeaderControls = () => {
     host.querySelectorAll('[data-pkind]').forEach(b => { b.classList.toggle('on', subView === 'feed' && b.getAttribute('data-pkind') === activeKind); });
     host.querySelectorAll('[data-fmode]').forEach(b => { b.setAttribute('aria-pressed', b.getAttribute('data-fmode') === subView ? 'true' : 'false'); });
+    if (feedToolbar) feedToolbar.hidden = subView !== 'feed';
+    syncRouteHash({ view: 'forum', tab: subView !== 'feed' ? subView : '' });
+  };
+  const renderFeedListOnly = () => {
+    if (!forumFeedCache || subView !== 'feed') return;
+    const { mode: storeMode, items: allItems } = forumFeedCache;
+    const activeScope = scopeSchool === 'ALL' ? '' : (scopeSchool || appState.school || '');
+    const scoped = filterCommunityFeed(allItems, { activeScope, activeKind });
+    const filtered = filterAndSortCommunityPosts(scoped, { keyword: feedKeyword, sortBy: feedSortBy, unresolvedOnly });
+    const topBarHtml = `
+      <div class="stack-sm mb-feed-head">
+        ${renderStorageNoticeHtml(storeMode)}
+        <div class="row-between"><span class="caption-4">共 ${filtered.length} 条记录${feedKeyword ? `（关键词：${esc(feedKeyword)}）` : ''}${unresolvedOnly ? ' · 仅待回复求助' : ''}</span>
+          ${appState.school ? `
+            <button type="button" class="wc-filter-chip" id="forumScopeToggleBtn" aria-pressed="${activeScope ? 'true' : 'false'}">
+              ${activeScope ? `当前仅看 ${esc(activeScope)} · 点此看全部` : `当前看全部学校 · 点此仅看 ${esc(appState.school)}`}
+            </button>
+          ` : ''}
+        </div></div>
+    `;
+    let listSlot = slot.querySelector('#forumFeedListSlot');
+    if (!listSlot) {
+      slot.innerHTML = `<div id="forumFeedListSlot"></div>`;
+      listSlot = slot.querySelector('#forumFeedListSlot');
+    }
+    if (!filtered.length) {
+      const otherItems = activeScope && !feedKeyword
+        ? allItems.filter(p => p.school !== activeScope).slice(0, 3)
+        : [];
+      listSlot.innerHTML = topBarHtml + renderEmptyState({
+        icon: 'chat',
+        title: feedKeyword || unresolvedOnly ? '没有匹配的动态' : (activeScope ? `「${activeScope}」还没有动态` : (activeKind === 'help' ? '还没有求助帖' : '这里还是空的')),
+        desc: feedKeyword || unresolvedOnly
+          ? '试试放宽搜索词、关闭「只看待回复求助」，或切换分类查看。'
+          : (activeKind === 'help'
+            ? '在首页查不到本校规定时，可以一键发帖向同校同学打听，或者直接从这里发第一条求助。'
+            : '欢迎留下第一条本校实操经验、教材流转或竞赛组队消息，发前自动隐藏隐私。'),
+        actionLabel: feedKeyword || unresolvedOnly ? '重置筛选' : (activeKind === 'help' ? '发第一条求助' : '发第一条动态'),
+        actionId: 'forumEmptyFirstBtn'
+      }) + (otherItems.length ? `
+        <section class="stack-sm mt-md" id="forumEmptyFallback"><div class="row-between"><div><h3 class="heading-5">先看看其他学校的同学在聊什么</h3><p class="caption-4 muted mt-xs">「${esc(activeScope)}」暂时还没有发帖，以下为全站近期动态，也许能给你一点灵感。</p></div><button type="button" class="btn ghost sm" id="forumEmptySeeAllBtn">看全部学校动态</button> </div><div class="handbook-grid">
+            ${otherItems.map(p => renderCommunityPostCardHtml(p, { compact: true, kindLabel: KIND_LABELS[p._kind] || '动态', excerpt: smartExcerpt(p.body, 120) })).join('')}
+          </div></section>
+      ` : '');
+      listSlot.querySelector('#forumEmptyFirstBtn')?.addEventListener('click', () => {
+        if (feedKeyword || unresolvedOnly) {
+          feedKeyword = '';
+          unresolvedOnly = false;
+          const si = host.querySelector('#forumSearchInput');
+          if (si) si.value = '';
+          host.querySelector('#forumUnresolvedBtn')?.setAttribute('aria-pressed', 'false');
+          renderFeedListOnly();
+          return;
+        }
+        openNewPostDialog({ draftType: activeKind === 'all' ? 'help' : activeKind, draftSchool: activeScope || '' });
+      });
+      listSlot.querySelector('#forumEmptySeeAllBtn')?.addEventListener('click', () => { scopeSchool = 'ALL'; renderFeedListOnly(); });
+    } else {
+      listSlot.innerHTML = topBarHtml + `<div class="handbook-grid" data-active-kind="${esc(activeKind)}">${filtered.map(p => renderCommunityPostCardHtml(p, {
+        canDelete: !p.synced || isMyCommunityPost(p.id) || (p.ownerKey && p.ownerKey === getVoterKey()),
+        kindLabel: KIND_LABELS[p._kind] || '动态',
+        excerpt: smartExcerpt(p.body, 180)
+      })).join('')}</div>`;
+      const bindPostAction = (attr, fn) => listSlot.querySelectorAll(`[${attr}]`).forEach(btn => btn.addEventListener('click', () => {
+        const post = filtered.find(x => String(x.id) === btn.getAttribute(attr));
+        if (post) fn(post);
+      }));
+      bindPostAction('data-fp-fc', async (p) => {
+        const { openFactCheckArenaDialog } = await import('../components/factcheck-arena.js');
+        openFactCheckArenaDialog({ initialSchool: p.school && p.school !== '全国高校通用' ? p.school : (appState.school || ''), initialText: `${p.title}。${p.body}` });
+      });
+      bindPostAction('data-fp-reply', (p) => openReplyDialog(p, () => renderBody(true)));
+      bindPostAction('data-fp-report', openReportPostDialog);
+      bindPostAction('data-fp-delete', openDeletePostDialog);
+      listSlot.querySelectorAll('[data-fp-ack]').forEach(btn => btn.addEventListener('click', async () => {
+        const ch = btn.getAttribute('data-fp-ch') || 'forum';
+        await bumpCommunityCounter(ch, btn.getAttribute('data-fp-ack'), ch === 'plaza' ? 'likes' : 'verified');
+        showToast('已点赞支持', 'success');
+        renderBody(true);
+      }));
+      listSlot.querySelectorAll('[data-fp-more]').forEach(btn => btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const id = btn.getAttribute('data-fp-more');
+        const menu = Array.from(listSlot.querySelectorAll('.feed-card-menu')).find(m => m.getAttribute('data-fp-menu') === id);
+        const willOpen = Boolean(menu && menu.hidden);
+        closeAllMenus();
+        if (menu && willOpen) { menu.hidden = false; btn.setAttribute('aria-expanded', 'true'); }
+      }));
+    }
+    listSlot.querySelector('#forumScopeToggleBtn')?.addEventListener('click', () => { scopeSchool = activeScope ? 'ALL' : ''; renderFeedListOnly(); });
   };
   const renderBody = async (forceRefresh = false) => {
     const seq = ++bodyRenderSeq;
@@ -258,74 +432,7 @@ export function renderForumPage(host, routeParams = {}) {
           forumFeedCache = { mode: 'local', items: [] };
         } finally { clearTimeout(feedSkelTimer); }
       }
-      const { mode: storeMode, items: allItems } = forumFeedCache;
-      const activeScope = scopeSchool === 'ALL' ? '' : (scopeSchool || appState.school || '');
-      const filtered = filterCommunityFeed(allItems, { activeScope, activeKind });
-      const topBarHtml = `
-        <div class="stack-sm mb-feed-head">
-          ${renderStorageNoticeHtml(storeMode)}
-          <div class="row-between"><span class="caption-4">共 ${filtered.length} 条记录</span>
-            ${appState.school ? `
-              <button type="button" class="wc-filter-chip" id="forumScopeToggleBtn" aria-pressed="${activeScope ? 'true' : 'false'}">
-                ${activeScope ? `当前仅看 ${esc(activeScope)} · 点此看全部` : `当前看全部学校 · 点此仅看 ${esc(appState.school)}`}
-              </button>
-            ` : ''}
-          </div></div>
-      `;
-      if (!filtered.length) {
-        const otherItems = activeScope
-          ? allItems.filter(p => p.school !== activeScope).slice(0, 3)
-          : [];
-        slot.innerHTML = topBarHtml + renderEmptyState({
-          icon: 'chat',
-          title: activeScope ? `「${activeScope}」还没有动态` : (activeKind === 'help' ? '还没有求助帖' : '这里还是空的'),
-          desc: activeKind === 'help'
-            ? '在首页查不到本校规定时，可以一键发帖向同校同学打听，或者直接从这里发第一条求助。'
-            : '欢迎留下第一条本校实操经验、教材流转或竞赛组队消息，发前自动隐藏隐私。',
-          actionLabel: activeKind === 'help' ? '发第一条求助' : '发第一条动态',
-          actionId: 'forumEmptyFirstBtn'
-        }) + (otherItems.length ? `
-          <section class="stack-sm mt-md" id="forumEmptyFallback"><div class="row-between"><div><h3 class="heading-5">先看看其他学校的同学在聊什么</h3><p class="caption-4 muted mt-xs">「${esc(activeScope)}」暂时还没有发帖，以下为全站近期动态，也许能给你一点灵感。</p></div><button type="button" class="btn ghost sm" id="forumEmptySeeAllBtn">看全部学校动态</button> </div><div class="handbook-grid">
-              ${otherItems.map(p => renderCommunityPostCardHtml(p, { compact: true, kindLabel: KIND_LABELS[p._kind] || '动态', excerpt: smartExcerpt(p.body, 120) })).join('')}
-            </div></section>
-        ` : '');
-        slot.querySelector('#forumEmptyFirstBtn')?.addEventListener('click', () => {
-          openNewPostDialog({ draftType: activeKind === 'all' ? 'help' : activeKind, draftSchool: activeScope || '' });
-        });
-        slot.querySelector('#forumEmptySeeAllBtn')?.addEventListener('click', () => { scopeSchool = 'ALL'; renderBody(false); });
-      } else {
-        slot.innerHTML = topBarHtml + `<div class="handbook-grid" data-active-kind="${esc(activeKind)}">${filtered.map(p => renderCommunityPostCardHtml(p, {
-          canDelete: !p.synced || isMyCommunityPost(p.id) || (p.ownerKey && p.ownerKey === getVoterKey()),
-          kindLabel: KIND_LABELS[p._kind] || '动态',
-          excerpt: smartExcerpt(p.body, 180)
-        })).join('')}</div>`;
-        const bindPostAction = (attr, fn) => slot.querySelectorAll(`[${attr}]`).forEach(btn => btn.addEventListener('click', () => {
-          const post = filtered.find(x => String(x.id) === btn.getAttribute(attr));
-          if (post) fn(post);
-        }));
-        bindPostAction('data-fp-fc', async (p) => {
-          const { openFactCheckArenaDialog } = await import('../components/factcheck-arena.js');
-          openFactCheckArenaDialog({ initialSchool: p.school && p.school !== '全国高校通用' ? p.school : (appState.school || ''), initialText: `${p.title}。${p.body}` });
-        });
-        bindPostAction('data-fp-reply', (p) => openReplyDialog(p, () => renderBody(true)));
-        bindPostAction('data-fp-report', openReportPostDialog);
-        bindPostAction('data-fp-delete', openDeletePostDialog);
-        slot.querySelectorAll('[data-fp-ack]').forEach(btn => btn.addEventListener('click', async () => {
-          const ch = btn.getAttribute('data-fp-ch') || 'forum';
-          await bumpCommunityCounter(ch, btn.getAttribute('data-fp-ack'), ch === 'plaza' ? 'likes' : 'verified');
-          showToast('已点赞支持', 'success');
-          renderBody(true);
-        }));
-        slot.querySelectorAll('[data-fp-more]').forEach(btn => btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          const id = btn.getAttribute('data-fp-more');
-          const menu = Array.from(slot.querySelectorAll('.feed-card-menu')).find(m => m.getAttribute('data-fp-menu') === id);
-          const willOpen = Boolean(menu && menu.hidden);
-          closeAllMenus();
-          if (menu && willOpen) { menu.hidden = false; btn.setAttribute('aria-expanded', 'true'); }
-        }));
-      }
-      slot.querySelector('#forumScopeToggleBtn')?.addEventListener('click', () => { scopeSchool = activeScope ? 'ALL' : ''; renderBody(false); });
+      renderFeedListOnly();
       return;
     }
     if (subView === 'schedules') {
@@ -421,8 +528,9 @@ export function renderForumPage(host, routeParams = {}) {
         const raw = slot.querySelector('#salvageRawInput').value.trim();
         if (raw.length < 8) { showToast('请粘贴至少 8 个字的群聊文本', 'error'); return; }
         const cleaned = window.WCCore?.maskPII ? window.WCCore.maskPII(raw) : maskSensitiveInput(raw);
+        const maskedCount = countMaskedPrivacyHits(raw, cleaned);
         slot.querySelector('#salvageOutSlot').innerHTML = `
-          <div class="surface-paper stack-sm"><div class="meta-line"><span class="badge">已自动隐藏隐私</span> <span>建议先核验真伪再发布，避免把外校传言发给同校同学</span> </div><textarea id="salvageEditArea" class="field" rows="5" aria-label="脱敏后的整理内容，可继续编辑">${esc(cleaned)}</textarea><div class="row-wrap"><button type="button" class="btn primary sm" id="salvagePublishBtn">发布到问学长</button> <button type="button" class="btn ghost sm" id="salvageFactCheckBtn">${iconSvg('shield-check', 'sm')} 照妖镜验真</button> <button type="button" class="btn ghost sm" id="salvageNoticeBtn">${iconSvg('file-text', 'sm')} 按通知核验</button></div></div>
+          <div class="surface-paper stack-sm"><div class="meta-line"><span class="badge">${maskedCount > 0 ? `已自动脱敏 ${maskedCount} 处隐私` : '已核验 · 未见明显明文隐私'}</span> <span>建议先核验真伪再发布，避免把外校传言发给同校同学</span> </div><textarea id="salvageEditArea" class="field" rows="5" aria-label="脱敏后的整理内容，可继续编辑">${esc(cleaned)}</textarea><div class="row-wrap"><button type="button" class="btn primary sm" id="salvagePublishBtn">发布到问学长</button> <button type="button" class="btn ghost sm" id="salvageFactCheckBtn">${iconSvg('shield-check', 'sm')} 照妖镜验真</button> <button type="button" class="btn ghost sm" id="salvageNoticeBtn">${iconSvg('file-text', 'sm')} 按通知核验</button></div></div>
         `;
         const getText = () => slot.querySelector('#salvageEditArea')?.value?.trim() || cleaned;
         slot.querySelector('#salvagePublishBtn').addEventListener('click', () => {
@@ -443,6 +551,17 @@ export function renderForumPage(host, routeParams = {}) {
   };
   host.querySelectorAll('[data-pkind]').forEach(btn => btn.addEventListener('click', () => { subView = 'feed'; activeKind = btn.getAttribute('data-pkind'); scrollToTopInstant(); renderBody(false); }));
   host.querySelectorAll('[data-fmode]').forEach(btn => btn.addEventListener('click', () => { const t = btn.getAttribute('data-fmode'); subView = subView === t ? 'feed' : t; scrollToTopInstant(); renderBody(false); }));
+  host.querySelector('#forumSearchInput')?.addEventListener('input', (e) => {
+    clearTimeout(searchTimer);
+    const val = e.target.value;
+    searchTimer = setTimeout(() => { feedKeyword = val; renderFeedListOnly(); }, 140);
+  });
+  host.querySelector('#forumSortSel')?.addEventListener('change', (e) => { feedSortBy = e.target.value || 'latest'; renderFeedListOnly(); });
+  host.querySelector('#forumUnresolvedBtn')?.addEventListener('click', (e) => {
+    unresolvedOnly = !unresolvedOnly;
+    e.currentTarget.setAttribute('aria-pressed', unresolvedOnly ? 'true' : 'false');
+    renderFeedListOnly();
+  });
   host.querySelector('#forumNewPostBtn').addEventListener('click', () => openNewPostDialog({ draftType: 'guide' }));
   host.querySelector('#forumHelpPostBtn').addEventListener('click', () => openNewPostDialog({ draftType: 'help' }));
   const offSchool = bus.on('school:change', () => renderBody(false));
@@ -459,7 +578,7 @@ export function renderForumPage(host, routeParams = {}) {
       draftType: routeParams.draftType || 'guide'
     });
   }
-  return () => { bodyRenderSeq += 1; offSchool(); };
+  return () => { bodyRenderSeq += 1; clearTimeout(searchTimer); offSchool(); };
 }
 export function renderPlazaPage(host, routeParams = {}) {
   return renderForumPage(host, { ...routeParams, tab: 'feed', kind: routeParams.kind || 'all' });

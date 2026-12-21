@@ -1,4 +1,5 @@
 import {
+  applyDraftPlaceholders,
   buildActionChecklist,
   buildActionKitIcs,
   buildCounselorMessage,
@@ -48,6 +49,7 @@ export function openActionKitDialog({ school = '', topicLabel = '', query = '', 
   let activeTab = 'checklist';
   let activeTone = 'apply';
   const checkedSet = loadCheckedIds(progressKey);
+  let fillFields = { name: '', college: '', major: '', studentId: '' };
   let abortCtrl = null;
   const safeBaseName = sanitizeFilename(`${kit.school}-${kit.topic}`, '校园办事包');
   const bodyHtml = `
@@ -57,7 +59,7 @@ export function openActionKitDialog({ school = '', topicLabel = '', query = '', 
         </div><p class="caption-5 mt-xs">${esc(kit.verificationNote)}</p></div><div class="seg ak-tabs" role="tablist" aria-label="办事包内容切换"><button type="button" class="on" data-ak-tab="checklist" role="tab" aria-selected="true">
           ${iconSvg('check-circle', 'sm')} <span>可勾选清单</span> </button> <button type="button" data-ak-tab="counselor" role="tab" aria-selected="false">
           ${iconSvg('chat', 'sm')} <span>辅导员话术</span> </button> <button type="button" data-ak-tab="draft" role="tab" aria-selected="false">
-          ${iconSvg('book-open', 'sm')} <span>书面申请草稿</span> </button> </div><section class="stack-sm" data-ak-panel="checklist"><div class="ak-progress-row"><div class="row-sm"><span class="caption-4 text-primary" id="akProgressLabel">已完成 0 / ${kit.items.length} 项</span><span class="sim-pill is-warn" id="akReadinessPill">核对中</span></div> <div class="row-wrap">
+          ${iconSvg('book-open', 'sm')} <span>书面申请草稿</span> </button> </div><details class="ak-fill-panel" id="akFillPanel"><summary class="caption-3">快捷填槽 · 仅本机内存替换，不上传服务器（可选）</summary><div class="stack-xs mt-xs"><div class="ak-fill-grid"><input type="text" id="akFillName" class="field" placeholder="你的姓名（如：林某）" aria-label="你的姓名"><input type="text" id="akFillCollege" class="field" placeholder="你的学院（如：信息学院）" aria-label="你的学院"><input type="text" id="akFillMajor" class="field" placeholder="年级/专业班级（如：2024级软件1班）" aria-label="年级或专业班级"><input type="text" id="akFillStudentId" class="field" placeholder="学号（选填，留空保留占位符）" aria-label="学号"></div><div class="row-sm"><button type="button" class="btn primary sm" id="akFillApplyBtn">应用到话术与草稿</button><button type="button" class="btn quiet sm" id="akFillResetBtn">恢复占位符</button></div></div></details><section class="stack-sm" data-ak-panel="checklist"><div class="ak-progress-row"><div class="row-sm"><span class="caption-4 text-primary" id="akProgressLabel">已完成 0 / ${kit.items.length} 项</span><span class="sim-pill is-warn" id="akReadinessPill">核对中</span></div> <div class="row-wrap">
             <button type="button" class="btn primary sm" id="akExportIcsBtn">${iconSvg('calendar', 'sm')} 导入日历 .ics</button> <button type="button" class="btn ghost sm" id="akCopyChecklistBtn">${iconSvg('copy', 'sm')} 复制清单</button> <button type="button" class="btn quiet sm" id="akResetCheckBtn">重置勾选</button> </div></div><div class="ak-progress-track" aria-hidden="true"><div class="ak-progress-fill" id="akProgressFill" style="width:0%"></div></div>
         <ul class="ak-checklist" id="akChecklistEl">
           ${kit.items.map(it => {
@@ -99,9 +101,25 @@ export function openActionKitDialog({ school = '', topicLabel = '', query = '', 
         }
       };
       const syncToneOutputs = () => {
-        if (counselorArea) counselorArea.value = buildCounselorMessage({ school: kit.school, topicLabel: kit.topic, query, row, tone: activeTone });
-        if (draftArea) draftArea.value = buildFormalApplicationDraft({ school: kit.school, topicLabel: kit.topic, query, row, tone: activeTone, materials: kit.materials, offices: kit.offices });
+        if (counselorArea) counselorArea.value = applyDraftPlaceholders(buildCounselorMessage({ school: kit.school, topicLabel: kit.topic, query, row, tone: activeTone }), fillFields);
+        if (draftArea) draftArea.value = applyDraftPlaceholders(buildFormalApplicationDraft({ school: kit.school, topicLabel: kit.topic, query, row, tone: activeTone, materials: kit.materials, offices: kit.offices }), fillFields);
       };
+      onClick('akFillApplyBtn', () => {
+        fillFields = {
+          name: q('#akFillName')?.value?.trim() || '',
+          college: q('#akFillCollege')?.value?.trim() || '',
+          major: q('#akFillMajor')?.value?.trim() || '',
+          studentId: q('#akFillStudentId')?.value?.trim() || ''
+        };
+        syncToneOutputs();
+        showToast('已在本地替换话术与申请书占位符', 'success', 2200);
+      });
+      onClick('akFillResetBtn', () => {
+        fillFields = { name: '', college: '', major: '', studentId: '' };
+        ['#akFillName', '#akFillCollege', '#akFillMajor', '#akFillStudentId'].forEach(sel => { const el = q(sel); if (el) el.value = ''; });
+        syncToneOutputs();
+        showToast('已恢复默认隐私占位符', 'info', 2000);
+      });
       syncProgress();
       syncToneOutputs();
       dlg.querySelectorAll('[data-ak-tab]').forEach(btn => btn.addEventListener('click', () => {

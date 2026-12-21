@@ -1,8 +1,5 @@
-import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { appState, bus } from './bus.js';
 import { prefersReducedMotion } from './motion.js';
-gsap.registerPlugin(ScrollTrigger);
 const THEME_STORAGE_KEY = 'wc-theme-v9';
 function systemPrefersDark() { return typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches; }
 export function getThemePreference() {
@@ -59,6 +56,13 @@ export function toggleThemeWithTransition() {
   const target = cur === 'dark' ? 'light' : 'dark';
   const sys = systemPrefersDark() ? 'dark' : 'light';
   const nextPref = target === sys ? 'system' : target;
+  if (typeof document !== 'undefined' && typeof document.startViewTransition === 'function' && !prefersReducedMotion()) {
+    let resolved = target;
+    try {
+      document.startViewTransition(() => { resolved = applyThemePreference(nextPref, { persist: true }); });
+      return resolved;
+    } catch {}
+  }
   return applyThemePreference(nextPref, { persist: true });
 }
 export function initSmoothScroll() { initThemeSync(); return null; }
@@ -78,12 +82,61 @@ export function scrollToElement(el, offset = -84) {
 export function pauseSmoothScroll() {
 }
 export function syncSegmentedIndicator(segEl) {
-  if (!segEl) return;
-  segEl.querySelectorAll(':scope > .seg-indicator').forEach(el => el.remove());
+  if (!segEl || typeof document === 'undefined') return;
+  const buttons = Array.from(segEl.querySelectorAll(':scope > button'));
+  const activeBtn = buttons.find(b => b.classList.contains('on') || b.classList.contains('is-active'));
+  const clearIndicator = () => {
+    segEl.classList.remove('has-indicator');
+    segEl.querySelectorAll(':scope > .seg-indicator').forEach(el => { el.style.opacity = '0'; });
+  };
+  if (!activeBtn || buttons.length < 2 || segEl.offsetParent === null || activeBtn.offsetWidth === 0 || activeBtn.offsetHeight === 0) {
+    clearIndicator();
+    return;
+  }
+  const firstTop = buttons[0].offsetTop;
+  const isWrapped = buttons.some(b => Math.abs(b.offsetTop - firstTop) > 6);
+  if (isWrapped) {
+    clearIndicator();
+    return;
+  }
+  let indicator = segEl.querySelector(':scope > .seg-indicator');
+  if (!indicator) {
+    indicator = document.createElement('span');
+    indicator.className = 'seg-indicator';
+    indicator.setAttribute('aria-hidden', 'true');
+    segEl.prepend(indicator);
+  }
+  segEl.classList.add('has-indicator');
+  indicator.style.width = `${activeBtn.offsetWidth}px`;
+  indicator.style.height = `${activeBtn.offsetHeight}px`;
+  indicator.style.transform = `translate3d(${activeBtn.offsetLeft}px, ${activeBtn.offsetTop}px, 0)`;
+  indicator.style.opacity = '1';
 }
 export function attachAllSegmentedIndicators(root = document) {
-  root.querySelectorAll('.seg').forEach(seg => { seg.querySelectorAll(':scope > .seg-indicator').forEach(el => el.remove()); });
+  if (!root || typeof root.querySelectorAll !== 'function') return;
+  root.querySelectorAll('.seg').forEach(seg => {
+    if (!seg._wcSegRo && typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(() => syncSegmentedIndicator(seg));
+      ro.observe(seg);
+      seg._wcSegRo = ro;
+    }
+    if (!seg._wcSegWired) {
+      seg._wcSegWired = true;
+      seg.addEventListener('click', () => {
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => syncSegmentedIndicator(seg));
+        else syncSegmentedIndicator(seg);
+      });
+      if (typeof MutationObserver !== 'undefined') {
+        const mo = new MutationObserver((mutations) => {
+          if (mutations.some(m => m.target !== seg && !m.target.classList?.contains('seg-indicator'))) {
+            syncSegmentedIndicator(seg);
+          }
+        });
+        mo.observe(seg, { subtree: true, attributes: true, attributeFilter: ['class'] });
+        seg._wcSegMo = mo;
+      }
+    }
+    syncSegmentedIndicator(seg);
+  });
 }
-export function refreshScrollTriggers() {
-  try { ScrollTrigger.refresh(); } catch {}
-}
+export function refreshScrollTriggers() {}

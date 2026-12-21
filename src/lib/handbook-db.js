@@ -443,9 +443,34 @@ async function fetchFullVersionsForTimeline(qNo, schoolName) {
 }
 /* #2 100% 真实时间轴演变：严禁任何编造历史，全部来自真实数据库记录 */
 export async function getTimelineVersions(questionNo = 44, schoolName = '') {
-  const all = await loadAllHandbookAnswers();
   const qNo = Number(questionNo) || 44;
   const title = getTitleByNo(qNo);
+  const cacheReady = Boolean(allRowsCache && appState.dbStatus === 'live');
+  if (!cacheReady) {
+    if (schoolName) {
+      const fastSchoolRows = await fetchFullVersionsForTimeline(qNo, schoolName);
+      if (fastSchoolRows.length) {
+        return {
+          questionNo: qNo, title, school: schoolName, mode: 'single-school',
+          note: fastSchoolRows.length === 1
+            ? `数据库当前收录了 ${schoolName} 该议题的 1 个真实版本（无历史替代链，绝不编造旧版本）；切回「全国多校年份分布」可看该题在各校不同年份官方文件的真实分布。`
+            : `共收录 ${schoolName} ${fastSchoolRows.length} 个真实历史版本。`,
+          nodes: buildSingleSchoolTimelineNodes(fastSchoolRows)
+        };
+      }
+    }
+    const fastTopicRows = await fetchTopicSliceFast(qNo);
+    const datedFast = (Array.isArray(fastTopicRows) ? fastTopicRows : []).filter(r => r.source_date && /^\d{4}/.test(String(r.source_date)));
+    if (datedFast.length) {
+      const { years, nodes } = buildTimelineYearNodes(datedFast);
+      return {
+        questionNo: qNo, title, school: '全国高校真实发布年份分布', mode: 'year-distribution',
+        note: `按 ${datedFast.length} 所高校官网文件的真实发布年份归档（${years.join(' / ')} 年），绝不虚构历史版本。`,
+        nodes
+      };
+    }
+  }
+  const all = await loadAllHandbookAnswers();
   if (!all.length) return { questionNo: qNo, title, school: schoolName, mode: 'empty', nodes: [], note: '当前离线或数据库暂无该题记录。' };
   if (schoolName) {
     let schoolRows = await fetchFullVersionsForTimeline(qNo, schoolName);

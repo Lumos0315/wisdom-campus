@@ -8,10 +8,10 @@ export const EVIDENCE_CHAIN_STEPS = [
   { num: 5, id: 'answer', title: '给出答案或说明查不到', desc: '有可靠出处再作答；查不到或证据不足直接如实拒答' }
 ];
 export const EVIDENCE_CHAIN_COLORS = {
-  done: '#15803D',
-  active: '#1A47E5',
+  done: '#1B6B46',
+  active: '#C23B22',
   pending: '#6B6A63',
-  warn: '#B45309'
+  warn: '#9E5B08'
 };
 export function renderEvidenceChainHtml(opts = {}) {
   const {
@@ -113,7 +113,7 @@ export function drawEvidenceChainOnCanvas(ctx, opts = {}) {
   EVIDENCE_CHAIN_STEPS.forEach((step, idx) => {
     const isSource = step.id === 'source';
     const cardH = isSource ? 196 : 162;
-    ctx.fillStyle = isSource ? '#F1F4FC' : '#FFFFFF';
+    ctx.fillStyle = isSource ? '#FDF7F5' : '#FFFFFF';
     ctx.strokeStyle = isSource ? EVIDENCE_CHAIN_COLORS.active : '#E2E2DA';
     ctx.lineWidth = 2;
     ctx.fillRect(pad, y, contentW, cardH);
@@ -154,7 +154,7 @@ export function drawEvidenceChainOnCanvas(ctx, opts = {}) {
     lines.slice(0, 2).forEach(line => { ctx.fillText(line, pad + 88, ly); ly += 34; });
     if (isSource) {
       ctx.fillStyle = '#FFFFFF';
-      ctx.strokeStyle = '#B8C6F8';
+      ctx.strokeStyle = '#E8B4A8';
       ctx.lineWidth = 2;
       ctx.fillRect(pad + 88, y + 132, contentW - 116, 42);
       ctx.strokeRect(pad + 88, y + 132, contentW - 116, 42);

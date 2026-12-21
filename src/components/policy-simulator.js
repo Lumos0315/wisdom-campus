@@ -1,16 +1,19 @@
 import { appState, bus, esc } from '../lib/bus.js';
 import { fetchTopicSliceFast, searchHandbookAnswers } from '../lib/handbook-db.js';
 import { iconSvg } from '../lib/icons.js';
-import { SIMULATOR_SCENARIOS, computeCounterfactualHints, evaluateScenario, formatSimulatorMarkdownReport } from '../lib/simulator-engine.js';
+import { SIMULATOR_SCENARIOS, compareDualSchoolSimulation, computeCounterfactualHints, evaluateScenario, formatSimulatorMarkdownReport } from '../lib/simulator-engine.js';
 
 import { openSheetDialog, showToast } from './feedback.js';
 import { openEvidenceInspector } from './inspector-drawer.js';
 import { openSchoolSwitcherDialog } from './school-switcher.js';
-export function openPolicySimulatorDialog({ initialSchool = '', initialScenario = 'transfer' } = {}) {
+export function openPolicySimulatorDialog({ initialSchool = '', initialSchoolB = '', initialScenario = 'transfer' } = {}) {
   let activeSchool = initialSchool || appState.school || '湖南文理学院';
+  let activeSchoolB = initialSchoolB || (activeSchool === '清华大学' ? '北京大学' : '清华大学');
+  let pkMode = false;
   let activeScenarioId = SIMULATOR_SCENARIOS.some(s => s.id === initialScenario) ? initialScenario : 'transfer';
   let userInputs = {};
   let cachedOfficialRow = null;
+  let cachedOfficialRowB = null;
   let cachedPeerRows = [];
   let loadSeq = 0;
   const initDefaults = (scenarioId) => {
@@ -21,10 +24,10 @@ export function openPolicySimulatorDialog({ initialSchool = '', initialScenario 
   };
   initDefaults(activeScenarioId);
   const bodyHtml = `
-    <div class="sim-shell stack-md"><div class="surface-paper stack-sm"><div class="row-between"><div class="stack-xs min-w-0"><span class="caption-3 text-accent"><strong>${iconSvg('sliders', 'sm')} 资格与流程决策沙盘 · 依据 365 校真库实时推演</strong></span> <p class="caption-5">勾选你的个人情况，实时核对本校官网红线门槛，并对比全国 365 所高校严苛度分位。</p></div>
-          <button type="button" class="btn ghost sm shrink-0" id="simSchoolBtn">
+    <div class="sim-shell stack-md"><div class="surface-paper stack-sm"><div class="row-between"><div class="stack-xs min-w-0"><span class="caption-3 text-accent"><strong>${iconSvg('sliders', 'sm')} 资格与流程决策沙盘 · 7 场景 + 双校 PK</strong></span> <p class="caption-5">勾选你的个人情况，实时核对本校官网红线门槛，并对比全国 365 所高校严苛度分位。</p></div>
+          <div class="row-sm shrink-0"><div class="seg" id="simModeSeg" role="tablist" aria-label="推演模式"><button type="button" class="on" data-sim-mode="single" role="tab">单校推演</button><button type="button" data-sim-mode="pk" role="tab">双校 PK</button></div><button type="button" class="btn ghost sm shrink-0" id="simSchoolBtn">
             ${iconSvg('map-pin', 'sm')}
-            <span id="simSchoolLabel">${esc(activeSchool)}</span> </button> </div><div class="row-wrap" id="simScenarioBar" role="tablist" aria-label="选择推演场景">
+            <span id="simSchoolLabel">${esc(activeSchool)}</span> </button><button type="button" class="btn ghost sm shrink-0" id="simSchoolBBtn" hidden>VS <span id="simSchoolBLabel">${esc(activeSchoolB)}</span></button></div> </div><div class="row-wrap" id="simScenarioBar" role="tablist" aria-label="选择推演场景">
           ${SIMULATOR_SCENARIOS.map(sc => `
             <button type="button" class="wc-filter-chip" data-sim-sc="${esc(sc.id)}" aria-pressed="${sc.id === activeScenarioId ? 'true' : 'false'}">
               ${esc(sc.label)}
@@ -38,8 +41,14 @@ export function openPolicySimulatorDialog({ initialSchool = '', initialScenario 
     bodyHtml,
     onMount(dlg) {
       const schoolLabelEl = dlg.querySelector('#simSchoolLabel');
+      const schoolBBtn = dlg.querySelector('#simSchoolBBtn');
+      const schoolBLabelEl = dlg.querySelector('#simSchoolBLabel');
       const controlsHost = dlg.querySelector('#simControlsHost');
       const resultHost = dlg.querySelector('#simResultHost');
+      const syncModeUi = () => {
+        if (schoolBBtn) schoolBBtn.hidden = !pkMode;
+        dlg.querySelectorAll('[data-sim-mode]').forEach(b => b.classList.toggle('on', (b.getAttribute('data-sim-mode') === 'pk') === pkMode));
+      };
       const syncControls = () => {
         const sc = SIMULATOR_SCENARIOS.find(s => s.id === activeScenarioId) || SIMULATOR_SCENARIOS[0];
         controlsHost.innerHTML = `
@@ -64,6 +73,48 @@ export function openPolicySimulatorDialog({ initialSchool = '', initialScenario 
         });
       };
       const renderEvaluation = () => {
+        if (pkMode) {
+          const pk = compareDualSchoolSimulation({
+            scenarioId: activeScenarioId,
+            schoolA: activeSchool,
+            schoolB: activeSchoolB,
+            userInputs,
+            rowA: cachedOfficialRow,
+            rowB: cachedOfficialRowB,
+            peerRows: cachedPeerRows
+          });
+          const sideHtml = (res, isWinner) => {
+            const vCls = res.verdict === 'eligible' ? 'is-safe' : (res.verdict === 'blocked' ? 'is-danger' : 'is-warn');
+            return `<article class="wc-card stack-xs sim-pk-card ${vCls}">
+              <div class="row-between"><strong class="title-4">${esc(res.school)}</strong>${isWinner ? '<span class="badge accent">相对有利</span>' : `<span class="sim-pill is-${res.verdict === 'eligible' ? 'pass' : (res.verdict === 'blocked' ? 'blocker' : 'warn')}">${res.checks.filter(c => c.status === 'blocker').length} 红线</span>`}</div>
+              <p class="caption-3 text-primary"><strong>${esc(res.verdictTitle)}</strong></p>
+              <p class="caption-4 muted">${esc(res.verdictSummary)}</p>
+              <ul class="sim-checks-list">
+                ${res.checks.map(c => `<li class="sim-check-row is-${esc(c.status)}"><div class="row-between"><strong class="caption-4 text-primary">${esc(c.label)}</strong><span class="sim-pill is-${esc(c.status)}">${c.status === 'pass' ? '通过' : (c.status === 'blocker' ? '硬红线' : '需确认')}</span></div><p class="caption-5 muted">${esc(c.reason)}</p></li>`).join('')}
+              </ul>
+              ${res.officialMeta?.sourceUrl ? `<a class="btn link caption-5 mt-xs" href="${esc(res.officialMeta.sourceUrl)}" target="_blank" rel="noopener noreferrer">官网原文 ${iconSvg('arrow-up-right', 'xs')}</a>` : ''}
+            </article>`;
+          };
+          resultHost.innerHTML = `
+            <div class="sim-verdict-banner surface-paper is-safe stack-xs">
+              <strong class="title-3">${esc(activeSchool)} vs ${esc(activeSchoolB)} · 同条件推演裁决</strong>
+              <p class="body-6">${esc(pk.summary)}</p>
+            </div>
+            <div class="sim-pk-grid">${sideHtml(pk.resA, pk.advantageSchool === activeSchool)}${sideHtml(pk.resB, pk.advantageSchool === activeSchoolB)}</div>
+            <div class="row-wrap pt-sm border-t">
+              <button type="button" class="btn ghost sm" id="simPkExportCardBtn">${iconSvg('download', 'sm')} 生成双校 PK 沙盘图</button>
+              <button type="button" class="btn ghost sm" id="simPkRadarBtn">${iconSvg('sparkles', 'sm')} 六维雷达对比</button>
+              <button type="button" class="btn primary sm" id="simPkPassportBtn">${iconSvg('shield-check', 'sm')} 升级 8 维护照 PK</button>
+            </div>
+          `;
+          resultHost.querySelector('#simPkExportCardBtn')?.addEventListener('click', async () => {
+            const { exportAnnotationShareCard } = await import('../lib/share-card.js');
+            exportAnnotationShareCard({ mode: 'simulator', pk, school: activeSchool, filenameTag: `${activeSchool}-VS-${activeSchoolB}-${pk.resA.scenario.label}`, title: `${activeSchool} vs ${activeSchoolB} ${pk.resA.scenario.label}推演 PK` });
+          });
+          resultHost.querySelector('#simPkRadarBtn')?.addEventListener('click', () => { dlg.close(); bus.emit('navigate', { view: 'discover', tab: 'radar', schoolA: activeSchool, schoolB: activeSchoolB }); });
+          resultHost.querySelector('#simPkPassportBtn')?.addEventListener('click', () => { dlg.close(); bus.emit('navigate', 'home'); setTimeout(() => bus.emit('passport:open-pk', { schoolA: activeSchool, schoolB: activeSchoolB }), 120); });
+          return;
+        }
         const res = evaluateScenario({
           scenarioId: activeScenarioId,
           school: activeSchool,
@@ -124,21 +175,48 @@ export function openPolicySimulatorDialog({ initialSchool = '', initialScenario 
         const seq = ++loadSeq;
         const sc = SIMULATOR_SCENARIOS.find(s => s.id === activeScenarioId) || SIMULATOR_SCENARIOS[0];
         resultHost.innerHTML = `<div class="surface-paper caption-4">正在拉取「${esc(activeSchool)}」及全国高校关于「${esc(sc.label)}」的真实公开条文…</div>`;
-        const [schoolHits, peerRows] = await Promise.all([
+        const reqs = [
           searchHandbookAnswers(`${activeSchool} ${sc.topicQuery}`, {
             school: activeSchool,
             strictSchool: true,
+            noFullFallback: true,
             limit: 4
           }).catch(() => []),
           fetchTopicSliceFast(sc.questionNo).catch(() => [])
-        ]);
+        ];
+        if (pkMode) {
+          reqs.push(searchHandbookAnswers(`${activeSchoolB} ${sc.topicQuery}`, {
+            school: activeSchoolB,
+            strictSchool: true,
+            noFullFallback: true,
+            limit: 4
+          }).catch(() => []));
+        }
+        const [schoolHits, peerRows, schoolBHits = []] = await Promise.all(reqs);
         if (seq !== loadSeq || !dlg.isConnected) return;
         cachedPeerRows = Array.isArray(peerRows) ? peerRows : [];
         cachedOfficialRow = (Array.isArray(schoolHits) && schoolHits[0])
           || cachedPeerRows.find(r => r.school === activeSchool)
           || null;
+        cachedOfficialRowB = pkMode
+          ? ((Array.isArray(schoolBHits) && schoolBHits[0]) || cachedPeerRows.find(r => r.school === activeSchoolB) || null)
+          : null;
         renderEvaluation();
       };
+      dlg.querySelectorAll('[data-sim-mode]').forEach(btn => btn.addEventListener('click', () => {
+        pkMode = btn.getAttribute('data-sim-mode') === 'pk';
+        syncModeUi();
+        fetchAndEvaluate();
+      }));
+      dlg.querySelector('#simSchoolBBtn')?.addEventListener('click', () => {
+        openSchoolSwitcherDialog((picked) => {
+          if (picked) {
+            activeSchoolB = picked;
+            if (schoolBLabelEl) schoolBLabelEl.textContent = activeSchoolB;
+            fetchAndEvaluate();
+          }
+        });
+      });
       dlg.querySelector('#simSchoolBtn')?.addEventListener('click', () => {
         openSchoolSwitcherDialog((picked) => {
           if (picked) {
@@ -157,6 +235,7 @@ export function openPolicySimulatorDialog({ initialSchool = '', initialScenario 
           fetchAndEvaluate();
         });
       });
+      syncModeUi();
       syncControls();
       fetchAndEvaluate();
     }

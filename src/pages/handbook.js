@@ -7,11 +7,13 @@ import { inferSimulatorScenario } from '../lib/answer-helpers.js';
 import { appState, bus, esc } from '../lib/bus.js';
 import { applyNaturalFilters, currentSemesterStart, fetchCategoryCounts, fetchHandbookPage, getActiveAnswers, getCategoryByNo, getLocalGenericCatalog, getSeedRows, loadAllHandbookAnswers, searchHandbookAnswers } from '../lib/handbook-db.js';
 import { summarizeHandbookCategories } from '../lib/handbook-search.js';
+import { downloadBlobFile, sanitizeFilename } from '../lib/format-utils.js';
 import { iconSvg } from '../lib/icons.js';
 import { scrollToTopInstant, syncSegmentedIndicator } from '../lib/master-ux.js';
+import { syncRouteHash } from '../lib/route-state.js';
 import { staggerCards } from '../lib/motion.js';
 const AI_TOOL_COUNT = 4;
-const SIM_CATALOG_RE = /(转专业|四六级|四级|六级|缓考|补考|宿舍|吹风机|电器|奖学金|国奖|评优)/;
+const SIM_CATALOG_RE = /(转专业|四六级|四级|六级|缓考|补考|宿舍|吹风机|电器|奖学金|国奖|评优|保研|推免|体测|体育)/;
 function renderCatButtonsHtml({ active, total, items, attr, showCounts = true, hiddenItems = [], expanded = false }) {
   const otherTotal = hiddenItems.reduce((sum, [, n]) => sum + n, 0);
   return `
@@ -72,14 +74,17 @@ export function renderHandbookPage(host, routeParams = {}) {
   const renderAnswersTab = async () => {
     contentSlot.innerHTML = `
       <div class="handbook-shell"><aside class="handbook-sidebar" aria-label="按分类浏览"><div class="caption-5 hb-sidebar-title">分类目录</div><nav class="hb-cat-list" id="hbCatRow"></nav></aside><div class="stack-md min-w-0"><div class="wc-card stack-sm"><div class="row-wrap">
-              <input type="search" id="hbSearchInput" class="field flex-1" style="min-width:200px;" value="${esc(searchQ)}" placeholder="搜关键词、标题或学校，例如：补考、转专业、宿舍、清华大学"><button type="button" class="btn ghost sm" id="hbResetBtn">重置</button> </div><div id="hbNlFilterSlot"></div></div><div class="caption-4" id="hbResultCount">正在读取公开规定…</div>
+              <input type="search" id="hbSearchInput" class="field flex-1" style="min-width:200px;" value="${esc(searchQ)}" placeholder="搜关键词、标题或学校，例如：补考、转专业、宿舍、清华大学"><button type="button" class="btn ghost sm" id="hbResetBtn">重置</button> </div><div id="hbNlFilterSlot"></div></div><div class="row-between"><div class="caption-4" id="hbResultCount">正在读取公开规定…</div><button type="button" class="btn ghost sm shrink-0" id="hbExportVisibleBtn" hidden>${iconSvg('download', 'xs')} 导出当前结果 .md</button></div>
           <div id="hbListSlot"></div><div class="row" style="justify-content:center;" id="hbMoreWrap"></div></div></div>
     `;
     const inputEl = contentSlot.querySelector('#hbSearchInput');
     const listSlot = contentSlot.querySelector('#hbListSlot');
     const countEl = contentSlot.querySelector('#hbResultCount');
+    const exportVisibleBtn = contentSlot.querySelector('#hbExportVisibleBtn');
     const catRow = contentSlot.querySelector('#hbCatRow');
     const moreWrap = contentSlot.querySelector('#hbMoreWrap');
+    let latestSliceRows = [];
+    const syncHbHash = () => syncRouteHash({ view: 'handbook', subTab, category: activeCategory !== 'ALL' ? activeCategory : '', q: searchQ });
     const categoryNosFor = (category) => getSeedRows().reduce((acc, _s, idx) => (getCategoryByNo(idx + 1) === category ? (acc.push(idx + 1), acc) : acc), []);
     const resetAllFilters = () => {
       searchQ = '';
@@ -87,6 +92,7 @@ export function renderHandbookPage(host, routeParams = {}) {
       inputEl.value = '';
       pageSize = 18;
       Object.keys(appState.filters).forEach(k => { appState.filters[k] = false; });
+      syncHbHash();
       bus.emit('filters:change', { ...appState.filters });
       refreshList();
     };
@@ -170,7 +176,7 @@ export function renderHandbookPage(host, routeParams = {}) {
         attr: 'data-hb-cat',
         showCounts: exactCounts || !serverPaged
       });
-      catRow.querySelectorAll('[data-hb-cat]').forEach(btn => btn.addEventListener('click', () => { activeCategory = btn.getAttribute('data-hb-cat'); pageSize = 18; refreshList(); }));
+      catRow.querySelectorAll('[data-hb-cat]').forEach(btn => btn.addEventListener('click', () => { activeCategory = btn.getAttribute('data-hb-cat'); pageSize = 18; syncHbHash(); refreshList(); }));
       catRow.querySelector('[data-hb-cat-expand]')?.addEventListener('click', () => { catExpanded = true; refreshList(); });
       catRow.querySelector('[data-hb-cat-collapse]')?.addEventListener('click', () => { catExpanded = false; refreshList(); });
       const visible = serverPaged ? rows : (activeCategory === 'ALL' ? rows : rows.filter(r => (String(r.category || '').trim() || '未分类') === activeCategory));
@@ -179,6 +185,8 @@ export function renderHandbookPage(host, routeParams = {}) {
         ? `找到 <strong class="tabular">${total.toLocaleString('zh-CN')}</strong> 条公开规定（已加载 <span class="tabular">${rows.length}</span> 条）${filterHint}`
         : `找到 <strong class="tabular">${visible.length.toLocaleString('zh-CN')}</strong> 条公开规定（当前展示前 <span class="tabular">${Math.min(pageSize, visible.length)}</span> 条）${filterHint}`;
       if (!visible.length) {
+        latestSliceRows = [];
+        if (exportVisibleBtn) exportVisibleBtn.hidden = true;
         if (appState.dbStatus === 'offline') {
           const generic = getLocalGenericCatalog().slice(0, 12);
           listSlot.innerHTML = `
@@ -195,6 +203,8 @@ export function renderHandbookPage(host, routeParams = {}) {
         return;
       }
       const slice = serverPaged ? rows : visible.slice(0, pageSize);
+      latestSliceRows = slice;
+      if (exportVisibleBtn) exportVisibleBtn.hidden = !slice.length;
       listSlot.innerHTML = `<div class="handbook-grid">${slice.map(r => renderEvidenceCardHtml(r, { compact: true })).join('')}</div>`;
       wireEvidenceCards(listSlot, slice);
       staggerCards(listSlot, '.ev-card');
@@ -207,12 +217,32 @@ export function renderHandbookPage(host, routeParams = {}) {
         });
       } else { moreWrap.innerHTML = ''; }
     };
+    exportVisibleBtn?.addEventListener('click', () => {
+      if (!latestSliceRows.length) return;
+      const scope = appState.school || '全国高校';
+      const lines = [
+        `# WisdomCampus 政策手册导出 · ${scope}`,
+        `> 导出时间：${new Date().toISOString().slice(0, 10)} · 当前条目：${latestSliceRows.length} 条${searchQ ? ` · 关键词：${searchQ}` : ''}${activeCategory !== 'ALL' ? ` · 分类：${activeCategory}` : ''}`,
+        ''
+      ];
+      latestSliceRows.forEach((r, idx) => {
+        lines.push(`## ${idx + 1}. ${r.school || scope} · ${r.title || '公开规定'}`);
+        if (r.source_date) lines.push(`- 核验日期：${r.source_date}`);
+        if (r.source_url) lines.push(`- 官网原文：${r.source_url}`);
+        lines.push('', String(r.answer || '').slice(0, 420) + (String(r.answer || '').length > 420 ? '…' : ''), '');
+      });
+      const fname = `${sanitizeFilename(`政策手册-${scope}-${searchQ || activeCategory || '全部'}`, '政策手册导出')}.md`;
+      if (downloadBlobFile(fname, lines.join('\n'), 'text/markdown;charset=utf-8')) {
+        showToast(`已导出 ${latestSliceRows.length} 条规定至 ${fname}`, 'success');
+      }
+    });
     renderNLFilterBar(contentSlot.querySelector('#hbNlFilterSlot'), () => {
       try { if (!window.location.hash.startsWith('#handbook')) history.replaceState(null, '', '#handbook'); } catch {}
       pageSize = 18;
+      syncHbHash();
       refreshList();
     });
-    bindDebouncedInput(inputEl, 180, (val) => { searchQ = val; pageSize = 18; refreshList(); });
+    bindDebouncedInput(inputEl, 180, (val) => { searchQ = val; pageSize = 18; syncHbHash(); refreshList(); });
     contentSlot.querySelector('#hbResetBtn').addEventListener('click', resetAllFilters);
     await refreshList();
   };
@@ -222,39 +252,49 @@ export function renderHandbookPage(host, routeParams = {}) {
     let catalogLimit = 24;
     const all = getLocalGenericCatalog();
     const sortedCats = summarizeHandbookCategories(all);
+    contentSlot.innerHTML = `
+      <div class="handbook-shell"><aside class="handbook-sidebar" aria-label="通用目录分类"><div class="caption-5 hb-sidebar-title">目录分类</div><nav class="hb-cat-list" id="hbCatSidebarSlot"></nav></aside><div class="stack-md min-w-0"><div class="wc-card stack-xs"><input type="search" id="hbCatSearch" class="field" value="${esc(catalogQ)}" placeholder="搜索 247 条通用目录，例如：报到、补考、医保、社团"><p class="caption-5">以下 ${all.length} 条为通用指引目录，<strong>不是任何一所学校的官方规定</strong>；点击「查各校原文」即可检索对应高校官网条款。</p></div>
+          <div class="caption-4" id="hbCatMetaSlot"></div><div id="hbCatListSlot" class="stack-md"></div></div></div>
+    `;
+    const sidebarSlot = contentSlot.querySelector('#hbCatSidebarSlot');
+    const metaSlot = contentSlot.querySelector('#hbCatMetaSlot');
+    const listSlot = contentSlot.querySelector('#hbCatListSlot');
     const render = () => {
       const kw = catalogQ.trim().toLowerCase();
       const filtered = all.filter(r => (catalogCat === 'ALL' || r.category === catalogCat) && (!kw || `${r.title} ${r.answer}`.toLowerCase().includes(kw)));
       const shown = filtered.slice(0, catalogLimit);
-      contentSlot.innerHTML = `
-        <div class="handbook-shell"><aside class="handbook-sidebar" aria-label="通用目录分类"><div class="caption-5 hb-sidebar-title">目录分类</div><nav class="hb-cat-list">${renderCatButtonsHtml({ active: catalogCat, total: all.length, items: sortedCats, attr: 'data-cat-cat' })}</nav></aside><div class="stack-md min-w-0"><div class="wc-card stack-xs"><input type="search" id="hbCatSearch" class="field" value="${esc(catalogQ)}" placeholder="搜索 247 条通用目录，例如：报到、补考、医保、社团"><p class="caption-5">以下 ${all.length} 条为通用指引目录，<strong>不是任何一所学校的官方规定</strong>；点击「查各校原文」即可检索对应高校官网条款。</p></div>
-            <div class="caption-4">命中 <strong class="tabular">${filtered.length}</strong> 条</div><div class="handbook-grid">
-              ${shown.map((r, idx) => `
-                <article class="ev-card"><div class="meta-line"><span class="badge">通用目录</span> <span>${esc(r.category)}</span> </div><h3 class="ev-card-title title-2">${esc(r.title)}</h3><p class="ev-card-body">${esc(String(r.answer || '').slice(0, 160))}…</p><div class="row-wrap pt-sm border-t">
-                    <button type="button" class="btn ghost sm" data-cat-ask="${idx}">${iconSvg('search', 'sm')} 查各校官网原文</button>
-                    ${SIM_CATALOG_RE.test(r.title) ? `<button type="button" class="btn ghost sm" data-cat-sim="${idx}">${iconSvg('sliders', 'sm')} 沙盘推演</button>` : ''}
-                  </div></article>
-              `).join('') || `<p class="body-6 muted">没有匹配的目录条目，换个关键词试试。</p>`}
-            </div>
-            ${filtered.length > catalogLimit ? `<div class="row" style="justify-content:center;"><button type="button" class="btn ghost sm" id="hbCatMoreBtn">再加载 24 条（还剩 ${filtered.length - catalogLimit} 条）</button></div>` : ''}
-          </div></div>
+      if (sidebarSlot) {
+        sidebarSlot.innerHTML = renderCatButtonsHtml({ active: catalogCat, total: all.length, items: sortedCats, attr: 'data-cat-cat' });
+        sidebarSlot.querySelectorAll('[data-cat-cat]').forEach(btn => btn.addEventListener('click', () => { catalogCat = btn.getAttribute('data-cat-cat'); catalogLimit = 24; render(); }));
+      }
+      if (metaSlot) metaSlot.innerHTML = `命中 <strong class="tabular">${filtered.length}</strong> 条`;
+      if (!listSlot) return;
+      listSlot.innerHTML = `
+        <div class="handbook-grid">
+          ${shown.map((r, idx) => `
+            <article class="ev-card"><div class="meta-line"><span class="badge">通用目录</span> <span>${esc(r.category)}</span> </div><h3 class="ev-card-title title-2">${esc(r.title)}</h3><p class="ev-card-body">${esc(String(r.answer || '').slice(0, 160))}…</p><div class="row-wrap pt-sm border-t">
+                <button type="button" class="btn ghost sm" data-cat-ask="${idx}">${iconSvg('search', 'sm')} 查各校官网原文</button>
+                ${SIM_CATALOG_RE.test(r.title) ? `<button type="button" class="btn ghost sm" data-cat-sim="${idx}">${iconSvg('sliders', 'sm')} 沙盘推演</button>` : ''}
+              </div></article>
+          `).join('') || `<p class="body-6 muted">没有匹配的目录条目，换个关键词试试。</p>`}
+        </div>
+        ${filtered.length > catalogLimit ? `<div class="row" style="justify-content:center;"><button type="button" class="btn ghost sm" id="hbCatMoreBtn">再加载 24 条（还剩 ${filtered.length - catalogLimit} 条）</button></div>` : ''}
       `;
-      contentSlot.querySelectorAll('[data-cat-cat]').forEach(btn => btn.addEventListener('click', () => { catalogCat = btn.getAttribute('data-cat-cat'); catalogLimit = 24; render(); }));
-      bindDebouncedInput(contentSlot.querySelector('#hbCatSearch'), 200, (val) => {
-        catalogQ = val; catalogLimit = 24; render();
-        const next = contentSlot.querySelector('#hbCatSearch');
-        if (next) { next.focus(); next.setSelectionRange(next.value.length, next.value.length); }
-      });
-      contentSlot.querySelector('#hbCatMoreBtn')?.addEventListener('click', () => { catalogLimit += 24; render(); });
-      contentSlot.querySelectorAll('[data-cat-ask]').forEach(btn => btn.addEventListener('click', () => {
+      listSlot.querySelector('#hbCatMoreBtn')?.addEventListener('click', () => { catalogLimit += 24; render(); });
+      listSlot.querySelectorAll('[data-cat-ask]').forEach(btn => btn.addEventListener('click', () => {
         const item = shown[Number(btn.getAttribute('data-cat-ask'))];
         if (item) bus.emit('navigate', { view: 'ask', q: item.title });
       }));
-      contentSlot.querySelectorAll('[data-cat-sim]').forEach(btn => btn.addEventListener('click', () => {
+      listSlot.querySelectorAll('[data-cat-sim]').forEach(btn => btn.addEventListener('click', () => {
         const item = shown[Number(btn.getAttribute('data-cat-sim'))];
         if (item) openSim(inferSimulatorScenario(item.title));
       }));
     };
+    bindDebouncedInput(contentSlot.querySelector('#hbCatSearch'), 160, (val) => {
+      catalogQ = val;
+      catalogLimit = 24;
+      render();
+    });
     render();
   };
   const renderToolsTab = async () => {
@@ -266,6 +306,7 @@ export function renderHandbookPage(host, routeParams = {}) {
     syncHeaderMeta();
     host.querySelectorAll('[data-hb-tab]').forEach(b => b.classList.toggle('on', b.getAttribute('data-hb-tab') === subTab));
     requestAnimationFrame(() => syncSegmentedIndicator(tabSeg));
+    syncRouteHash({ view: 'handbook', subTab, category: activeCategory !== 'ALL' ? activeCategory : '', q: searchQ });
     if (subTab === 'tools') renderToolsTab();
     else if (subTab === 'catalog') renderCatalogTab();
     else renderAnswersTab();

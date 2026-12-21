@@ -34,6 +34,13 @@ export const FACTCHECK_PRESETS = [
     school: '复旦大学',
     topicHint: '奖学金 评定',
     text: '听说挂科一两门只要补考及格了，照样可以申报国家奖学金和校一等奖学金，违纪通报也不影响当年评优资格。'
+  },
+  {
+    id: 'fc-baoyan-myth',
+    label: '保研谣言：挂科重修且无六级可推免',
+    school: '清华大学',
+    topicHint: '保研 推免',
+    text: '听说只要大三综合排名靠前，就算挂过科重修过且没考过六级也能直接拿到保研推免资格。'
   }
 ];
 const STOP_WORDS = new Set([
@@ -104,6 +111,31 @@ function scoreOverlap(claimKeywords, rowText = '') {
   for (const kw of claimKeywords) { if (lower.includes(kw)) hits += 1; }
   return hits / Math.max(1, Math.min(claimKeywords.length, 8));
 }
+export function findFirstNumericDiff(claim, officialText) {
+  const cText = String(claim || '');
+  const oText = String(officialText || '');
+  const cNums = extractNumbers(cText);
+  const oNums = extractNumbers(oText);
+  for (const cn of cNums) {
+    for (const on of oNums) {
+      if (cn.unit && cn.unit === on.unit && Math.abs(cn.val - on.val) / Math.max(1, on.val) >= 0.25) {
+        return { claimed: cn.raw, official: on.raw };
+      }
+    }
+  }
+  const cGpa = cText.match(/(?:绩点|GPA)[^\d]{0,6}([0-4](?:\.\d+)?)/i);
+  const oGpa = oText.match(/(?:绩点|GPA)[^\d]{0,6}([0-4](?:\.\d+)?)/i);
+  if (cGpa && oGpa && Math.abs(Number(cGpa[1]) - Number(oGpa[1])) >= 0.3) {
+    return { claimed: `绩点 ${cGpa[1]}`, official: `绩点 ${oGpa[1]}` };
+  }
+  if (/(?:不限.*次数|不限次|多次转|随便转)/.test(cText) && /(?:仅限\s*[一1]\s*次|只能.*(?:一|1)\s*次|原则上.*(?:一|1)\s*次|(?:一|1)\s*次机会)/.test(oText)) {
+    return { claimed: '不限次数', official: '仅限 1 次' };
+  }
+  if (/(?:大一不能|必须等到大二|大二下才能)/.test(cText) && /(?:一年级|大一(?:下|春季|第二学期|可申请|可以|即可|期间))/.test(oText)) {
+    return { claimed: '大二才可申请', official: '一年级/大一可申请' };
+  }
+  return null;
+}
 export function detectClaimConflict(claim, officialText) {
   const reasons = [];
   const rules = [
@@ -115,21 +147,16 @@ export function detectClaimConflict(claim, officialText) {
     { name: '缓考前置手续冲突', claimRe: /(?:不用提前|考完.*补交|普通药店|购药小票)/, officialRe: /(?:考前|考试前|二级甲等|三甲|校医院|诊断证明|病历|教务处|提前)/ },
     { name: '奖学金挂科/违纪红线冲突', claimRe: /(?:挂科.{0,8}(?:照样|也能|可以).{0,8}(?:奖学金|评优)|违纪.{0,6}不影响.*(?:奖学金|评优))/, officialRe: /(?:不得有挂科|无不及格|全部及格|一票否决|取消.*资格|纪律处分|违纪.*不得)/ },
     { name: '体测免测与毕业门槛冲突', claimRe: /(?:体测.{0,8}(?:不参加|不及格).{0,6}不影响毕业|口头请假.{0,6}免测)/, officialRe: /(?:达标|50\s*分|按结业|不能毕业|医院证明|体育部|教务处.*审批)/ },
-    { name: '休学审批与考试资格冲突', claimRe: /(?:休学.{0,6}(?:不用办手续|直接参加期末考|正常考试))/, officialRe: /(?:书面申请|教务处.*批准|休学期间不得|不保留.*考试资格|复学)/ }
+    { name: '休学审批与考试资格冲突', claimRe: /(?:休学.{0,6}(?:不用办手续|直接参加期末考|正常考试))/, officialRe: /(?:书面申请|教务处.*批准|休学期间不得|不保留.*考试资格|复学)/ },
+    { name: '保研/推免挂科与外语门槛冲突', claimRe: /(?:挂过?科.{0,8}(?:重修|补考)?.{0,8}(?:保研|推免)|没(?:过|考).{0,4}六级.{0,6}(?:保研|推免))/, officialRe: /(?:不得有不及格|无挂科|首次考核|六级|425|外语|英语)/ },
+    { name: '选课退课截止与学分上限冲突', claimRe: /(?:随时都能退课|期末前.{0,6}退课|选课不限学分)/, officialRe: /(?:退课截止|规定时间|第\s*\d+\s*周|学分上限|最高.*学分)/ },
+    { name: '助学贷款/资助认定材料冲突', claimRe: /(?:助学金.{0,8}(?:不用证明|人人都能领|随便申请))/, officialRe: /(?:家庭经济困难|认定|评审|公示|证明材料)/ }
   ];
   for (const r of rules) {
     if (r.claimRe.test(claim) && r.officialRe.test(officialText)) { reasons.push(r.name); }
   }
-  const cNums = extractNumbers(claim);
-  const oNums = extractNumbers(officialText);
-  for (const cn of cNums) {
-    for (const on of oNums) {
-      if (cn.unit && cn.unit === on.unit && Math.abs(cn.val - on.val) / Math.max(1, on.val) >= 0.25) {
-        reasons.push(`关键数值差异（说法：${cn.raw} vs 官网：${on.raw}）`);
-        break;
-      }
-    }
-  }
+  const numDiff = findFirstNumericDiff(claim, officialText);
+  if (numDiff) reasons.push(`关键数值差异（说法：${numDiff.claimed} vs 官网：${numDiff.official}）`);
   const cPol = extractPolarity(claim);
   const oPol = extractPolarity(officialText);
   if ((cPol === 'lenient' || cPol === 'permissive') && (oPol === 'negative' || oPol === 'strict')) {
@@ -153,8 +180,9 @@ export function auditClaimsAgainstCorpus(rawText = '', { targetSchool = '', targ
     if (bestTarget && bestTargetScore >= 0.16) {
       const officialText = `${bestTarget.title || ''} ${bestTarget.answer || ''}`;
       const conflicts = detectClaimConflict(claim, officialText);
+      const numericDiff = findFirstNumericDiff(claim, officialText);
       if (conflicts.length > 0) {
-        results.push(makeClaimItem(i, claim, 'conflict', '与本校官网冲突', conflicts[0], bestTarget, targetSchool, 180));
+        results.push(makeClaimItem(i, claim, 'conflict', '与本校官网冲突', conflicts[0], bestTarget, targetSchool, 180, '学校官网', numericDiff));
         continue;
       }
       if (bestTargetScore >= 0.25) {
@@ -211,13 +239,14 @@ export function auditClaimsAgainstCorpus(rawText = '', { targetSchool = '', targ
         : '未命中本校公开条文，建议直接核对学校教务/学生处官网'));
   return { targetSchool, trustScore, riskLevel, headline, counts, items: results };
 }
-function makeClaimItem(idx, claim, status, label, reason, row, fallbackSchool, quoteLen = 160, defaultDomain = '学校官网') {
+function makeClaimItem(idx, claim, status, label, reason, row, fallbackSchool, quoteLen = 160, defaultDomain = '学校官网', numericDiff = null) {
   return {
     id: `fc-${idx + 1}`,
     claim,
     status,
     label,
     reason,
+    numericDiff,
     officialQuote: row ? String(row.answer || '').slice(0, quoteLen) : '',
     officialTitle: row?.title || '',
     officialSchool: row?.school || fallbackSchool,
@@ -226,6 +255,34 @@ function makeClaimItem(idx, claim, status, label, reason, row, fallbackSchool, q
     officialDate: row?.source_date ? String(row.source_date).slice(0, 10) : '',
     row: row || null
   };
+}
+export function buildCalibratedReply(report) {
+  if (!report || !Array.isArray(report.items)) return { text: '', correctedCount: 0, citationCount: 0 };
+  const sch = report.targetSchool || '本校';
+  const lines = [`关于「${sch}」上述说法，经核对官网公开条文后校准如下：`];
+  let correctedCount = 0;
+  let citationCount = 0;
+  for (const it of report.items) {
+    if (it.status === 'conflict') {
+      correctedCount += 1;
+      const src = it.officialDomain || it.officialSchool || '官网';
+      if (it.officialUrl) citationCount += 1;
+      lines.push(`- [纠偏] 原说法与官网存在冲突（${it.reason}）。${it.officialQuote ? `官网原文口径：「${it.officialQuote.slice(0, 110)}」` : '请以官网原文为准'} [来源: ${src}${it.officialDate ? ` ${it.officialDate}` : ''}]`);
+    } else if (it.status === 'cross_school') {
+      correctedCount += 1;
+      if (it.officialUrl) citationCount += 1;
+      lines.push(`- [防串校] 「${it.claim.slice(0, 40)}」并非 ${sch} 条款，而与「${it.officialSchool}」高度相似，切勿混用外校规则 [来源: ${it.officialDomain || '外校官网'}]`);
+    } else if (it.status === 'verified') {
+      if (it.officialUrl) citationCount += 1;
+      lines.push(`- [已证实] ${it.claim} [来源: ${it.officialDomain || sch}]`);
+    }
+  }
+  const refs = Array.from(new Set(report.items.map(it => it.officialUrl).filter(Boolean))).slice(0, 3);
+  if (refs.length) lines.push('', '参考官网链接：', ...refs.map((u, i) => `${i + 1}. ${u}`));
+  if (correctedCount === 0 && report.counts?.verified === 0) {
+    return { text: '', correctedCount: 0, citationCount: 0 };
+  }
+  return { text: lines.join('\n'), correctedCount, citationCount };
 }
 export function formatFactCheckMarkdownReport(report) {
   if (!report) return '';

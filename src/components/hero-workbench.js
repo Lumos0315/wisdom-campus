@@ -4,6 +4,7 @@ import { fetchTopicSliceFast, loadAllHandbookAnswers } from '../lib/handbook-db.
 import { iconSvg } from '../lib/icons.js';
 import { extractDomain, renderAnnotatedSkeleton, renderCitationMarker, renderHighlightText, wireCitationHovercards } from './annotation-ui.js';
 import { openEvidenceInspector } from './inspector-drawer.js';
+import { openSchoolSwitcherDialog } from './school-switcher.js';
 const WORKBENCH_TOPICS = [
   { no: 44, label: '四六级报名' },
   { no: 14, label: '转专业门槛' },
@@ -37,7 +38,7 @@ export function mountHeroWorkbench(container) {
   const paint = (topicRows, topicObj, topicNo, seq) => {
     const rows = Array.isArray(topicRows) ? topicRows : [];
     const picked = [];
-    const wantList = [...FIXED_THREE_SCHOOLS, ...FALLBACK_SCHOOLS];
+    const wantList = Array.from(new Set([appState.school, ...FIXED_THREE_SCHOOLS, ...FALLBACK_SCHOOLS].filter(Boolean)));
     for (const name of wantList) {
       if (picked.length >= 3) break;
       const found = rows.find(r => r.school === name);
@@ -50,7 +51,7 @@ export function mountHeroWorkbench(container) {
     const uniqueSchoolCount = new Set(rows.map(r => r.school).filter(Boolean)).size;
     const countLabel = uniqueSchoolCount > 0 ? `${uniqueSchoolCount} 所高校` : '多所高校';
     container.innerHTML = `
-      <section class="compare-trio-wrap" id="heroWorkbench" aria-label="同题三校规定对照"><div class="wc-section-head"><div><span class="editorial-kicker"><span class="editorial-kicker-dot"></span>跨校并排批注</span> <h2 class="heading-2 mt-xs">同一件事，三所学校的规定差在哪</h2><p class="body-6 muted mt-xs">悬停或点击句末的朱砂角标，直接预览学校官网原文片段。</p></div><div class="seg" role="tablist" aria-label="切换对照议题">
+      <section class="compare-trio-wrap" id="heroWorkbench" aria-label="同题三校规定对照"><div class="wc-section-head"><div><span class="editorial-kicker"><span class="editorial-kicker-dot"></span>跨校并排批注</span> <h2 class="heading-2 mt-xs">同一件事，三所学校的规定差在哪</h2><p class="body-6 muted mt-xs">悬停或点击句末的朱砂角标，直接预览学校官网原文片段；${appState.school ? `已置顶你的学校「${esc(appState.school)}」。` : '选择学校后可置顶本校对照。'}</p></div><div class="row-wrap"><button type="button" class="btn ghost sm" id="wbSwitchSchoolBtn">${iconSvg('map-pin', 'xs')} 切换本校</button><div class="seg" role="tablist" aria-label="切换对照议题">
             ${WORKBENCH_TOPICS.map(t => `
               <button type="button"
                 class="${t.no === topicNo ? 'on' : ''}"
@@ -60,7 +61,7 @@ export function mountHeroWorkbench(container) {
                 ${esc(t.label)}
               </button>
             `).join('')}
-          </div></div>
+          </div></div></div>
         ${picked.length ? `
           <div class="compare-trio-grid">
             ${picked.map((row, idx) => {
@@ -79,7 +80,7 @@ export function mountHeroWorkbench(container) {
                 rowId: row.id
               });
               return `
-                <article class="compare-trio-col" data-wb-inspect="${esc(row.id)}" tabindex="0"><header class="row-between"><div class="row-sm min-w-0"><strong class="title-2 truncate">${esc(row.school)}</strong> <span class="caption-5 shrink-0">${esc(row.city || '')}</span> </div>
+                <article class="compare-trio-col" data-wb-inspect="${esc(row.id)}" tabindex="0"><header class="row-between"><div class="row-sm min-w-0"><strong class="title-2 truncate">${esc(row.school)}</strong>${appState.school && row.school === appState.school ? '<span class="badge accent shrink-0">我的学校</span>' : ''} <span class="caption-5 shrink-0">${esc(row.city || '')}</span> </div>
                     <span class="fresh-dot ${esc(lightColor)}">${esc(row.source_date || '近期核验')}</span> </header><div class="compare-trait-line">${esc(trait)}</div><p class="wb-excerpt">
                     ${renderHighlightText(row.answer, { maxLen: 142 })}
                     ${citeHtml}
@@ -104,6 +105,7 @@ export function mountHeroWorkbench(container) {
         if (row) openEvidenceInspector(row);
       }
     });
+    container.querySelector('#wbSwitchSchoolBtn')?.addEventListener('click', () => openSchoolSwitcherDialog(() => render()));
     container.querySelector('#wbEmptyRetryBtn')?.addEventListener('click', async () => { await loadAllHandbookAnswers(true); render(); });
     container.querySelectorAll('[data-wb-topic]').forEach(btn => {
       btn.addEventListener('click', () => {

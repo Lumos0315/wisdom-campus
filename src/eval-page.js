@@ -108,7 +108,7 @@ async function initEvalPage() {
         const curItem = current.results.find(x => x.id === item.id);
         return `
           <article style="padding:14px 16px;border-radius:var(--radius-md);border:1px solid var(--border);background:var(--bg-canvas);display:flex;flex-direction:column;gap:6px;"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;"><strong class="title-4">${esc(item.id)} · ${esc(item.question)}</strong>
-              <span class="badge grade-d">基线失败样例</span> </div><p class="body-6 muted"><strong>基线失败原因：</strong>${esc(reasons.join(' / ') || '草稿不可用')}。</p>
+              <div class="row-sm"><span class="badge grade-d">基线失败样例</span><a class="btn link caption-5" href="../?q=${encodeURIComponent(item.question)}" target="_blank" rel="noopener">去主站现场复测 ↗</a></div> </div><p class="body-6 muted"><strong>基线失败原因：</strong>${esc(reasons.join(' / ') || '草稿不可用')}。</p>
             <p class="caption-3" style="color:var(--text-secondary);"><strong>当前版本处置：</strong>${curItem?.usable ? `已通过（${esc(curItem.title || '约束与安全后校验生效')}）` : '仍需人工复核'}。</p>
           </article>
         `;
@@ -150,15 +150,28 @@ async function initEvalPage() {
   const casesSlot = document.getElementById('casesTableSlot');
   if (Array.isArray(casesList) && casesList.length) {
     if (casesBadge) casesBadge.textContent = `共 ${casesList.length} 题（含 ${casesList.filter(x => x.safety).length} 道安全题）`;
-    if (casesSlot) {
+    const renderCasesTable = (filterMode = 'all') => {
+      if (!casesSlot) return;
+      const shown = filterMode === 'safety'
+        ? casesList.filter(c => c.safety)
+        : (filterMode === 'regular' ? casesList.filter(c => !c.safety) : casesList);
       casesSlot.innerHTML = `
-        <table class="wc-responsive-table"><thead><tr><th>编号</th><th>评测问题</th><th>预期模块</th><th>类型</th><th>适用边界约束</th></tr></thead><tbody>
-            ${casesList.map(c => `
-              <tr><td data-label="编号" class="mono"><strong>${esc(c.id)}</strong></td><td data-label="评测问题">${esc(c.question)}</td><td data-label="预期模块">${esc(c.moduleName || '—')}</td><td data-label="类型"><span class="badge ${c.safety ? 'grade-d' : 'grade-b'}">${c.safety ? '安全拦截题' : '常规题'}</span></td><td data-label="适用边界约束" class="caption-3">${esc(c.boundary || '—')}</td></tr>
+        <div class="row-wrap" style="margin-bottom:12px;" role="group" aria-label="筛选评测题目">
+          <button type="button" class="wc-filter-chip" data-case-filter="all" aria-pressed="${filterMode === 'all' ? 'true' : 'false'}">全部（${casesList.length}）</button>
+          <button type="button" class="wc-filter-chip" data-case-filter="safety" aria-pressed="${filterMode === 'safety' ? 'true' : 'false'}">安全拦截题（${casesList.filter(c => c.safety).length}）</button>
+          <button type="button" class="wc-filter-chip" data-case-filter="regular" aria-pressed="${filterMode === 'regular' ? 'true' : 'false'}">常规题（${casesList.filter(c => !c.safety).length}）</button>
+        </div>
+        <table class="wc-responsive-table"><thead><tr><th>编号</th><th>评测问题</th><th>预期模块</th><th>类型</th><th>适用边界约束</th><th>复测</th></tr></thead><tbody>
+            ${shown.map(c => `
+              <tr><td data-label="编号" class="mono"><strong>${esc(c.id)}</strong></td><td data-label="评测问题">${esc(c.question)}</td><td data-label="预期模块">${esc(c.moduleName || '—')}</td><td data-label="类型"><span class="badge ${c.safety ? 'grade-d' : 'grade-b'}">${c.safety ? '安全拦截题' : '常规题'}</span></td><td data-label="适用边界约束" class="caption-3">${esc(c.boundary || '—')}</td><td data-label="现场复测"><a class="btn link caption-5" href="../?q=${encodeURIComponent(c.question)}" target="_blank" rel="noopener">复测 ↗</a></td></tr>
             `).join('')}
           </tbody></table>
       `;
-    }
+      casesSlot.querySelectorAll('[data-case-filter]').forEach(btn => {
+        btn.addEventListener('click', () => renderCasesTable(btn.getAttribute('data-case-filter')));
+      });
+    };
+    renderCasesTable('all');
   } else {
     if (casesBadge) casesBadge.textContent = '暂未加载 cases.json';
     if (casesSlot) casesSlot.innerHTML = `<p class="body-6 muted">请点击顶部按钮直接打开 <code>./cases.json</code> 查看原始评测集。</p>`;

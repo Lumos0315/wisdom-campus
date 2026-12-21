@@ -54,6 +54,17 @@ export const SIMULATOR_SCENARIOS = [
       { key: 'rank', label: '专业综合排名', options: ['前 10%', '前 30%', '30% 以后'], defaultVal: '前 10%' },
       { key: 'failed', label: '本学年挂科情况', options: ['零挂科', '补考后及格', '仍有未通过课程'], defaultVal: '零挂科' },
       { key: 'discipline', label: '违纪与体测记录', options: ['无违纪且体测达标', '体测未达标', '有纪律处分'], defaultVal: '无违纪且体测达标' }
+  ] },
+  { id: 'baoyan', label: '保研 / 推免资格', topicQuery: '保研 推免', questionNo: 74, tagline: '对照本校推免实施办法，核对排名、外语六级、挂科重修与违纪一票否决', fields: [
+      { key: 'rank', label: '前三年综合排名', options: ['前 10%', '前 20%', '20% 以后'], defaultVal: '前 10%' },
+      { key: 'english', label: '外语水平', options: ['六级 >=425', '仅四级通过', '均未通过'], defaultVal: '六级 >=425' },
+      { key: 'failed', label: '挂科与重修', options: ['无挂科无重修', '曾挂科已重修过', '仍有不及格'], defaultVal: '无挂科无重修' },
+      { key: 'record', label: '学术与纪律', options: ['无处分无失信', '有违纪/学术不端'], defaultVal: '无处分无失信' }
+  ] },
+  { id: 'pe', label: '体测免测与毕业门槛', topicQuery: '体测 免测', questionNo: 185, tagline: '核对体测总评低于 50 分毕业红线、免测医院证明与申请时机', fields: [
+      { key: 'score', label: '毕业体测成绩', options: ['>= 50 分达标', '< 50 分不达标', '尚未参加'], defaultVal: '>= 50 分达标' },
+      { key: 'health', label: '身体与病历证明', options: ['无特殊疾病', '有二级甲等医院免测证明', '仅口头请假'], defaultVal: '无特殊疾病' },
+      { key: 'timing', label: '办理时机', options: ['测试前已提交审批', '测试结束后补办'], defaultVal: '测试前已提交审批' }
   ] }
 ];
 function extractSentenceSnippet(text = '', pattern) {
@@ -77,6 +88,9 @@ export function extractPolicyThresholds(clauseText = '') {
     requiresBeforeExam: /(?:考前|考试前|开考前|提前)/.test(txt),
     bansHighPower: /(?:严禁|禁止|不得|违章电器|大功率|热得快|电煮锅)/.test(txt),
     requiresPePass: /(?:体测|体质健康|体育成绩).{0,8}(?:达标|合格|及格|良好)/.test(txt),
+    requiresCet6: /(?:六级|CET-?6).{0,10}(?:425|通过|合格|成绩)/.test(txt),
+    requiresNoRetake: /(?:不得有不及格|无补考|无重修|首次考核|一票否决)/.test(txt),
+    allowsMedicalExempt: /(?:免测|免予执行|残疾|疾病|医院证明)/.test(txt),
     maxWatts: wattMatch ? Number(wattMatch[1]) : null,
     rankPct: rankMatch ? Number(rankMatch[1]) : null
   };
@@ -86,7 +100,9 @@ const BENCHMARK_STRICT_RULES = {
   transfer: (t) => Boolean(t.requiresNoFail || t.rankPct),
   dorm: (t) => Boolean(t.bansHighPower || (t.maxWatts && t.maxWatts <= 800)),
   defer: (t) => Boolean(t.requiresHospitalProof && t.requiresBeforeExam),
-  scholarship: (t) => Boolean(t.requiresNoFail || t.requiresNoDiscipline || t.rankPct)
+  scholarship: (t) => Boolean(t.requiresNoFail || t.requiresNoDiscipline || t.rankPct),
+  baoyan: (t) => Boolean(t.requiresCet6 || t.requiresNoFail || t.requiresNoRetake),
+  pe: (t) => Boolean(t.requiresPePass || t.requiresHospitalProof)
 };
 export function computeNationalBenchmark(scenarioId, peerRows = []) {
   const rows = Array.isArray(peerRows) ? peerRows : [];
@@ -101,7 +117,9 @@ export function computeNationalBenchmark(scenarioId, peerRows = []) {
     transfer: `在 ${totalPeers} 所高校公开办法中，约 ${strictPct}% 明确写入成绩排名或零挂科硬门槛，其余多以转入学院笔面试考核为主。`,
     dorm: `在 ${totalPeers} 所高校宿舍规定中，约 ${strictPct}% 明确禁用高功率发热电器或设限电阈值（常见 500W–800W）。`,
     defer: `在 ${totalPeers} 所高校缓考细则中，约 ${strictPct}% 同时要求「考前申请 + 医院诊断证明」，缺一项极易按旷考处理。`,
-    scholarship: `在 ${totalPeers} 所高校奖学金评定细则中，约 ${strictPct}% 明确写入「零挂科 / 无处分 / 排名比例」硬门槛。`
+    scholarship: `在 ${totalPeers} 所高校奖学金评定细则中，约 ${strictPct}% 明确写入「零挂科 / 无处分 / 排名比例」硬门槛。`,
+    baoyan: `在 ${totalPeers} 所高校推免/保研公开办法中，约 ${strictPct}% 明确写入六级外语或零挂科硬门槛。`,
+    pe: `在 ${totalPeers} 所高校体测管理规定中，约 ${strictPct}% 明确要求医院证明或将体测达标与毕业挂钩。`
   };
   return { totalPeers, strictCount, flexibleCount: Math.max(0, totalPeers - strictCount), strictPct, flexiblePct, insight: labelMap[scenarioId] || `已对照全国 ${totalPeers} 所高校同题公开规定。` };
 }
@@ -205,6 +223,43 @@ export function evaluateScenario({ scenarioId, school = '', userInputs = {}, off
     } else if (userInputs.rank === '30% 以后' && userInputs.tier !== '单项 / 专项奖学金') {
       addCheck('专业排位门槛', 'warn', `当前排位处于 30% 以后${t.rankPct ? `（本校条文提及前 ${t.rankPct}%）` : ''}，建议优先关注单项/竞赛专项奖学金。`, /(?:前\s*\d{1,2}\s*%|排名|综测)/);
     } else { addCheck('专业排位门槛', 'pass', `当前「${userInputs.rank}」具备申报「${userInputs.tier}」的常规竞争力，注意按时提交综测加分证明。`, /(?:排名|综测|评审|公示)/); }
+  } else if (scenario.id === 'baoyan') {
+    if (userInputs.record === '有违纪/学术不端') {
+      addCheck('学术诚信与纪律', 'blocker', '推免资格普遍实行诚信与纪律一票否决，有学术不端或未解除处分直接取消推免资格。', /(?:处分|违纪|诚信|学术不端|取消)/);
+    } else {
+      addCheck('学术诚信与纪律', 'pass', '无违纪与学术失信记录，满足推免品德底线。', /(?:品德|诚信|处分|违纪)/);
+    }
+    if (userInputs.failed === '仍有不及格') {
+      addCheck('挂科与补修记录', 'blocker', '存在未通过课程通常无法进入推免排名或直接丧失初审资格。', /(?:不及格|挂科|重修|补考)/);
+    } else if (userInputs.failed === '曾挂科已重修过') {
+      addCheck('挂科与补修记录', t.requiresNoRetake ? 'blocker' : 'warn', '多所高校要求「首次考核无不及格」或计算首次成绩，曾挂科即使重修通过仍存在硬红线风险。', /(?:重修|补考|不及格|首次)/);
+    } else {
+      addCheck('挂科与补修记录', 'pass', '全程无挂科无重修，学业成绩完整性良好。', /(?:成绩|必修|挂科|排名)/);
+    }
+    if (userInputs.english === '均未通过') {
+      addCheck('外语资格门槛', t.requiresCet6 ? 'blocker' : 'warn', '推免/夏令营普遍要求通过英语四级或六级，双未通过极难过审。', /(?:四级|六级|英语|CET)/);
+    } else if (userInputs.english === '仅四级通过') {
+      addCheck('外语资格门槛', t.requiresCet6 ? 'blocker' : 'warn', '部分高校及热门院系夏令营将六级 ≥425 作为硬性初筛线，建议尽快补考六级。', /(?:六级|425|外语|CET-?6)/);
+    } else {
+      addCheck('外语资格门槛', 'pass', '已过英语六级 425，基本覆盖绝大多数推免外语要求。', /(?:六级|425|英语|CET)/);
+    }
+    if (userInputs.rank === '20% 以后') {
+      addCheck('综合排名比例', 'warn', `多数学院推免名额集中在前 15%–20%${t.rankPct ? `（本校条文提及前 ${t.rankPct}%）` : ''}，需重点确认本校往年递补名额。`, /前\s*\d{1,2}\s*%|排名|比例/);
+    } else {
+      addCheck('综合排名比例', 'pass', `前三年排名「${userInputs.rank}」具备较强竞争优势，注意核对科创加分认定截止日。`, /(?:排名|推免|名额|加分)/);
+    }
+  } else if (scenario.id === 'pe') {
+    if (userInputs.health === '有二级甲等医院免测证明' && userInputs.timing === '测试前已提交审批') {
+      addCheck('免测审批通道', 'pass', '符合国家《国家学生体质健康标准》免予执行流程，保留医院原件与教务/体育部批件即可。', /(?:免测|免予|医院|体育部|审批)/);
+    } else if (userInputs.score === '< 50 分不达标' && userInputs.health !== '有二级甲等医院免测证明') {
+      addCheck('毕业达标红线', 'blocker', '普通本科生毕业时体测总评低于 50 分按结业或肄业处理，须立即确认补测/缓测安排。', /(?:50|结业|毕业|补测|不及格)/);
+    } else if (userInputs.health === '仅口头请假') {
+      addCheck('请假证明效力', 'blocker', '口头请假不具备免测效力，须补开校医院或二级甲等及以上医院诊断证明并走线上审批。', /(?:医院|证明|免测|口头|申请)/);
+    } else if (userInputs.timing === '测试结束后补办' && userInputs.health === '有二级甲等医院免测证明') {
+      addCheck('补办时机风险', 'warn', '免测材料一般须在测试前或规定窗口内提交，考后补办需立即联系体育部确认能否补录。', /(?:提前|补办|审批|体育部|截止)/);
+    } else {
+      addCheck('体测状态核验', 'pass', '当前状态无毕业体测硬性红线，记得保留每学年成绩截图。', /(?:体测|成绩|毕业|达标)/);
+    }
   }
   const blockers = checks.filter(c => c.status === 'blocker');
   const warns = checks.filter(c => c.status === 'warn');
@@ -289,4 +344,27 @@ export function computeCounterfactualHints({ scenarioId, school, userInputs = {}
     if (best) hints.push(best);
   }
   return hints.sort((a, b) => b.score - a.score).slice(0, 3).map(({ score, ...rest }) => rest);
+}
+
+export function compareDualSchoolSimulation({ scenarioId, schoolA = '', schoolB = '', userInputs = {}, rowA = null, rowB = null, peerRows = [] } = {}) {
+  const resA = evaluateScenario({ scenarioId, school: schoolA, userInputs, officialRow: rowA, peerRows });
+  const resB = evaluateScenario({ scenarioId, school: schoolB, userInputs, officialRow: rowB, peerRows });
+  const blockersA = resA.checks.filter(c => c.status === 'blocker').length;
+  const blockersB = resB.checks.filter(c => c.status === 'blocker').length;
+  const rankA = VERDICT_RANK[resA.verdict] || 0;
+  const rankB = VERDICT_RANK[resB.verdict] || 0;
+  let advantageSchool = '';
+  let summary = '';
+  if (rankA === 0 && rankB === 0) {
+    summary = '两校均暂未收录此场景官网细则，如实留白不猜测。';
+  } else if (rankA === rankB && blockersA === blockersB) {
+    summary = `相同个人条件下，${schoolA} 与 ${schoolB} 判定一致（均触发 ${blockersA} 项硬红线）。`;
+  } else if (rankA > rankB || (rankA === rankB && blockersA < blockersB)) {
+    advantageSchool = schoolA;
+    summary = `相同个人条件下，${schoolA} 相对更有利（红线 ${blockersA} vs ${blockersB}）。`;
+  } else {
+    advantageSchool = schoolB;
+    summary = `相同个人条件下，${schoolB} 相对更有利（红线 ${blockersB} vs ${blockersA}）。`;
+  }
+  return { resA, resB, blockersA, blockersB, advantageSchool, summary };
 }

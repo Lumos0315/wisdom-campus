@@ -41,7 +41,7 @@ export function mountNavigation(navHost, tabbarHost, drawerHost) {
           ${iconSvg('map-pin', 'sm')}
           <span id="navSchoolLabel">${esc(schoolLabelText())}</span> </button> <button type="button" class="wc-cmd-trigger" id="navCmdBtn" aria-label="打开快捷命令">
           ${iconSvg('search', 'sm')}
-          <span>快捷跳转</span> <kbd class="wc-kbd">${CMD_KEY}</kbd> </button> <button type="button" class="wc-menu-toggle" id="navMenuToggle" aria-expanded="false" aria-controls="wcMobileDrawer" aria-label="打开更多菜单"><span class="wc-menu-lines"><i></i><i></i></span> </button> </div></div>
+          <span>快捷跳转</span> <kbd class="wc-kbd">${CMD_KEY}</kbd> </button> <button type="button" class="wc-theme-toggle" id="navThemeBtn" title="切换暖墨暗色" aria-label="切换暖墨暗色">${iconSvg(appState.theme === 'dark' ? 'sun' : 'moon', 'sm')}</button> <button type="button" class="wc-menu-toggle" id="navMenuToggle" aria-expanded="false" aria-controls="wcMobileDrawer" aria-label="打开更多菜单"><span class="wc-menu-lines"><i></i><i></i></span> </button> </div></div>
   `;
   tabbarHost.innerHTML = PRIMARY_NAV.map(t => `
     <button type="button" class="wc-tab-btn" data-nav="${t.id}">
@@ -91,7 +91,18 @@ export function mountNavigation(navHost, tabbarHost, drawerHost) {
     });
   };
   const syncSchoolLabel = () => { const lbl = navHost.querySelector('#navSchoolLabel'); if (lbl) lbl.textContent = schoolLabelText(); };
-  const syncThemeLabel = () => { const btn = drawerHost.querySelector('#drawerThemeBtn'); if (btn) btn.textContent = appState.theme === 'dark' ? '切回暖纸亮色' : '切换暗色外观'; };
+  const syncThemeLabel = () => {
+    const isDark = appState.theme === 'dark';
+    const label = isDark ? '切回暖纸亮色' : '切换暖墨暗色';
+    const drawerBtn = drawerHost.querySelector('#drawerThemeBtn');
+    if (drawerBtn) drawerBtn.textContent = label;
+    const navThemeBtn = navHost.querySelector('#navThemeBtn');
+    if (navThemeBtn) {
+      navThemeBtn.innerHTML = iconSvg(isDark ? 'sun' : 'moon', 'sm');
+      navThemeBtn.setAttribute('title', label);
+      navThemeBtn.setAttribute('aria-label', label);
+    }
+  };
   navHost.querySelectorAll('[data-nav]').forEach(el => {
     el.addEventListener('click', (e) => {
       e.preventDefault();
@@ -115,6 +126,7 @@ export function mountNavigation(navHost, tabbarHost, drawerHost) {
   navHost.querySelector('#navShowcaseBtn')?.addEventListener('click', () => bus.emit('showcase:start', { step: 0 }));
   navHost.querySelector('#navSchoolBtn')?.addEventListener('click', () => { openSchoolSwitcherDialog(() => syncSchoolLabel()); });
   navHost.querySelector('#navCmdBtn')?.addEventListener('click', () => openCommandPalette());
+  navHost.querySelector('#navThemeBtn')?.addEventListener('click', () => { toggleThemeWithTransition(); syncThemeLabel(); });
   const progressEl = navHost.querySelector('#wcScrollProgress');
   if (progressEl && typeof window !== 'undefined') {
     const syncProgress = () => {

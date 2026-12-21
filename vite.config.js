@@ -3,7 +3,17 @@ import { resolve } from 'path';
 import fs from 'fs';
 
 function copyStaticAssetsPlugin() {
-  const dirsToCopy = ['assets', 'fonts', 'js'];
+  const dirsToCopy = ['assets', 'fonts'];
+  const runtimeJsFiles = [
+    'js/modules.js',
+    'js/guides.js',
+    'js/ai-config.js',
+    'js/community-config.js',
+    'js/core.js',
+    'js/metabolism.js',
+    'js/living-modules.js',
+    'js/handbook-seed.js'
+  ];
   const filesToCopy = ['favicon.ico', 'robots.txt', 'manifest.json', 'sitemap.xml', '404.html'];
   const evalJsonFiles = [
     'eval/ai-draft-baseline-results.json',
@@ -35,6 +45,11 @@ function copyStaticAssetsPlugin() {
       const distDir = resolve(rootDir, 'dist');
       for (const d of dirsToCopy) {
         copyRecursive(resolve(rootDir, d), resolve(distDir, d));
+      }
+      for (const f of runtimeJsFiles) {
+        if (fs.existsSync(resolve(rootDir, f))) {
+          copyRecursive(resolve(rootDir, f), resolve(distDir, f));
+        }
       }
       for (const f of filesToCopy) {
         if (fs.existsSync(resolve(rootDir, f))) {
@@ -77,7 +92,6 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes('node_modules/echarts')) return 'echarts';
-          if (id.includes('node_modules/gsap')) return 'gsap';
         }
       }
     }

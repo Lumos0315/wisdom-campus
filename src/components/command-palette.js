@@ -13,6 +13,8 @@ const SLASH_COMMANDS = [
   { id: 'cmd-simulate', label: '/simulate 资格决策沙盘', meta: '输入个人条件，0ms 推演转专业/四六级/缓考红线', run: async () => (await import('./policy-simulator.js')).openPolicySimulatorDialog({ initialSchool: appState.school || '湖南文理学院' }) },
   { id: 'cmd-notice', label: '/notice 校园通知核验台', meta: '粘贴群通知，对照 365 校官网拆出可勾选清单', run: async () => (await import('./notice-auditor.js')).openNoticeAuditorDialog({ initialSchool: appState.school || '' }) },
   { id: 'cmd-radar', label: '/radar 双校六维政策雷达', meta: '任选两所高校，6 大高频政策并排 SVG 雷达体检', run: () => bus.emit('navigate', { view: 'discover', tab: 'radar' }) },
+  { id: 'cmd-screen', label: '/screen 条件选校筛查', meta: '365 校政策反向筛选：按转专业/四六级/宿舍条件挑校', run: () => bus.emit('navigate', { view: 'discover', tab: 'screener' }) },
+  { id: 'cmd-backup', label: '/backup 全站本机数据备份与管理', meta: '打包导出或恢复书签、AI 工具历史、课表与回答', run: () => bus.emit('navigate', { view: 'me' }) },
   { id: 'cmd-diff', label: '/diff 清华大学 浙江大学', meta: '逐条对比各校规定', run: () => bus.emit('navigate', { view: 'discover', tab: 'diff', questionNo: 44, schools: ['清华大学', '浙江大学', '湖南文理学院'] }) },
   { id: 'cmd-map', label: '/map 四六级报名', meta: '打开全国各校分布地图', run: () => bus.emit('navigate', { view: 'discover', tab: 'map', query: '44' }) },
   { id: 'cmd-table', label: '/scores 学校收录列表', meta: '查看各校覆盖情况', run: () => bus.emit('navigate', { view: 'discover', tab: 'scores' }) },
@@ -45,7 +47,7 @@ export function openCommandPalette(initialQuery = '') {
     <div class="cmdk-input-row">
       ${iconSvg('search', 'sm')}
       <input type="text" id="cmdkInput" class="cmdk-input" value="${esc(initialQuery)}" placeholder="输入问题、学校名，或 /diff、/map、/theme…" autocomplete="off"><kbd class="wc-kbd">Esc</kbd> </div><div class="cmdk-results" id="cmdkResults" role="listbox"></div><div class="cmdk-foot">
-      <span class="caption-5">使用 <kbd class="wc-kbd">↑</kbd> <kbd class="wc-kbd">↓</kbd> 选择 · <kbd class="wc-kbd">↵</kbd> 打开</span> <span class="caption-5">快捷跳转</span> </div>
+      <span class="caption-5">使用 <kbd class="wc-kbd">↑</kbd> <kbd class="wc-kbd">↓</kbd> 选择 · <kbd class="wc-kbd">↵</kbd> 打开</span> <span class="caption-5 truncate">${esc(appState.school ? `当前锁定：${appState.school}` : '当前范围：全国高校')}</span> </div>
   `;
   document.body.appendChild(dlg);
   dlg.showModal();
@@ -70,10 +72,12 @@ export function openCommandPalette(initialQuery = '') {
     close();
     item.run();
   };
-  const highlight = () => {
+  const highlight = (shouldScroll = true) => {
     resultsEl.querySelectorAll('.cmdk-item').forEach((el, idx) => {
-      el.classList.toggle('is-selected', idx === selectedIdx);
-      if (idx === selectedIdx) el.scrollIntoView({ block: 'nearest' });
+      const on = idx === selectedIdx;
+      el.classList.toggle('is-selected', on);
+      el.setAttribute('aria-selected', on ? 'true' : 'false');
+      if (on && shouldScroll) el.scrollIntoView({ block: 'nearest' });
     });
   };
   const updateList = async () => {
@@ -119,7 +123,7 @@ export function openCommandPalette(initialQuery = '') {
           }
         }));
       if (schHits.length) groups.push({ title: '切换学校', items: schHits });
-      const ansHits = await searchHandbookAnswers(q, { school: appState.school, limit: 5 });
+      const ansHits = await searchHandbookAnswers(q, { school: appState.school, noFullFallback: true, limit: 5 });
       if (mySeq !== updateSeq || !dlg.isConnected) return;
       if (ansHits.length) {
         groups.push({
@@ -147,7 +151,7 @@ export function openCommandPalette(initialQuery = '') {
         const idx = entries.length;
         entries.push(it);
         html += `
-          <button type="button" class="cmdk-item ${idx === 0 ? 'is-selected' : ''}" data-cmdk-idx="${idx}"><span class="truncate">${esc(it.label)}</span> <span class="caption-5 shrink-0">${esc(it.meta || '')}</span> </button>
+          <button type="button" class="cmdk-item ${idx === 0 ? 'is-selected' : ''}" data-cmdk-idx="${idx}" role="option" aria-selected="${idx === 0 ? 'true' : 'false'}"><span class="truncate">${esc(it.label)}</span> <span class="caption-5 shrink-0">${esc(it.meta || '')}</span> </button>
         `;
       });
     });
@@ -155,6 +159,10 @@ export function openCommandPalette(initialQuery = '') {
     selectedIdx = 0;
     resultsEl.innerHTML = html;
     resultsEl.querySelectorAll('[data-cmdk-idx]').forEach(btn => {
+      btn.addEventListener('pointerenter', () => {
+        selectedIdx = Number(btn.getAttribute('data-cmdk-idx'));
+        highlight(false);
+      });
       btn.addEventListener('click', () => { selectedIdx = Number(btn.getAttribute('data-cmdk-idx')); executeSelected(); });
     });
   };
@@ -173,6 +181,12 @@ export function openCommandPalette(initialQuery = '') {
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       if (entries.length) { selectedIdx = (selectedIdx - 1 + entries.length) % entries.length; highlight(); }
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      if (entries.length) { selectedIdx = 0; highlight(); }
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      if (entries.length) { selectedIdx = entries.length - 1; highlight(); }
     } else if (e.key === 'Enter') {
       e.preventDefault();
       const curQ = input.value.trim();

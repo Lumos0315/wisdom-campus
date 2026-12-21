@@ -1,17 +1,16 @@
 import { HEATMAP_RAMP, MAP_THEME_PALETTE } from '../data/map-palette.js';
 import { appState, bus, esc } from '../lib/bus.js';
+import { getEchartsLite } from '../lib/echarts-lite.js';
 import { getRealYearCategoryHeatmap } from '../lib/handbook-db.js';
 import { getSessionHeatMap } from '../lib/supabase-extra.js';
 import { renderEmptyState } from './feedback.js';
-let echartsMod = null;
 export function mountHeatmap(container) {
   if (!container) return () => {};
   let chart = null;
   let disposed = false;
   const draw = async () => {
     if (disposed || !container.isConnected) return;
-    if (!echartsMod) echartsMod = await import('echarts');
-    const echarts = echartsMod;
+    const echarts = await getEchartsLite();
     const sessionHeat = getSessionHeatMap();
     const matrix = await getRealYearCategoryHeatmap(sessionHeat);
     if (disposed || !container.isConnected) return;

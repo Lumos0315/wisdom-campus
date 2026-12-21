@@ -204,3 +204,23 @@ export function buildTimelineYearNodes(topicRows = []) {
   });
   return { years, nodes };
 }
+
+export function computeClauseSentenceDiff(oldText = '', newText = '') {
+  const splitSentences = (raw) => String(raw || '')
+    .split(/(?<=[。！？；\n])/)
+    .map(s => s.replace(/[\s]+/g, ' ').replace(/^[。！？；\s]+|[。！？；\s]+$/g, '').trim())
+    .filter(s => s.length >= 6);
+  const oldList = splitSentences(oldText);
+  const newList = splitSentences(newText);
+  if (!oldList.length && !newList.length) {
+    return { added: [], removed: [], unchanged: [], changeRate: 0 };
+  }
+  const oldSet = new Set(oldList);
+  const newSet = new Set(newList);
+  const added = newList.filter(s => !oldSet.has(s));
+  const removed = oldList.filter(s => !newSet.has(s));
+  const unchanged = newList.filter(s => oldSet.has(s));
+  const totalUnique = new Set([...oldList, ...newList]).size || 1;
+  const changeRate = Math.min(100, Math.round(((added.length + removed.length) / totalUnique) * 100));
+  return { added, removed, unchanged, changeRate };
+}

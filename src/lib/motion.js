@@ -1,4 +1,3 @@
-import gsap from 'gsap';
 export function prefersReducedMotion() {
   return typeof window !== 'undefined' &&
     window.matchMedia &&
@@ -79,18 +78,23 @@ export function wireTaglineReveal(sectionEl) {
 }
 export function staggerCards(container, selector = '.wc-card') {
   if (!container || prefersReducedMotion()) return;
-  const items = container.querySelectorAll(selector);
+  const items = Array.from(container.querySelectorAll(selector)).slice(0, 12);
   if (!items.length) return;
-  gsap.fromTo(
-    Array.from(items).slice(0, 12),
-    { opacity: 0, y: 18 },
-    {
-      opacity: 1,
-      y: 0,
-      duration: 0.46,
-      stagger: 0.045,
-      ease: 'power3.out',
-      clearProps: 'transform,opacity'
-    }
-  );
+  items.forEach((el, idx) => {
+    if (typeof el.animate !== 'function') return;
+    try {
+      el.animate(
+        [
+          { opacity: 0, transform: 'translate3d(0, 18px, 0)' },
+          { opacity: 1, transform: 'translate3d(0, 0, 0)' }
+        ],
+        {
+          duration: 460,
+          delay: idx * 45,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          fill: 'backwards'
+        }
+      );
+    } catch {}
+  });
 }

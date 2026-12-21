@@ -45,8 +45,11 @@ export function renderArchiveRowHtml(item = {}, { timeText = '' } = {}) {
   return `<div class="surface-flat row-between" data-arch-row="${esc(`${item.q || ''} ${item.school || ''}`.toLowerCase())}"><div class="min-w-0 flex-1"><strong class="title-4 truncate" style="display:block;">${esc(item.q)}</strong> <span class="caption-5">${item.school ? `${esc(item.school)} · ` : ''}${esc(timeText)}</span> </div><div class="row-sm shrink-0">${(item.answer || item.refused) ? `<button type="button" class="btn link caption-4" data-view-snap="${esc(item.id)}">看原回答</button>` : ''}<button type="button" class="btn ghost sm" data-reask="${esc(item.q)}">再查</button> </div></div>`;
 }
 
-export function renderCourseCardHtml(course = {}, { weeksText = '' } = {}) {
-  return `<div class="tt-course-card" data-tt-edit="${esc(course.id)}" role="button" tabindex="0" title="点击编辑这门课"><div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:nowrap;gap:4px;"><span class="caption-5 mono text-accent truncate">${esc(course.slot)}</span> <button type="button" class="btn quiet shrink-0" data-tt-del="${esc(course.id)}" aria-label="删除 ${esc(course.name)}" title="删除这门课" style="min-height:20px;width:20px;padding:0;opacity:0.55;">${iconSvg('x', 'sm')}</button> </div><strong class="title-4">${esc(course.name)}</strong> <span class="caption-5">${esc(course.room)} · ${esc(weeksText)}</span> </div>`;
+export function renderCourseCardHtml(course = {}, { weeksText = '', isConflict = false, conflictText = '' } = {}) {
+  const cls = `tt-course-card${isConflict ? ' is-conflict' : ''}`;
+  const conflictChip = isConflict ? `<span class="tt-conflict-chip" title="${esc(conflictText || '时间冲突')}">冲突</span>` : '';
+  const cardTitle = isConflict ? `时间冲突：${conflictText}（点击编辑）` : '点击编辑这门课';
+  return `<div class="${cls}" data-tt-edit="${esc(course.id)}" role="button" tabindex="0" title="${esc(cardTitle)}"><div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:nowrap;gap:4px;"><span class="caption-5 mono text-accent truncate">${esc(course.slot)}</span><div style="display:flex;align-items:center;gap:4px;" class="shrink-0">${conflictChip}<button type="button" class="btn quiet shrink-0" data-tt-del="${esc(course.id)}" aria-label="删除 ${esc(course.name)}" title="删除这门课" style="min-height:20px;width:20px;padding:0;opacity:0.55;">${iconSvg('x', 'sm')}</button></div></div><strong class="title-4">${esc(course.name)}</strong> <span class="caption-5">${esc(course.room)} · ${esc(weeksText)}</span> </div>`;
 }
 
 export function renderCommunityPostCardHtml(post = {}, { compact = false, canDelete = false, kindLabel = '动态', excerpt = '' } = {}) {

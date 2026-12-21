@@ -1,11 +1,14 @@
 import { smartExcerpt } from '../components/annotation-ui.js';
 import { openConfirmDialog, openSheetDialog, showToast, withBusyButton } from '../components/feedback.js';
+import { openEvidenceInspector } from '../components/inspector-drawer.js';
 import { renderArchiveRowHtml, renderDialogFooterHtml, renderFormFieldHtml, renderPageHeaderHtml, renderShortcutTileHtml, renderStatStripHtml } from '../components/page-ui.js';
 import { openSchoolSwitcherDialog } from '../components/school-switcher.js';
+import { filterBookmarks, formatBookmarksMarkdown, listBookmarks, removeBookmark, updateBookmarkNote } from '../lib/bookmarks.js';
 import { appState, bus, esc } from '../lib/bus.js';
-import { downloadBlobFile, formatDateTime, readLS, sanitizeFilename, writeLS } from '../lib/format-utils.js';
+import { downloadBlobFile, extractDomain, formatDateTime, readLS, sanitizeFilename, writeLS } from '../lib/format-utils.js';
 import { iconSvg } from '../lib/icons.js';
 import { applyThemePreference, getThemePreference } from '../lib/master-ux.js';
+import { buildWorkspaceBackupBundle, parseWorkspaceBackupBundle, restoreWorkspaceBackupBundle } from '../lib/workspace-backup.js';
 import { clearAuthSession, fetchMyRoles, isSuperAdminEmail, listPendingClaims, reviewSchoolClaim, roleLabel, submitSchoolClaim } from '../lib/roles.js';
 import { getSupabaseAnonKey, getSupabaseUrl } from '../lib/supabase-config.js';
 import { getCurrentActor, getMyVerificationCount, listAmbassadors, listCorrections } from '../lib/supabase-extra.js';
@@ -102,9 +105,29 @@ export function renderMePage(host) {
       }
     });
   };
+  const openBookmarkNoteDialog = (bm) => {
+    openSheetDialog({
+      id: 'wcEditBookmarkNoteDlg',
+      title: `编辑批注 · ${bm.school || '校规'}`,
+      bodyHtml: `<div class="stack-sm"><div class="surface-paper stack-xs"><strong class="title-4">${esc(bm.title)}</strong><p class="caption-4 muted">${esc(smartExcerpt(bm.answer, 140))}</p></div>${renderFormFieldHtml({ id: 'bmNoteTextarea', label: '我的私人批注（保存前自动本地脱敏）', type: 'textarea', rows: 4, value: bm.note || '', placeholder: '记录办理步骤、联系窗口或注意事项…' })}</div>`,
+      footerHtml: renderDialogFooterHtml({ cancelLabel: '取消', submitLabel: '保存批注', submitId: 'bmNoteSaveConfirm' }),
+      onMount(dlg) {
+        dlg.querySelector('#bmNoteSaveConfirm')?.addEventListener('click', () => {
+          const val = dlg.querySelector('#bmNoteTextarea')?.value || '';
+          updateBookmarkNote(bm.id, val, bm);
+          showToast('批注已更新', 'success', 2000);
+          dlg.close();
+          render();
+        });
+      }
+    });
+  };
+  let bookmarkKw = '';
   const render = () => {
     const actor = getCurrentActor();
     const archive = window.WCLiving?.loadProblemArchive ? window.WCLiving.loadProblemArchive() : [];
+    const bookmarks = listBookmarks();
+    const filteredBookmarks = filterBookmarks(bookmarks, bookmarkKw);
     const myVoteCount = getMyVerificationCount();
     const corrCount = listCorrections().length;
     const ambCount = listAmbassadors().length;
@@ -118,13 +141,48 @@ export function renderMePage(host) {
     });
     const statsHtml = renderStatStripHtml([
       { label: '本机保存回答', value: archive.length },
+      { label: '收藏校规笔记', value: bookmarks.length },
       { label: '核对准确次数', value: myVoteCount },
-      { label: '提交纠错', value: corrCount },
-      { label: '高校大使', value: ambCount }
+      { label: '提交纠错', value: corrCount }
     ], '我的数据概览');
     const shortcutsHtml = `<section class="two-col-split" aria-label="个人工具快捷入口">${ME_SHORTCUTS.map(renderShortcutTileHtml).join('')}</section>`;
+    const bookmarksHtml = `
+      <section class="wc-card stack-sm" aria-label="我的校规批注笔记本">
+        <div class="row-between">
+          <div>
+            <h2 class="heading-5">${iconSvg('bookmark', 'sm')} 我的校规批注笔记本（${bookmarks.length} 条）</h2>
+            <p class="caption-4 mt-xs">收藏全站任意校规卡片或写下私人备忘，均仅存于本机浏览器，支持一键导出带官网链接的 Markdown 笔记。</p>
+          </div>
+          ${bookmarks.length ? `<button type="button" class="btn ghost sm shrink-0" id="meExportBookmarksBtn">${iconSvg('download', 'xs')} 导出笔记本 .md</button>` : ''}
+        </div>
+        ${bookmarks.length >= 2 ? renderFormFieldHtml({ id: 'meBookmarkFilter', type: 'search', value: bookmarkKw, placeholder: '按学校、标题或批注内容筛选…', attrs: 'aria-label="筛选收藏的校规笔记"' }) : ''}
+        <div class="stack-xs" id="meBookmarksList" style="max-height:360px;overflow-y:auto;">
+          ${filteredBookmarks.length ? filteredBookmarks.map(bm => `
+            <article class="surface-paper stack-xs" data-bm-card="${esc(bm.id)}">
+              <div class="row-between">
+                <div class="meta-line min-w-0">
+                  <span class="badge accent">${esc(bm.school || '通用')}</span>
+                  <strong class="title-4 truncate">${esc(bm.title)}</strong>
+                </div>
+                <span class="caption-5 mono shrink-0">${esc(extractDomain(bm.source_url) || bm.source_type || '')}${bm.source_date ? ` · ${esc(bm.source_date)}` : ''}</span>
+              </div>
+              ${bm.note ? `<p class="caption-3 text-primary bookmark-saved-note">批注：${esc(bm.note)}</p>` : `<p class="caption-4 muted">${esc(smartExcerpt(bm.answer, 110))}</p>`}
+              <div class="row-between pt-sm border-t">
+                <span class="caption-5">${bm.updatedAt ? `更新于 ${esc(formatDateTime(bm.updatedAt))}` : ''}</span>
+                <div class="row-sm">
+                  <button type="button" class="btn link caption-5" data-bm-inspect="${esc(bm.id)}">查看原文</button>
+                  <button type="button" class="btn link caption-5" data-bm-edit="${esc(bm.id)}">${bm.note ? '编辑批注' : '加批注'}</button>
+                  <button type="button" class="btn link caption-5" data-bm-kit="${esc(bm.id)}">办事包</button>
+                  <button type="button" class="btn link caption-5 text-danger" data-bm-del="${esc(bm.id)}">移除</button>
+                </div>
+              </div>
+            </article>
+          `).join('') : `<p class="body-6 muted">${bookmarks.length ? '没有匹配的收藏校规。' : '还没有收藏任何校规。在首页查询结果或政策手册点击「收藏」即可沉淀到这里。'}</p>`}
+        </div>
+      </section>
+    `;
     host.innerHTML = `
-      <div class="wc-page page-enter page-shell-pad"><div class="wc-container stack-lg">${headerHtml}${statsHtml}${shortcutsHtml}<div class="two-col-split"><section class="wc-card stack-sm"><div><h2 class="heading-5">本机历史回答（${archive.length} 条）</h2><p class="caption-4 mt-xs">你在首页查过的规定会自动保存在此浏览器，断网也能回看；换设备可导出备份或 Markdown 批注合集。</p></div>
+      <div class="wc-page page-enter page-shell-pad"><div class="wc-container stack-lg">${headerHtml}${statsHtml}${shortcutsHtml}${bookmarksHtml}<div class="two-col-split"><section class="wc-card stack-sm"><div><h2 class="heading-5">本机历史回答（${archive.length} 条）</h2><p class="caption-4 mt-xs">你在首页查过的规定会自动保存在此浏览器，断网也能回看；换设备可导出备份或 Markdown 批注合集。</p></div>
               ${archive.length >= 4 ? renderFormFieldHtml({ id: 'meArchiveFilter', type: 'search', placeholder: '按学校或关键词筛选历史回答…', attrs: 'aria-label="筛选历史回答"' }) : ''}
               ${archive.length ? `
                 <div class="stack-xs" id="meArchiveList" style="max-height:340px;overflow-y:auto;">
@@ -136,7 +194,21 @@ export function renderMePage(host) {
               </div></section><section class="wc-card stack-md"><div class="stack-xs"><h2 class="heading-5">外观与偏好设置</h2><p class="caption-4">默认跟随你的系统深浅色设置，也可以手动固定暖纸亮色或暗色。</p></div><div class="seg" role="radiogroup" aria-label="界面外观" id="meThemeSeg"><button type="button" class="${themePref === 'system' ? 'on' : ''}" data-theme-pref="system">跟随系统</button>
                 <button type="button" class="${themePref === 'light' ? 'on' : ''}" data-theme-pref="light">暖纸亮色</button> <button type="button" class="${themePref === 'dark' ? 'on' : ''}" data-theme-pref="dark">暖墨暗色</button> </div><div class="stack-xs pt-sm border-t"><strong class="title-4">公开账本与评测</strong>
                 <p class="caption-4">随时核对我们存了哪些数据、绝不存哪些数据，以及回答准确率的原始测试集。</p><div class="row-wrap mt-xs"><a class="btn ghost sm" href="./transparency/" target="_blank" rel="noopener">公开透明账本 ${iconSvg('arrow-up-right', 'sm')}</a> <a class="btn ghost sm" href="./eval/" target="_blank" rel="noopener">回答评测报告 ${iconSvg('arrow-up-right', 'sm')}</a> </div></div>
-            </section></div><div id="meIdentitySlot"></div></div></div>
+            </section></div>${(() => {
+              const bPreview = buildWorkspaceBackupBundle();
+              return `<section class="wc-card stack-sm" id="meWorkspaceBackupCard" aria-label="全站本机数据一键打包与跨设备恢复">
+                <div class="row-between">
+                  <div>
+                    <h2 class="heading-5">${iconSvg('layers', 'sm')} 全站本机数据一键打包与跨设备恢复</h2>
+                    <p class="caption-4 mt-xs">聚合本机收藏批注（<strong>${bPreview.counts.bookmarks}</strong>）、AI 工具历史（<strong>${bPreview.counts.toolHistory}</strong>）、课表（<strong>${bPreview.counts.timetable}</strong>）与历史回答（<strong>${bPreview.counts.archive}</strong>），全程仅在本地读写且自动脱敏，换设备或换浏览器可一键无缝恢复。</p>
+                  </div>
+                  <div class="row-wrap me-backup-actions">
+                    <button type="button" class="btn primary sm" id="meExportWorkspaceBtn">${iconSvg('download', 'xs')} 一键打包全部本机数据 .json</button>
+                    <button type="button" class="btn ghost sm" id="meImportWorkspaceBtn">从打包文件恢复</button>
+                  </div>
+                </div>
+              </section>`;
+            })()}<div id="meIdentitySlot"></div></div></div>
     `;
     const onClick = (id, fn) => host.querySelector(`#${id}`)?.addEventListener('click', fn);
     onClick('meGoPassport', () => { bus.emit('navigate', { view: 'ask' }); setTimeout(() => document.getElementById('campusPassportHost')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120); });
@@ -145,6 +217,35 @@ export function renderMePage(host) {
     onClick('meGoHandbook', () => bus.emit('navigate', { view: 'handbook' }));
     onClick('meSwitchSchool', () => openSchoolSwitcherDialog(() => render()));
     onClick('meBindEmailBtn', () => openEmailAuthDialog(render));
+    onClick('meExportBookmarksBtn', () => {
+      const md = formatBookmarksMarkdown(bookmarks);
+      const fname = `${sanitizeFilename(`WisdomCampus-校规批注笔记本-${new Date().toISOString().slice(0, 10)}`)}.md`;
+      if (downloadBlobFile(fname, md, 'text/markdown;charset=utf-8')) showToast(`已导出 ${bookmarks.length} 条校规笔记`, 'success');
+    });
+    host.querySelector('#meBookmarkFilter')?.addEventListener('input', (e) => {
+      bookmarkKw = e.target.value;
+      const shownIds = new Set(filterBookmarks(bookmarks, bookmarkKw).map(x => String(x.id)));
+      host.querySelectorAll('[data-bm-card]').forEach(el => { el.style.display = shownIds.has(el.getAttribute('data-bm-card')) ? '' : 'none'; });
+    });
+    host.querySelectorAll('[data-bm-inspect]').forEach(btn => btn.addEventListener('click', () => {
+      const bm = bookmarks.find(x => String(x.id) === btn.getAttribute('data-bm-inspect'));
+      if (bm) openEvidenceInspector(bm);
+    }));
+    host.querySelectorAll('[data-bm-edit]').forEach(btn => btn.addEventListener('click', () => {
+      const bm = bookmarks.find(x => String(x.id) === btn.getAttribute('data-bm-edit'));
+      if (bm) openBookmarkNoteDialog(bm);
+    }));
+    host.querySelectorAll('[data-bm-kit]').forEach(btn => btn.addEventListener('click', async () => {
+      const bm = bookmarks.find(x => String(x.id) === btn.getAttribute('data-bm-kit'));
+      if (!bm) return;
+      const { openActionKitDialog } = await import('../components/action-kit.js');
+      openActionKitDialog({ school: bm.school || '', topicLabel: bm.title || '', query: `${bm.school || ''} ${bm.title || ''}`.trim(), leadText: bm.answer || '', row: bm });
+    }));
+    host.querySelectorAll('[data-bm-del]').forEach(btn => btn.addEventListener('click', () => {
+      removeBookmark(btn.getAttribute('data-bm-del'));
+      showToast('已从批注笔记本移除', 'info', 2000);
+      render();
+    }));
     host.querySelector('#meArchiveFilter')?.addEventListener('input', (e) => {
       const shownIds = new Set(filterArchiveItems(archive.slice(0, 30), e.target.value).map(x => `${x.q || ''} ${x.school || ''}`.toLowerCase()));
       host.querySelectorAll('[data-arch-row]').forEach(row => { row.style.display = shownIds.has(row.getAttribute('data-arch-row')) ? '' : 'none'; });
@@ -177,6 +278,27 @@ export function renderMePage(host) {
     onClick('meExportArchiveBtn', () => {
       const jsonStr = window.WCLiving?.exportProblemArchiveJson ? window.WCLiving.exportProblemArchiveJson() : JSON.stringify(archive, null, 2);
       if (downloadBlobFile(`WisdomCampus-历史回答备份-${new Date().toISOString().slice(0, 10)}.json`, jsonStr, 'application/json;charset=utf-8')) showToast(`已导出 ${archive.length} 条记录`, 'success');
+    });
+    onClick('meExportWorkspaceBtn', () => {
+      const bundle = buildWorkspaceBackupBundle();
+      const fname = `${sanitizeFilename(`WisdomCampus-全站工作台备份-${new Date().toISOString().slice(0, 10)}`)}.json`;
+      if (downloadBlobFile(fname, JSON.stringify(bundle, null, 2), 'application/json;charset=utf-8')) {
+        showToast(`已打包导出 ${fname}（书签 ${bundle.counts.bookmarks} / AI 历史 ${bundle.counts.toolHistory} / 课表 ${bundle.counts.timetable} / 回答 ${bundle.counts.archive}）`, 'success', 4500);
+      }
+    });
+    onClick('meImportWorkspaceBtn', () => {
+      const picker = Object.assign(document.createElement('input'), { type: 'file', accept: '.json,application/json' });
+      picker.onchange = async () => {
+        const f = picker.files?.[0];
+        if (!f) return;
+        const parsed = parseWorkspaceBackupBundle(await f.text());
+        if (!parsed.ok) { showToast(parsed.error || '备份文件校验失败', 'error', 4000); return; }
+        const res = restoreWorkspaceBackupBundle(parsed.bundle, { merge: true });
+        if (!res.ok) { showToast(res.error || '恢复失败', 'error', 4000); return; }
+        showToast(`恢复完成：书签 ${res.restored.bookmarks} 条、AI 历史 ${res.restored.toolHistory} 条、课表 ${res.restored.timetable} 门`, 'success', 4500);
+        render();
+      };
+      picker.click();
     });
     onClick('meImportArchiveBtn', () => {
       const picker = Object.assign(document.createElement('input'), { type: 'file', accept: '.json,application/json' });
@@ -437,6 +559,12 @@ export function renderMePage(host) {
       });
     }));
   };
+  let bmRenderLock = false;
+  const offBookmarks = bus.on('bookmarks:change', () => {
+    if (bmRenderLock || !host.isConnected) return;
+    bmRenderLock = true;
+    try { if (!host.querySelector('#meBookmarkFilter:focus')) render(); } finally { bmRenderLock = false; }
+  });
   render();
-  return () => {};
+  return () => { offBookmarks(); };
 }

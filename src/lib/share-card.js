@@ -60,14 +60,37 @@ function buildFactCheckCard({ report }) {
         const c = it.status === 'verified' ? '#1D6B45' : (it.status === 'conflict' ? '#C23B22' : '#B4690E');
         return `<div style="background:#FFF;border:1px solid #E5E2DA;border-radius:8px;padding:12px 14px;">
           <div style="display:flex;justify-content:space-between;font-size:11.5px;margin-bottom:5px;"><strong style="color:${c};">0${i + 1} · ${esc(it.label)}</strong> <span style="color:#6B6A63;">${esc(it.officialDomain || '')}</span> </div>
-          <div style="font-size:13.5px;font-weight:600;margin-bottom:4px;${it.status === 'conflict' ? 'text-decoration:line-through;text-decoration-color:#C23B22;color:#7D7B73;' : ''}">「${esc(it.claim)}」</div><div style="font-size:12.5px;line-height:1.6;color:#4B4A44;">${esc(it.reason)}</div>
+          <div style="font-size:13.5px;font-weight:600;margin-bottom:4px;${it.status === 'conflict' ? 'text-decoration:line-through;text-decoration-color:#C23B22;color:#7D7B73;' : ''}">「${esc(it.claim)}」</div>${it.numericDiff ? `<div style="display:inline-flex;align-items:center;gap:8px;margin-bottom:5px;padding:3px 9px;border-radius:6px;background:#F7F6F2;border:1px solid #DFDDD5;font-size:11.5px;font-family:Consolas,monospace;"><span style="color:#C23B22;text-decoration:line-through;font-weight:700;">原说法：${esc(it.numericDiff.claimed)}</span><span style="color:#6B6A63;">→</span><span style="color:#1D6B45;font-weight:700;">官网：${esc(it.numericDiff.official)}</span></div>` : ''}<div style="font-size:12.5px;line-height:1.6;color:#4B4A44;">${esc(it.reason)}</div>
         </div>`;
       }).join('')}
     </div>`;
   return cardFrame(720, `${report.targetSchool} · 朱砂辟谣卷`, '365 校官网真库逐句打假 · 拒绝通用 AI 胡编', inner,
     `证实 ${report.counts.verified} · 冲突 ${report.counts.conflict} · 串校 ${report.counts.crossSchool} · 无依据 ${report.counts.unverified}`);
 }
-function buildSimulatorCard({ result }) {
+function buildSimulatorCard({ result, pk = null }) {
+  if (pk && pk.resA && pk.resB) {
+    const sideBlock = (res, isWin) => {
+      const vc = res.verdict === 'eligible' ? '#1D6B45' : (res.verdict === 'blocked' ? '#C23B22' : '#B4690E');
+      return `<div style="background:#FFF;border:1px solid #E5E2DA;border-top:4px solid ${vc};border-radius:10px;padding:13px 15px;display:flex;flex-direction:column;gap:7px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;"><strong style="font-size:15px;color:#1A1A18;">${esc(res.school)}</strong><span style="font-size:10.5px;font-weight:700;color:${vc};background:#F7F6F2;border:1px solid #E5E2DA;padding:2px 8px;border-radius:999px;">${isWin ? '相对有利' : esc(res.verdictTitle)}</span></div>
+        <div style="font-size:12px;line-height:1.55;color:#4B4A44;">${esc(res.verdictSummary)}</div>
+        ${(res.checks || []).slice(0, 4).map(c => {
+          const col = c.status === 'pass' ? '#1D6B45' : (c.status === 'blocker' ? '#C23B22' : '#B4690E');
+          return `<div style="font-size:11.5px;padding:5px 8px;border-radius:6px;background:#F7F6F2;display:flex;justify-content:space-between;gap:8px;"><span style="color:#1A1A18;font-weight:600;">${esc(c.label)}</span><span style="color:${col};font-weight:700;flex-shrink:0;">${c.status === 'pass' ? '通过' : (c.status === 'blocker' ? '硬红线' : '需确认')}</span></div>`;
+        }).join('')}
+        <div style="font-size:10.5px;color:#6B6A63;margin-top:auto;padding-top:6px;border-top:1px dashed #E5E2DA;">${res.officialMeta ? `${esc(res.officialMeta.domain)} · ${esc(res.officialMeta.sourceDate)}` : '公开库未收录，不编造外校口径'}</div>
+      </div>`;
+    };
+    const inner = `
+      <div style="background:#FFF;border:1px solid #E5E2DA;border-left:4px solid #C23B22;border-radius:10px;padding:15px 18px;margin-bottom:14px;">
+        <div style="font-size:11.5px;color:#6B6A63;">双校同条件沙盘裁决 · ${esc(pk.resA.scenario.label)}</div>
+        <div style="font-family:${SERIF};font-size:21px;font-weight:700;margin:4px 0 6px;">${esc(pk.resA.school)} <span style="color:#C23B22;">vs</span> ${esc(pk.resB.school)}</div>
+        <div style="font-size:13px;line-height:1.6;color:#3F3E38;">${esc(pk.summary || '')}</div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:16px;">${sideBlock(pk.resA, pk.advantageSchool === pk.resA.school)}${sideBlock(pk.resB, pk.advantageSchool === pk.resB.school)}</div>`;
+    return cardFrame(760, '双校 PK 沙盘图', '同条件跨校资格与红线实时对决 · 绝不跨校编造', inner,
+      `对照议题：${esc(pk.resA.scenario.label)} · 均源自各校公开条文`);
+  }
   const vColor = result.verdict === 'eligible' ? '#1D6B45' : (result.verdict === 'blocked' ? '#C23B22' : '#B4690E');
   const inner = `
     <div style="background:#FFF;border:1px solid #E5E2DA;border-left:4px solid ${vColor};border-radius:10px;padding:16px 18px;margin-bottom:16px;"><div style="font-size:12px;color:#6B6A63;">${esc(result.school)} · ${esc(result.scenario.label)}决策推演结论</div>
@@ -208,8 +231,23 @@ export async function exportAnnotationShareCard(payload = {}) {
         </div>`,
       footerHtml: `
         <form method="dialog"><button class="btn ghost sm" value="cancel">关闭</button></form>
+        <button type="button" class="btn ghost sm" id="shareCardCopyImgBtn">${iconSvg('copy', 'sm')} 复制图片</button>
         <button type="button" class="btn primary sm" id="shareCardDlBtn">${iconSvg('download', 'sm')} 下载高清 PNG</button>`,
       onMount(dlg) {
+        dlg.querySelector('#shareCardCopyImgBtn')?.addEventListener('click', async () => {
+          try {
+            if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) {
+              throw new Error('unsupported');
+            }
+            const blob = await new Promise((resolve, reject) => {
+              canvas.toBlob(b => (b ? resolve(b) : reject(new Error('blob'))), 'image/png');
+            });
+            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+            showToast('已复制高清图片，可直接粘贴到微信或文档', 'success');
+          } catch {
+            showToast('当前浏览器不支持直接复制图片，请点击「下载高清 PNG」', 'info', 3500);
+          }
+        });
         dlg.querySelector('#shareCardDlBtn')?.addEventListener('click', () => {
           const a = document.createElement('a');
           a.href = dataUrl; a.download = filename;
