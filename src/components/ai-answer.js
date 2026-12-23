@@ -7,16 +7,17 @@ import { classifyIntent } from '../lib/intent.js';
 import { buildClarifiedQuery, matchReverseAsk } from '../lib/reverse-ask.js';
 import { detectSchools } from '../lib/school-mention.js';
 import { detectTopics } from '../lib/topic-dictionary.js';
-import { extractDomain, renderAnnotatedSkeleton, renderCitationMarker, renderHighlightText, renderMarginNote, renderSeal, wireCitationHovercards } from './annotation-ui.js';
+import { extractDomain, isSafeHttpUrl, renderAnnotatedSkeleton, renderCitationMarker, renderHighlightText, renderMarginNote, renderSeal, wireCitationHovercards } from './annotation-ui.js';
 import { findDemoSnapshot } from '../data/demo-snapshots.js';
 import { renderEvidenceCardHtml, wireEvidenceCards } from './evidence-card.js';
 import { renderEvidenceChainHtml, wireEvidenceChainToggle } from './evidence-chain.js';
-import { showToast } from './feedback.js';
+import { copyTextWithToast, showToast } from './feedback.js';
 import { openEvidenceInspector } from './inspector-opener.js';
 import { openSchoolSwitcherDialog } from './school-switcher-opener.js';
 import { renderTrafficLight } from './traffic-light.js';
 import { formatDateTime } from '../lib/format-utils.js';
 import {
+  buildEvidenceVerificationMeta,
   buildGroundedDraft,
   buildRefusalHelpDraft,
   buildRelatedFollowUpQuestions,
@@ -25,12 +26,15 @@ import {
   extractAnswerKeyBadges,
   formatAiEnhancementError,
   formatAnswerCitationMarkdown,
+  formatMultiSchoolCompareMarkdown,
   inferSimulatorScenario,
   parseAiEnhancementPayload,
   renderQuerySchoolText,
   renderSampleSchoolNotice,
   renderScheduleHitBox,
-  resolveCompareTopic
+  resolveCompareTopic,
+  summarizeMultiSchoolConsensus,
+  validateAiEnhancementAgainstEvidence
 } from '../lib/answer-helpers.js';
 
 const FILTER_CHIPS = [['officialOnly', '仅官网来源'], ['semesterOnly', '仅本学期'], ['hasLinkOnly', '仅带原文链接'], ['gradeABOnly', '仅高可信']];
@@ -53,11 +57,13 @@ function setArchiveHash(archiveId = '') {
   } catch {}
 }
 function saveArchiveRecord(q, summary, payload) {
-  const saved = window.WCLiving?.recordProblem ? window.WCLiving.recordProblem(q, summary, payload) : null;
+  const safeQ = maskSensitiveInput(String(q || ''));
+  const safeSummary = maskSensitiveInput(String(summary || ''));
+  const saved = window.WCLiving?.recordProblem ? window.WCLiving.recordProblem(safeQ, safeSummary, payload) : null;
   if (saved?.id) setArchiveHash(saved.id);
   return saved;
 }
-function renderRefusalCardHtml({ query, school, fromQuerySchool, topicLabel, isOffline, archiveMeta = null }) {
+function renderRefusalCardHtml({ query, school, fromQuerySchool, topicLabel, isOffline, hasActiveFilters = false, archiveMeta = null }) {
   const scopeText = school || '全部高校';
   const topicText = topicLabel || (query ? String(query).slice(0, 30) : '这个问题');
   const chainHtml = renderEvidenceChainHtml({
@@ -71,15 +77,18 @@ function renderRefusalCardHtml({ query, school, fromQuerySchool, topicLabel, isO
     <div class="wc-workspace-panel" id="askResultPanel" data-refusal="true" data-school="${esc(school || '')}"><section class="article-refusal surface-paper" id="askRefusalCard"><div class="row-between"><div class="meta-line">
             ${renderQuerySchoolText(school, appState.school)}
             ${topicLabel ? `<span class="meta-sep">·</span><span>${esc(topicLabel)}</span>` : ''}
-            <span class="meta-sep">·</span> <span>暂未查到公开规定</span> </div><button type="button" class="btn quiet sm" id="askClearBtn">换个问题</button> </div><h2 class="heading-3 mt-sm">${esc(query)}</h2>
+            <span class="meta-sep">·</span> <span>${hasActiveFilters && !isOffline ? '当前筛选条件下无匹配' : '暂未查到公开规定'}</span> </div><button type="button" class="btn quiet sm" id="askClearBtn">换个问题</button> </div><h2 class="heading-3 mt-sm">${esc(query)}</h2>
         ${archiveMeta ? `<div class="caption-4 text-accent">历史记录 · 保存于 <span class="mono">${esc(formatDateTime(archiveMeta.createdAt))}</span></div>` : ''}
         <p class="body-2 muted mt-sm">
           ${isOffline
             ? `当前处于离线状态，无法联网核对「${esc(scopeText)}」关于「${esc(topicText)}」的公开规定。恢复网络后可再查一次。`
-            : `我们查遍了「${esc(scopeText)}」目前收录的公开条款，没有找到关于「${esc(topicText)}」的官网明文规定。为了不误导你，这里不会拼凑其他学校的说法，也不会让 AI 猜。`}
+            : (hasActiveFilters
+              ? `当前已开启来源/时效筛选条件，筛后暂无「${esc(scopeText)}」关于「${esc(topicText)}」的命中条款；你可以一键清除筛选后重新核对全部公开规定。`
+              : `我们查遍了「${esc(scopeText)}」目前收录的公开条款，没有找到关于「${esc(topicText)}」的官网明文规定。为了不误导你，这里不会拼凑其他学校的说法，也不会让 AI 猜。`)}
         </p><div class="row-wrap mt-md">
           ${isOffline ? `<button type="button" class="btn primary" id="askRetryDbBtn">重新连接</button>` : ''}
-          <button type="button" class="btn primary" id="askSettleForumBtn">${iconSvg('chat', 'sm')} 发帖求助：把已核查范围告诉同学</button>
+          ${hasActiveFilters && !isOffline ? `<button type="button" class="btn primary" id="askResetFiltersBtn">清除筛选重查</button>` : ''}
+          <button type="button" class="btn ${hasActiveFilters && !isOffline ? 'ghost' : 'primary'}" id="askSettleForumBtn">${iconSvg('chat', 'sm')} 发帖求助：把已核查范围告诉同学</button>
           <button type="button" class="btn ghost" id="askRefusalNoticeBtn">${iconSvg('bell', 'sm')} 贴群通知核验</button>
           ${archiveMeta ? `<button type="button" class="btn ghost" id="askRequeryLiveBtn">重新查一次</button>` : ''}
           <button type="button" class="btn ghost" id="askOpenMapBtn">${iconSvg('map', 'sm')} 看看其他学校怎么规定</button> </div><div class="refusal-tips mt-md pt-sm border-t"><div class="caption-3 text-primary">你还可以这样确认：</div><ol class="refusal-tip-list"><li>在 <strong>${esc(school || '本校')}</strong> 教务处或学生处官网搜索「${esc(topicLabel || '关键词')} + 最新通知」。</li>
@@ -91,29 +100,45 @@ export function mountAskWorkspace(container) {
   let lastQuestion = '';
   let lastOpts = {};
   let activeRequestSeq = 0;
+  let activeAiCtrl = null;
+  let slowTimer = null;
+  const clearSlowTimer = () => {
+    if (slowTimer) { clearTimeout(slowTimer); slowTimer = null; }
+  };
+  const abortActiveAi = () => {
+    if (activeAiCtrl) { try { activeAiCtrl.abort(); } catch {} activeAiCtrl = null; }
+  };
   const onClick = (id, fn) => container.querySelector(`#${id}`)?.addEventListener('click', fn);
   const bindClearBtn = ({ resetLast = true, clearHash = true } = {}) => {
     onClick('askClearBtn', () => {
+      activeRequestSeq += 1;
+      clearSlowTimer();
+      abortActiveAi();
       container.innerHTML = '';
       if (resetLast) lastQuestion = '';
       if (clearHash) setArchiveHash('');
       bus.emit('search:focus');
     });
   };
-  const mountRefusalView = ({ query, school, fromQuerySchool, topicLabel, isOffline = false, archiveMeta = null, intentLabel = '', onRequery = null, onRetryDb = null }) => {
-    container.innerHTML = renderRefusalCardHtml({ query, school, fromQuerySchool, topicLabel, isOffline, archiveMeta });
+  const mountRefusalView = ({ query, school, fromQuerySchool, topicLabel, isOffline = false, hasActiveFilters = false, archiveMeta = null, intentLabel = '', onRequery = null, onRetryDb = null, onResetFilters = null }) => {
+    container.innerHTML = renderRefusalCardHtml({ query, school, fromQuerySchool, topicLabel, isOffline, hasActiveFilters, archiveMeta });
     wireEvidenceChainToggle(container.querySelector('#askRefusalChainSlot'));
     bindClearBtn();
     if (typeof onRequery === 'function') onClick('askRequeryLiveBtn', onRequery);
     if (typeof onRetryDb === 'function') onClick('askRetryDbBtn', onRetryDb);
+    if (typeof onResetFilters === 'function') onClick('askResetFiltersBtn', onResetFilters);
     onClick('askRefusalNoticeBtn', async () => {
-      const { openNoticeAuditorDialog } = await import('./notice-auditor.js');
-      openNoticeAuditorDialog({ initialSchool: school || appState.school || '' });
+      const clickSeq = activeRequestSeq;
+      try {
+        const { openNoticeAuditorDialog } = await import('./notice-auditor.js');
+        if (clickSeq !== activeRequestSeq || !container.isConnected) return;
+        openNoticeAuditorDialog({ initialSchool: school || appState.school || '' });
+      } catch { showToast('群通知核验模块加载失败，请检查网络后重试', 'error'); }
     });
     onClick('askSettleForumBtn', () => {
       bus.emit('navigate', {
         view: 'forum',
-        draftTitle: query,
+        draftTitle: maskSensitiveInput(query),
         draftBody: buildRefusalHelpDraft({ school, topicLabel, query, intentLabel, isArchive: Boolean(archiveMeta) }),
         draftSchool: school || appState.school || '',
         draftSchoolFromQuery: Boolean(school && fromQuerySchool),
@@ -147,7 +172,7 @@ export function mountAskWorkspace(container) {
     onClick('emoCheckCenterBtn', () => executeAnswer('心理中心怎么预约', { skipReverse: true }));
     onClick('emoPrivacyBtn', () => executeAnswer('心理咨询会被记入档案吗', { skipReverse: true }));
   };
-  const renderMultiSchoolCompare = async (query, schools, topicRes) => {
+  const renderMultiSchoolCompare = async (query, schools, topicRes, mySeq) => {
     setArchiveHash('');
     const { topicNo: targetTopicNo, topicLabel } = resolveCompareTopic(query, topicRes);
     const pickedSchools = schools.slice(0, 3);
@@ -156,11 +181,14 @@ export function mountAskWorkspace(container) {
     bindClearBtn({ resetLast: false, clearHash: false });
     let sliceRows = [];
     try { sliceRows = await fetchTopicSliceFast(targetTopicNo); } catch {}
-    if (!container.isConnected) return;
-    const items = pickedSchools.map(sch => ({ school: sch, row: sliceRows.find(r => r.school === sch) || null }));
+    if (mySeq !== activeRequestSeq || !container.isConnected) return;
+    const validSlice = (Array.isArray(sliceRows) ? sliceRows : []).filter(r => r && !r.superseded_by && String(r.effectiveGrade || r.grade || '').toUpperCase() !== 'D');
+    const items = pickedSchools.map(sch => ({ school: sch, row: validSlice.find(r => r.school === sch) || null }));
     const matchedCount = items.filter(x => x.row).length;
+    const consensus = summarizeMultiSchoolConsensus(items);
     container.innerHTML = `
       <div class="wc-workspace-panel" id="askResultPanel" data-route="compare"><section class="article-sheet stack-md" id="askCompareCard">${headerBar(`（已命中 ${matchedCount}/${pickedSchools.length} 校）`)}
+          ${consensus.summaryText ? `<div class="surface-paper caption-3" id="askCompareConsensusBar"><strong>跨校核验速览：</strong>${esc(consensus.summaryText)}</div>` : ''}
           <div class="inline-compare-grid" style="--cmp-cols:${Math.max(2, items.length)};">
             ${items.map((it, idx) => {
               const r = it.row;
@@ -172,26 +200,35 @@ export function mountAskWorkspace(container) {
                   <p class="body-6">${esc(String(r.answer || '').slice(0, 240))}${String(r.answer || '').length > 240 ? '…' : ''}</p><div class="row-between pt-sm border-t">
                     <span class="caption-5 mono truncate">${esc(dom)}${r.source_date ? ` · ${esc(String(r.source_date).slice(0, 10))}` : ''}</span>
                     <div class="row-sm shrink-0"><button type="button" class="btn link caption-4" data-cmp-open="${idx}">全文</button>
-                      ${r.source_url ? `<a class="btn link caption-4" href="${esc(r.source_url)}" target="_blank" rel="noopener noreferrer">官网原文 ${iconSvg('arrow-up-right', 'xs')}</a>` : ''}
+                      ${isSafeHttpUrl(r.source_url) ? `<a class="btn link caption-4" href="${esc(String(r.source_url).trim())}" target="_blank" rel="noopener noreferrer">官网原文 ${iconSvg('arrow-up-right', 'xs')}</a>` : ''}
                     </div></div></article>`;
             }).join('')}
-          </div><footer class="article-foot"><span class="caption-5">各校原文独立核对，绝不交叉混写</span> <div class="row-wrap"><button type="button" class="btn ghost sm" id="cmpShareCardBtn">${iconSvg('download', 'sm')} 生成对比批注图</button> <button type="button" class="btn primary sm" id="cmpGoPassportPkBtn">${iconSvg('sparkles', 'sm')} 8 维护照 PK</button> <button type="button" class="btn ghost sm" id="cmpGoRadarBtn">${iconSvg('compass', 'sm')} 六维全景雷达</button> <button type="button" class="btn ghost sm" id="cmpGoDiffBtn">${iconSvg('layers', 'sm')} 看全部 114 题逐条对比</button>
+          </div><footer class="article-foot"><span class="caption-5">各校原文独立核对，绝不交叉混写</span> <div class="row-wrap"><button type="button" class="btn ghost sm" id="cmpCopyMdBtn">${iconSvg('file-text', 'sm')} 复制跨校对比摘要</button> <button type="button" class="btn ghost sm" id="cmpShareCardBtn">${iconSvg('download', 'sm')} 生成对比批注图</button> <button type="button" class="btn primary sm" id="cmpGoPassportPkBtn">${iconSvg('sparkles', 'sm')} 8 维护照 PK</button> <button type="button" class="btn ghost sm" id="cmpGoRadarBtn">${iconSvg('compass', 'sm')} 六维全景雷达</button> <button type="button" class="btn ghost sm" id="cmpGoDiffBtn">${iconSvg('layers', 'sm')} 看全部 114 题逐条对比</button>
               <button type="button" class="btn ghost sm" id="cmpGoMapBtn">${iconSvg('map', 'sm')} 在全国地图上看差异</button> </div></footer></section></div>`;
     bindClearBtn({ resetLast: false, clearHash: false });
     container.querySelectorAll('[data-cmp-open]').forEach(btn => btn.addEventListener('click', () => {
       const hit = items[Number(btn.getAttribute('data-cmp-open'))]?.row;
       if (hit) openEvidenceInspector(hit);
     }));
+    onClick('cmpCopyMdBtn', () => {
+      const md = formatMultiSchoolCompareMarkdown({ query, topicLabel, items });
+      copyTextWithToast(md, '已复制带官网出处的跨校对比 Markdown 摘要', '复制失败，请手动选中复制', 'info');
+    });
     onClick('cmpShareCardBtn', async () => {
+      const clickSeq = activeRequestSeq;
       try {
         showToast('正在生成高清对比批注图…', 'info', 2200);
         const { exportAnnotationShareCard } = await import('../lib/share-card.js');
-        await exportAnnotationShareCard({ mode: 'compare', title: query, topicLabel, items, filenameTag: `${pickedSchools.join('vs')}-${topicLabel}` });
+        if (clickSeq !== activeRequestSeq || !container.isConnected) return;
+        await exportAnnotationShareCard({ mode: 'compare', title: maskSensitiveInput(query), topicLabel: maskSensitiveInput(topicLabel), items, filenameTag: maskSensitiveInput(`${pickedSchools.join('vs')}-${topicLabel}`) });
       } catch (err) { showToast(err?.message || '生成批注图失败', 'error'); }
     });
     onClick('cmpGoPassportPkBtn', () => {
-      bus.emit('navigate', 'home');
-      setTimeout(() => bus.emit('passport:open-pk', { schoolA: pickedSchools[0], schoolB: pickedSchools[1] }), 120);
+      bus.emit('navigate', { view: 'ask' });
+      setTimeout(() => {
+        bus.emit('passport:open-pk', { schoolA: pickedSchools[0], schoolB: pickedSchools[1] });
+        document.getElementById('campusPassportHost')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 120);
     });
     onClick('cmpGoRadarBtn', () => bus.emit('navigate', { view: 'discover', tab: 'radar', schoolA: pickedSchools[0], schoolB: pickedSchools[1] }));
     onClick('cmpGoDiffBtn', () => bus.emit('navigate', { view: 'discover', tab: 'diff', questionNo: targetTopicNo, schools: pickedSchools }));
@@ -204,7 +241,8 @@ export function mountAskWorkspace(container) {
             </div><button type="button" class="btn quiet sm" id="askClearBtn">换个问题</button> </div><h2 class="heading-3">暂时无法核对「${esc(school || '全国高校')} · ${esc(topicHint || query)}」</h2><p class="body-2 muted">${esc(reason || '当前处于离线状态或请求超时，系统绝不编造离线答案，请恢复网络后重试。')}</p><div class="row-wrap">
             <button type="button" class="btn primary sm" id="askRetryLiveBtn">重新查询</button> <button type="button" class="btn ghost sm" id="askGoArchiveBtn">看本机已保存的回答</button> </div></section></div>`;
     bindClearBtn({ clearHash: false });
-    onClick('askRetryLiveBtn', async () => { await loadAllHandbookAnswers(true).catch(() => {}); executeAnswer(query, { ...lastOpts, skipReverse: true }); });
+    const errSeq = activeRequestSeq;
+    onClick('askRetryLiveBtn', async () => { await loadAllHandbookAnswers(true).catch(() => {}); if (errSeq !== activeRequestSeq || !container.isConnected) return; executeAnswer(query, { ...lastOpts, skipReverse: true }); });
     onClick('askGoArchiveBtn', () => bus.emit('navigate', { view: 'me' }));
   };
   const renderArticleView = ({
@@ -259,7 +297,11 @@ export function mountAskWorkspace(container) {
                 if (!followUps.length) return '';
                 return `<div class="ask-followup-bar" id="askFollowUpBar"><span class="caption-5 shrink-0">顺手再查：</span><div class="row-wrap">${followUps.map(f => `<button type="button" class="wc-filter-chip" data-followup-q="${esc(f.query)}">${esc(f.label)} ${iconSvg('arrow-right', 'xs')}</button>`).join('')}</div></div>`;
               })()}</div><aside class="article-margin-col" aria-label="官网出处批注"><div class="article-margin-top"><div class="stack-xs min-w-0"><span class="caption-3 text-primary"><strong>官网出处批注</strong></span>
-                  <span class="caption-5">共找到 ${evidenceList.length} 条可核验规定</span> </div>
+                  <span class="caption-5">共找到 ${evidenceList.length} 条可核验规定</span>
+                  ${(() => {
+                    const vMeta = buildEvidenceVerificationMeta(evidenceList, { school: displaySchoolTag });
+                    return vMeta.summaryBadge ? `<span class="caption-5 ${vMeta.hasStaleRisk ? 'text-danger' : 'muted'}" id="askEvidenceVerifyMeta">${esc(vMeta.summaryBadge)}</span>` : '';
+                  })()} </div>
                 ${renderSeal({ text: primaryBadge.historical ? '历史存档' : (primaryGrade === 'A' ? '官方核验' : '出处可查'), sub: primaryRow?.source_date ? String(primaryRow.source_date).slice(0, 7) : '官网原文', round: true, stampAnim: !archiveMeta })}
               </div><div class="stack-sm" id="articleMarginList">${topSources.map((ev, i) => renderMarginNote({ index: i + 1, row: ev, active: i === 0 })).join('')}</div>
               ${extraSources.length ? `<details class="article-more-sources"><summary class="btn link caption-4">展开其余 ${extraSources.length} 条相关出处</summary><div class="stack-sm mt-sm">${extraSources.map((ev, i) => renderMarginNote({ index: i + 4, row: ev })).join('')}</div></details>` : ''}
@@ -300,38 +342,49 @@ export function mountAskWorkspace(container) {
     }));
     onClick('askOpenMapBtn', () => bus.emit('navigate', { view: 'discover', tab: 'map', query: String(primaryRow?.question_no || displayQ) }));
     onClick('askActionKitBtn', async () => {
-      const { openActionKitDialog } = await import('./action-kit.js');
-      openActionKitDialog({ school: displaySchoolTag, topicLabel: topicLabel || primaryRow?.title || '', query: displayQ, leadText, steps, row: primaryRow });
+      const clickSeq = activeRequestSeq;
+      try {
+        const { openActionKitDialog } = await import('./action-kit.js');
+        if (clickSeq !== activeRequestSeq || !container.isConnected) return;
+        openActionKitDialog({ school: displaySchoolTag, topicLabel: topicLabel || primaryRow?.title || '', query: displayQ, leadText, steps, row: primaryRow });
+      } catch { showToast('办事包模块加载失败，请检查网络后重试', 'error'); }
     });
     onClick('askSimulateBtn', async () => {
-      const { openPolicySimulatorDialog } = await import('./policy-simulator.js');
-      openPolicySimulatorDialog({ initialSchool: displaySchoolTag || appState.school || '湖南文理学院', initialScenario: inferSimulatorScenario(`${displayQ} ${topicLabel || ''}`) });
+      const clickSeq = activeRequestSeq;
+      try {
+        const { openPolicySimulatorDialog } = await import('./policy-simulator.js');
+        if (clickSeq !== activeRequestSeq || !container.isConnected) return;
+        openPolicySimulatorDialog({ initialSchool: displaySchoolTag || appState.school || '湖南文理学院', initialScenario: inferSimulatorScenario(`${displayQ} ${topicLabel || ''}`) });
+      } catch { showToast('政策推演模块加载失败，请检查网络后重试', 'error'); }
     });
     onClick('askFactCheckBtn', async () => {
-      const { openFactCheckArenaDialog } = await import('./factcheck-arena.js');
-      openFactCheckArenaDialog({ initialSchool: displaySchoolTag || appState.school || '湖南文理学院' });
+      const clickSeq = activeRequestSeq;
+      try {
+        const { openFactCheckArenaDialog } = await import('./factcheck-arena.js');
+        if (clickSeq !== activeRequestSeq || !container.isConnected) return;
+        openFactCheckArenaDialog({ initialSchool: displaySchoolTag || appState.school || '湖南文理学院' });
+      } catch { showToast('照妖镜验真模块加载失败，请检查网络后重试', 'error'); }
     });
     onClick('askShareCardBtn', async () => {
+      const clickSeq = activeRequestSeq;
       try {
         showToast('正在生成高清批注卡片图…', 'info', 2200);
         const { exportAnnotationShareCard } = await import('../lib/share-card.js');
-        await exportAnnotationShareCard({ mode: 'single', title: displayQ, school: displaySchoolTag, lead: leadText, steps, row: primaryRow, filenameTag: `${displaySchoolTag || '全国'}-${topicLabel || '校规'}` });
+        if (clickSeq !== activeRequestSeq || !container.isConnected) return;
+        const safeSteps = (Array.isArray(steps) ? steps : []).map(s => ({ ...s, title: maskSensitiveInput(s?.title || ''), detail: maskSensitiveInput(s?.detail || '') }));
+        await exportAnnotationShareCard({ mode: 'single', title: maskSensitiveInput(displayQ), school: maskSensitiveInput(displaySchoolTag), lead: maskSensitiveInput(leadText), steps: safeSteps, row: primaryRow, filenameTag: maskSensitiveInput(`${displaySchoolTag || '全国'}-${topicLabel || '校规'}`) });
       } catch (err) { showToast(err?.message || '生成批注图失败', 'error'); }
     });
-    onClick('askCopyCiteBtn', async () => {
+    onClick('askCopyCiteBtn', () => {
       const md = formatAnswerCitationMarkdown({ query: displayQ, school: displaySchoolTag, topicLabel: topicLabel || primaryRow?.title || '', leadText, steps, evidenceList });
-      try { await navigator.clipboard.writeText(md); showToast('已复制带官网出处的 Markdown 摘要', 'success'); }
-      catch { showToast('复制失败，请手动选中复制', 'info'); }
+      copyTextWithToast(md, '已复制带官网出处的 Markdown 摘要', '复制失败，请手动选中复制', 'info');
     });
-    onClick('askCopyLinkBtn', async () => {
-      try { await navigator.clipboard.writeText(window.location.href); showToast('已复制回放链接', 'success'); }
-      catch { showToast('请直接复制浏览器地址栏链接', 'info'); }
-    });
+    onClick('askCopyLinkBtn', () => copyTextWithToast(window.location.href, '已复制回放链接', '请直接复制浏览器地址栏链接', 'info'));
     onClick('askRequeryLiveBtn', () => { if (typeof onRequery === 'function') onRequery(); });
     onClick('askSettleForumBtn', () => {
       bus.emit('navigate', {
-        view: 'forum', draftTitle: displayQ,
-        draftBody: (steps || []).map((s, i) => `${i + 1}. ${s.title}：${s.detail}`).join('\n') || leadText || '',
+        view: 'forum', draftTitle: maskSensitiveInput(displayQ),
+        draftBody: maskSensitiveInput((steps || []).map((s, i) => `${i + 1}. ${s.title}：${s.detail}`).join('\n') || leadText || ''),
         draftSchool: displaySchoolTag || appState.school || '',
         draftSchoolFromQuery: Boolean(displaySchoolTag && (fromQuerySchool || displaySchoolTag !== appState.school)),
         draftType: 'guide'
@@ -379,6 +432,7 @@ export function mountAskWorkspace(container) {
           ${choiceQs.map((q, idx) => `<div class="reverse-q-group"><div class="title-4">${needAskSchool ? idx + 2 : idx + 1}. ${esc(q.label)}</div><div class="reverse-choice-row">${q.options.map(opt => `<button type="button" class="choice-pill" data-rev-key="${esc(q.key)}" data-rev-val="${esc(opt)}">${esc(opt)}</button>`).join('')}</div></div>`).join('')}
           <div class="row-between pt-sm border-t"><span class="caption-5" id="revStatusHint">确认后立刻匹配该校公开原文</span> <button type="button" class="btn primary" id="revConfirmBtn">${iconSvg('arrow-right', 'sm')} 查本校规定</button> </div></section></div>`;
     getSchoolPickerList().then(schools => {
+      if (!container.isConnected) return;
       const dl = container.querySelector('#revSchoolDatalist');
       if (dl && schools.length) dl.innerHTML = schools.map(s => `<option value="${esc(s.school)}">${esc(s.city)}</option>`).join('');
     }).catch(() => {});
@@ -408,10 +462,15 @@ export function mountAskWorkspace(container) {
   async function fetchAiEnhancement(query, matchedRows, opts = {}) {
     const proxyUrl = window.WC_AI_PROXY_URL || '';
     const isLocalPreview = typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname);
-    if (!proxyUrl || isLocalPreview || navigator.onLine === false || !matchedRows.length) return { ok: false, skipped: true };
-    const basis = matchedRows.slice(0, 3).map(r => `[${r.school}·${r.effectiveGrade}级·${r.source_date || ''}] ${String(r.answer || '').slice(0, 320)}`).join('\n');
-    const safeQuery = window.WCCore?.maskPII ? window.WCCore.maskPII(query) : maskSensitiveInput(query);
+    const activeRows = (Array.isArray(matchedRows) ? matchedRows : []).filter(r => r && !r.superseded_by && String(r.effectiveGrade || r.grade || '').toUpperCase() !== 'D');
+    if (!proxyUrl || isLocalPreview || navigator.onLine === false || !activeRows.length) return { ok: false, skipped: true };
+    const maskText = (t) => (window.WCCore?.maskPII ? window.WCCore.maskPII(t) : maskSensitiveInput(t));
+    const basis = activeRows.slice(0, 3).map(r => `[${r.school}·${r.effectiveGrade || r.grade || 'B'}级·${r.source_date || ''}] ${maskText(String(r.answer || '').slice(0, 320))}`).join('\n');
+    const safeQuery = maskText(query);
+    const safeBg = maskText(`${opts.schoolOverride || appState.school || '全国高校'} ${opts.gradeContext || ''} ${opts.collegeContext || ''}`.trim());
+    abortActiveAi();
     const ctrl = new AbortController();
+    activeAiCtrl = ctrl;
     const timer = setTimeout(() => ctrl.abort(), 20000);
     try {
       const headers = { 'Content-Type': 'application/json' };
@@ -420,8 +479,8 @@ export function mountAskWorkspace(container) {
         method: 'POST', signal: ctrl.signal, headers,
         body: JSON.stringify({
           messages: [
-            { role: 'system', content: '你是 WisdomCampus 校园规定助手。只根据提供的高校公开原文给出克制、精准、分步的中文解答，不编造未核实数字，导语与第 1 步不要重复。输出纯 JSON：{"lead":"一句核心结论(<=55字)","steps":[{"title":"精确步骤标题","detail":"具体做法","grade":"A或B或C"}]}' },
-            { role: 'user', content: `学生背景：${opts.schoolOverride || appState.school || '全国高校'} ${opts.gradeContext || ''} ${opts.collegeContext || ''}\n问题：${safeQuery}\n站内依据：\n${basis}` }
+            { role: 'system', content: '你是 WisdomCampus 校园规定助手。只根据提供的高校公开原文给出克制、精准、分步的中文解答，不编造未核实数字与网址，导语与第 1 步不要重复。输出纯 JSON：{"lead":"一句核心结论(<=55字)","steps":[{"title":"精确步骤标题","detail":"具体做法","grade":"A或B或C"}]}' },
+            { role: 'user', content: `学生背景：${safeBg}\n问题：${safeQuery}\n站内依据：\n${basis}` }
           ],
           temperature: 0.2
         })
@@ -436,7 +495,7 @@ export function mountAskWorkspace(container) {
       return err?.name === 'AbortError'
         ? { ok: false, reason: 'timeout', message: 'AI 响应超时（已等待 20 秒），可点击重试；上方官网条款与证据链仍可正常核对。' }
         : { ok: false, reason: 'network', message: `AI 补答暂时不可用：${err?.message || '网络波动'}，可点击重试；上方官网条款仍可正常核对。` };
-    } finally { clearTimeout(timer); }
+    } finally { clearTimeout(timer); if (activeAiCtrl === ctrl) activeAiCtrl = null; }
   }
   const renderAiEnhanceBar = ({ status = 'hidden', message = '', onRetry = null } = {}) => {
     const bar = container.querySelector('#askAiEnhanceBar');
@@ -451,18 +510,38 @@ export function mountAskWorkspace(container) {
     bar.innerHTML = `<span class="caption-4">${esc(message || 'AI 补答暂时不可用')} 上方官网条款与 5 步证据链不受影响。</span> <button type="button" class="btn ghost sm" id="askAiRetryBtn">${iconSvg('sparkles', 'sm')} 重新生成 AI 补答</button>`;
     bar.querySelector('#askAiRetryBtn')?.addEventListener('click', () => { if (typeof onRetry === 'function') onRetry(); });
   };
+  const renderAmbiguousSchoolCard = (query, amb, topicRes) => {
+    setArchiveHash('');
+    const topicLabel = topicRes?.matched?.[0]?.label || '';
+    const cands = Array.isArray(amb?.candidates) ? amb.candidates : [];
+    container.innerHTML = `
+      <div class="wc-workspace-panel" id="askResultPanel" data-route="ambiguous-school"><section class="reverse-ask-card" id="askAmbiguousBox"><header class="row-between"><div class="meta-line"><span class="text-accent">${iconSvg('shield-check', 'sm')} <strong>防串校消歧确认</strong></span> <span>· 简称「${esc(amb?.alias || '')}」对应多所高校</span> </div><button type="button" class="btn quiet sm" id="askClearBtn">换个问题</button> </header><div><h3 class="heading-4">查「${esc(query)}」前，请先点选你要查询的高校</h3><p class="body-6 muted mt-xs">为了避免把外校规定套用到你所在的学校，系统已暂停默认匹配。选定高校后将立即精准核对${topicLabel ? `「${esc(topicLabel)}」` : ''}官网原文。</p></div><div class="reverse-choice-row" id="askAmbiguousPills">${cands.map(c => `<button type="button" class="choice-pill" data-amb-school="${esc(c)}">${esc(c)}</button>`).join('')}</div><div class="row-between pt-sm border-t"><span class="caption-5">也可跳过单校锁定，查看全国高校口径</span> <button type="button" class="btn ghost sm" id="askAmbNationalBtn">按全国多校查看</button> </div></section></div>`;
+    bindClearBtn();
+    container.querySelectorAll('[data-amb-school]').forEach(btn => btn.addEventListener('click', () => {
+      const picked = btn.getAttribute('data-amb-school') || '';
+      if (!picked) return;
+      const nextQ = amb?.alias ? query.replace(amb.alias, picked) : `${picked} ${query}`;
+      executeAnswer(nextQ, { skipReverse: true, skipAmbiguous: true, schoolOverride: picked, fromQuerySchool: true });
+    }));
+    onClick('askAmbNationalBtn', () => executeAnswer(query, { skipReverse: true, skipAmbiguous: true }));
+  };
   const executeAnswer = async (query, opts = {}) => {
     const cleanQ = String(query || '').trim();
     if (!cleanQ) return;
     lastQuestion = cleanQ;
     lastOpts = opts;
     const mySeq = ++activeRequestSeq;
+    abortActiveAi();
     const intent = classifyIntent(cleanQ);
     if (intent.id === 'crisis') { renderSafetyShield(cleanQ, intent); return; }
     if (intent.id === 'emotion') { renderEmotionCare(cleanQ, intent); return; }
     const schoolHit = detectSchools(cleanQ);
     const topicRes = detectTopics(schoolHit.strippedText || cleanQ);
-    if (schoolHit.isMultiSchool) { await renderMultiSchoolCompare(cleanQ, schoolHit.schools, topicRes); return; }
+    if (schoolHit.isMultiSchool) { await renderMultiSchoolCompare(cleanQ, schoolHit.schools, topicRes, mySeq); return; }
+    if (!opts.schoolOverride && !opts.skipAmbiguous && schoolHit.ambiguous?.length) {
+      renderAmbiguousSchoolCard(cleanQ, schoolHit.ambiguous[0], topicRes);
+      return;
+    }
     const fromQuerySchool = Boolean(schoolHit.singleSchool) || Boolean(opts.fromQuerySchool);
     const activeSchool = schoolHit.singleSchool || opts.schoolOverride || appState.school || '';
     const demoSnap = findDemoSnapshot(cleanQ, activeSchool);
@@ -477,12 +556,12 @@ export function mountAskWorkspace(container) {
       renderNetworkErrorCard({ query: displayQ, school: activeSchool, topicHint, reason: '当前浏览器离线，无法联网核对高校规定。你可以在「我的」查看已保存的历史记录。' });
       return;
     }
-    let slowTimer = null;
+    clearSlowTimer();
     if (!demoSnap) {
       container.innerHTML = `<div class="wc-workspace-panel" id="askLoadingPanel"><div class="ask-progress-banner" id="askProgressBanner" role="status" aria-live="polite"><span id="askProgressText">正在核对：<strong>${esc(activeSchool || '全国高校')}</strong> · ${esc(topicHint)}</span> <button type="button" class="btn quiet sm" id="askCancelLoadingBtn">换个问题</button> </div>${renderAnnotatedSkeleton('article')}</div>`;
-      onClick('askCancelLoadingBtn', () => { activeRequestSeq += 1; container.innerHTML = ''; lastQuestion = ''; bus.emit('search:focus'); });
+      onClick('askCancelLoadingBtn', () => { clearTimeout(slowTimer); activeRequestSeq += 1; abortActiveAi(); slowTimer = null; container.innerHTML = ''; lastQuestion = ''; bus.emit('search:focus'); });
       slowTimer = setTimeout(() => {
-        if (mySeq !== activeRequestSeq) return;
+        if (mySeq !== activeRequestSeq || !container.isConnected) return;
         const txtEl = container.querySelector('#askProgressText');
         if (txtEl) txtEl.innerHTML = `正在逐条比对 <strong>${esc(activeSchool || '全国高校')}</strong> · ${esc(topicHint)} 的官网公开原文…`;
       }, 8000);
@@ -497,26 +576,35 @@ export function mountAskWorkspace(container) {
       } else {
         matched = await searchHandbookAnswers(cleanQ, { school: activeSchool, topicNos: topicRes.topicNos.length ? topicRes.topicNos : null, unsupportedTopic: topicRes.unsupportedTopic, excludeGradeD: true, filters: appState.filters, limit: 8 });
       }
-      if (mySeq !== activeRequestSeq) { clearTimeout(slowTimer); return; }
+      if (mySeq !== activeRequestSeq || !container.isConnected) { clearSlowTimer(); return; }
+      matched = (Array.isArray(matched) ? matched : []).filter(r => r && !r.superseded_by && String(r.effectiveGrade || r.grade || '').toUpperCase() !== 'D');
       if (!matched.length && appState.dbStatus === 'offline') {
-        clearTimeout(slowTimer);
+        clearSlowTimer();
         renderNetworkErrorCard({ query: displayQ, school: activeSchool, topicHint, reason: appState.dbError || '网络连接中断，恢复网络后可重新核对。' });
         return;
       }
       if (!matched.length && !(scheduleHit && intent.id === 'time')) {
-        clearTimeout(slowTimer);
+        clearSlowTimer();
+        const hasActiveFilters = Object.values(appState.filters || {}).some(Boolean);
         import('../lib/supabase-extra.js').then(m => m.recordAnonymousQueryStat({ school: activeSchool || null, topicNo: topicRes.topicNos[0] || null, refused: true })).catch(() => {});
         const topicLabel = topicRes.unsupportedTopic?.label || topicRes.matched[0]?.label || '';
         const refusalBody = `已核查「${activeSchool || '全国高校'}」关于「${topicLabel || '当前问题'}」的公开规定，暂未找到可核验的官网原文。`;
-        saveArchiveRecord(displayQ, `未查到公开出处（${activeSchool || '全国范围'}）`, { school: activeSchool, refused: true, topicLabel, answer: { lead: refusalBody, steps: [] }, evidence: [], confidence: null, model: 'refusal-grounded' });
+        if (!hasActiveFilters) {
+          saveArchiveRecord(displayQ, `未查到公开出处（${activeSchool || '全国范围'}）`, { school: activeSchool, refused: true, topicLabel, answer: { lead: refusalBody, steps: [] }, evidence: [], confidence: null, model: 'refusal-grounded' });
+        }
         mountRefusalView({
-          query: displayQ, school: activeSchool, fromQuerySchool, topicLabel, isOffline: appState.dbStatus === 'offline', intentLabel: intent.label,
-          onRetryDb: async () => { await loadAllHandbookAnswers(true); executeAnswer(cleanQ, { ...opts, skipReverse: true }); }
+          query: displayQ, school: activeSchool, fromQuerySchool, topicLabel, isOffline: appState.dbStatus === 'offline', hasActiveFilters, intentLabel: intent.label,
+          onRetryDb: async () => { await loadAllHandbookAnswers(true).catch(() => {}); if (mySeq !== activeRequestSeq || !container.isConnected) return; executeAnswer(cleanQ, { ...opts, skipReverse: true }); },
+          onResetFilters: () => {
+            Object.keys(appState.filters || {}).forEach(k => { appState.filters[k] = false; });
+            bus.emit('filters:change', { ...appState.filters });
+            executeAnswer(cleanQ, { ...opts, skipReverse: true });
+          }
         });
         return;
       }
       if (!matched.length && scheduleHit && intent.id === 'time') {
-        clearTimeout(slowTimer);
+        clearSlowTimer();
         saveArchiveRecord(displayQ, `服务时间：${scheduleHit.name}`, {
           school: activeSchool, refused: false, topicLabel: scheduleHit.catLabel || '校园服务时间',
           answer: { lead: `${scheduleHit.name}：${scheduleHit.hours}（位置：${scheduleHit.location}）`, steps: [{ title: scheduleHit.is_demo ? '通用参考时间' : '本校实测时间', detail: scheduleHit.note || '', grade: 'C' }] },
@@ -529,8 +617,8 @@ export function mountAskWorkspace(container) {
       if (matched[0]) import('../lib/supabase-extra.js').then(m => m.recordQuestionHeat(matched[0].category)).catch(() => {});
       import('../lib/supabase-extra.js').then(m => m.recordAnonymousQueryStat({ school: activeSchool || matched[0]?.school || null, topicNo: matched[0]?.question_no || topicRes.topicNos[0] || null, refused: false })).catch(() => {});
       const groundedDraft = buildGroundedDraft(matched, { ...opts, schoolOverride: activeSchool });
-      clearTimeout(slowTimer);
-      if (mySeq !== activeRequestSeq) return;
+      clearSlowTimer();
+      if (mySeq !== activeRequestSeq || !container.isConnected) return;
       const primaryRow = matched[0];
       const displaySchoolTag = activeSchool || primaryRow.school || '';
       const topicLabel = topicRes.matched[0]?.label || primaryRow.title || '';
@@ -551,12 +639,15 @@ export function mountAskWorkspace(container) {
       renderArticleView(baseRenderPayload);
       const triggerAiEnhance = () => {
         renderAiEnhanceBar({ status: 'pending' });
-        fetchAiEnhancement(cleanQ, matched, { ...opts, schoolOverride: activeSchool }).then((aiRes) => {
+        fetchAiEnhancement(cleanQ, matched, { ...opts, schoolOverride: activeSchool }).then((rawAiRes) => {
           if (mySeq !== activeRequestSeq || !container.isConnected) return;
-          if (!aiRes || aiRes.skipped) { renderAiEnhanceBar({ status: 'hidden' }); return; }
+          if (!rawAiRes || rawAiRes.skipped) { renderAiEnhanceBar({ status: 'hidden' }); return; }
+          const aiRes = rawAiRes.ok
+            ? validateAiEnhancementAgainstEvidence(rawAiRes, matched, { activeSchool: activeSchool || primaryRow?.school || '' })
+            : rawAiRes;
           if (aiRes.ok) {
             if (!container.querySelector('#askResultPanel[data-route="answered"]')) return;
-            renderArticleView({ ...baseRenderPayload, leadText: aiRes.lead || groundedDraft.lead, steps: aiRes.steps || groundedDraft.steps, viaText: '依据本校官网公开原文 AI 提炼 · 已保存至本机历史' });
+            renderArticleView({ ...baseRenderPayload, leadText: aiRes.lead || groundedDraft.lead, steps: aiRes.steps || groundedDraft.steps, viaText: '依据本校官网公开原文 AI 提炼（已过防串校、链接与数值三重核验）· 已保存至本机历史' });
             renderAiEnhanceBar({ status: 'hidden' });
             return;
           }
@@ -568,8 +659,8 @@ export function mountAskWorkspace(container) {
       };
       triggerAiEnhance();
     } catch (err) {
-      clearTimeout(slowTimer);
-      if (mySeq !== activeRequestSeq) return;
+      clearSlowTimer();
+      if (mySeq !== activeRequestSeq || !container.isConnected) return;
       renderNetworkErrorCard({ query: displayQ, school: activeSchool, topicHint, reason: err?.message || '查询过程中遇到网络异常，请检查网络后重试。' });
     }
   };
@@ -582,8 +673,8 @@ export function mountAskWorkspace(container) {
   };
   const offFilters = bus.on('filters:change', () => {
     if (!container.isConnected || appState.view !== 'ask') return;
-    if (lastQuestion && container.querySelector('#askResultPanel[data-route="answered"]')) executeAnswer(lastQuestion, { ...lastOpts, skipReverse: true });
+    if (lastQuestion && container.querySelector('#askResultPanel[data-route="answered"], #askResultPanel[data-refusal="true"]')) executeAnswer(lastQuestion, { ...lastOpts, skipReverse: true });
   });
-  const destroy = () => { try { offFilters(); } catch {} activeRequestSeq += 1; lastQuestion = ''; };
+  const destroy = () => { try { offFilters(); } catch {} clearSlowTimer(); activeRequestSeq += 1; abortActiveAi(); lastQuestion = ''; };
   return { ask: executeAnswer, replayArchive, destroy };
 }

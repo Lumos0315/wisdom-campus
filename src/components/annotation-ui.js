@@ -4,6 +4,14 @@ const SUP_NUMS = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '�
 export function toSupNum(n) {
   return String(n).split('').map(ch => SUP_NUMS[Number(ch)] || ch).join('');
 }
+export function isSafeHttpUrl(url = '') {
+  const s = String(url || '').trim();
+  if (!/^https?:\/\//i.test(s)) return false;
+  try {
+    const u = new URL(s);
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch { return false; }
+}
 export function extractDomain(url = '') {
   try {
     return new URL(String(url || '').trim()).hostname.replace(/^www\./i, '');
@@ -38,13 +46,14 @@ export function describeSourceUnit(url, school = '') {
   return host;
 }
 export function describeSourceLink(row) {
-  if (!row?.source_url) return null;
+  const rawUrl = String(row?.source_url || '').trim();
+  if (!isSafeHttpUrl(rawUrl)) return null;
   const bare = Boolean(row.sourceIsBareHomepage);
   const grade = String(row.effectiveGrade || row.grade || '').toUpperCase();
   const lowTrust = grade === 'C' || grade === 'D';
   if (bare && lowTrust) {
     return {
-      href: row.source_url,
+      href: rawUrl,
       label: '暂无直达条款页 · 前往官网首页自查',
       short: '官网首页自查',
       title: '本条为经验/参考内容，仅提供学校官网首页入口，未定位到具体条款页'
@@ -52,13 +61,13 @@ export function describeSourceLink(row) {
   }
   if (bare) {
     return {
-      href: row.source_url,
+      href: rawUrl,
       label: '官网首页（未定位条款）',
       short: '官网首页',
       title: '该记录只给到学校官网首页，未定位到具体条款页，请在校内检索具体规定'
     };
   }
-  return { href: row.source_url, label: '官网原文', short: '官网原文', title: '打开官网原文' };
+  return { href: rawUrl, label: '官网原文', short: '官网原文', title: '打开官网原文' };
 }
 export function smartExcerpt(text = '', maxLen = 140) {
   const clean = String(text || '').replace(/\s+/g, ' ').trim();

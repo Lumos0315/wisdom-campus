@@ -114,7 +114,7 @@ export const TOPIC_RULES = [
   { id: 'dorm-infection', label: '宿舍传染病与隔离', nos: [130], keywords: ['传染病', '水痘', '肺结核', '诺如', '宿舍隔离', '甲流隔离'], excludes: [] },
   { id: 'canteen-foreign', label: '食堂异物与食品安全', nos: [133], keywords: ['食堂吃到异物', '食堂吃出', '饭菜异物', '食堂投诉', '食物中毒'], excludes: ['食堂几点', '开门', '关门'] },
   { id: 'campus-hospital', label: '校医院看病与医保报销', nos: [143, 144, 145], keywords: ['校医院', '看病', '医保报销', '大学生医保', '转诊单', '公费医疗', '异地就医', '医保备案'], excludes: ['体检'] },
-  { id: 'counseling', label: '心理中心预约与隐私', nos: [147, 161], keywords: ['心理中心', '心理咨询预约', '心理辅导', '心理咨询记入档案', '心理档案'], excludes: ['失眠', '好焦虑'] },
+  { id: 'counseling', label: '心理中心预约与隐私', nos: [147, 161], keywords: ['心理中心', '心理咨询', '心理咨询预约', '心理辅导', '心理咨询记入档案', '心理档案', '记入档案'], excludes: [] },
   { id: 'crisis-help', label: '危机热线', nos: [166], keywords: ['危机热线', '心理援助热线', '24小时求助热线'], excludes: [] },
   { id: 'anti-fraud', label: '电信诈骗', nos: [167], keywords: ['电信诈骗', '被骗钱', '刷单被骗', '反诈', '校园诈骗'], excludes: [] },
   { id: 'harassment', label: '尾随骚扰与维权', nos: [170, 171], keywords: ['尾随', '骚扰', '性骚扰', '性侵', '咸猪手', '跟踪报警'], excludes: [] },

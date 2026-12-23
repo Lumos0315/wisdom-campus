@@ -124,6 +124,9 @@ Deno.serve(async (req) => {
   const messages = Array.isArray(body && body.messages) ? body.messages : null;
   if (!messages || !messages.length) return json(400, { error: 'messages is required' }, origin);
   if (messages.length > 12) return json(400, { error: 'too many messages' }, origin);
+  if (!messages.every(m => m && typeof m === 'object' && !Array.isArray(m) && typeof m.role === 'string')) {
+    return json(400, { error: 'invalid messages items' }, origin);
+  }
 
   const hasImage = messages.some(m => Array.isArray(m.content) && m.content.some(p => p && p.type === 'image_url'));
   const textModels = ['glm-4-flash', 'glm-4-air', 'glm-4-plus'];
@@ -193,7 +196,7 @@ Deno.serve(async (req) => {
         origin
       );
     }
-    return json(502, { error: `upstream failed: ${error.message}` }, origin);
+    return json(502, { error: `upstream failed: ${(error && error.message) || String(error)}` }, origin);
   } finally {
     clearTimeout(abortTimer);
   }

@@ -6,12 +6,17 @@ import { fetchTopicSliceFast, getTimelineVersions } from '../lib/handbook-db.js'
 import { iconSvg } from '../lib/icons.js';
 import { getVerificationInfo, isCloudSyncEnabled, submitVerification } from '../lib/supabase-extra.js';
 import { describeSourceLink, describeSourceUnit, extractDomain, renderHighlightText, renderSeal, smartExcerpt } from './annotation-ui.js';
-import { showToast } from './feedback.js';
+import { copyTextWithToast, showToast } from './feedback.js';
 import { renderLifespanNote, renderTrafficLight } from './traffic-light.js';
 import { openCorrectionDialog } from './verify-crowd.js';
 let escHandler = null;
 let prevInspectorFocus = null;
+let inspectorOpenSeq = 0;
+let activePeerSearchTimer = 0;
 export function closeEvidenceInspector() {
+  inspectorOpenSeq += 1;
+  clearTimeout(activePeerSearchTimer);
+  activePeerSearchTimer = 0;
   const root = document.getElementById('wcInspectorRoot');
   if (root) root.innerHTML = '';
   document.body.style.overflow = '';
@@ -68,12 +73,14 @@ export function filterInspectorPeerRows(rows = [], keyword = '', excludeId = '')
 export async function openEvidenceInspector(row, opts = {}) {
   const root = document.getElementById('wcInspectorRoot');
   if (!root || !row) return;
+  const mySeq = ++inspectorOpenSeq;
+  clearTimeout(activePeerSearchTimer);
+  activePeerSearchTimer = 0;
   prevInspectorFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   let activeTab = opts.tab || 'detail';
   let compareRow = null;
   let peerRows = [];
   let peerKeyword = '';
-  let peerSearchTimer = 0;
   let timelineData = null;
   let timelineLoaded = false;
   document.body.style.overflow = 'hidden';
@@ -81,16 +88,20 @@ export async function openEvidenceInspector(row, opts = {}) {
   escHandler = (e) => { if (e.key === 'Escape') closeEvidenceInspector(); };
   window.addEventListener('keydown', escHandler);
   fetchTopicSliceFast(row.question_no).then(all => {
-    peerRows = all
-      .filter(r => r.school !== row.school)
+    if (mySeq !== inspectorOpenSeq) return;
+    peerRows = (Array.isArray(all) ? all : [])
+      .filter(r => r && r.school !== row.school)
       .sort((a, b) => (b.trustScore || 0) - (a.trustScore || 0));
     if (activeTab === 'spectrum') updateSpectrumSlots();
   }).catch(() => {});
   getTimelineVersions(row.question_no, row.school).then(res => {
+    if (mySeq !== inspectorOpenSeq) return;
     timelineData = res;
   }).catch(() => {
+    if (mySeq !== inspectorOpenSeq) return;
     timelineData = null;
   }).finally(() => {
+    if (mySeq !== inspectorOpenSeq) return;
     timelineLoaded = true;
     if (activeTab === 'history') renderBody();
   });
@@ -101,15 +112,19 @@ export async function openEvidenceInspector(row, opts = {}) {
       <div class="inspector-backdrop" id="wcInspectorBackdrop" role="dialog" aria-modal="true" aria-label="官网原文与核验详情"><aside class="inspector-drawer" id="wcInspectorDrawer"><header class="inspector-head"><div class="min-w-0"><div class="meta-line"><span class="badge">${esc(row.school || '通用目录')}</span>
                 <span class="grade-badge ${gradeBadge.cls}" title="${esc(gradeBadge.title)}">${esc(gradeBadge.text)}</span> </div><h2 class="title-1 truncate mt-xs">${esc(row.title)}</h2></div><button type="button" class="btn quiet icon-only" id="inspCloseBtn" aria-label="关闭原文抽屉">
               ${iconSvg('x', 'sm')}
-            </button> </header><nav class="inspector-tabs" role="tablist" aria-label="抽屉分区"><button type="button" class="inspector-tab-btn ${activeTab === 'detail' ? 'is-active' : ''}" data-insp-tab="detail">官网原文</button> <button type="button" class="inspector-tab-btn ${activeTab === 'spectrum' ? 'is-active' : ''}" data-insp-tab="spectrum">其他学校怎么规定</button>
-            <button type="button" class="inspector-tab-btn ${activeTab === 'history' ? 'is-active' : ''}" data-insp-tab="history">历年记录与纠错</button> </nav><div class="inspector-body" id="inspBodySlot"></div></aside></div>
+            </button> </header><nav class="inspector-tabs" role="tablist" aria-label="抽屉分区"><button type="button" role="tab" aria-selected="${activeTab === 'detail' ? 'true' : 'false'}" class="inspector-tab-btn ${activeTab === 'detail' ? 'is-active' : ''}" data-insp-tab="detail">官网原文</button> <button type="button" role="tab" aria-selected="${activeTab === 'spectrum' ? 'true' : 'false'}" class="inspector-tab-btn ${activeTab === 'spectrum' ? 'is-active' : ''}" data-insp-tab="spectrum">其他学校怎么规定</button>
+            <button type="button" role="tab" aria-selected="${activeTab === 'history' ? 'true' : 'false'}" class="inspector-tab-btn ${activeTab === 'history' ? 'is-active' : ''}" data-insp-tab="history">历年记录与纠错</button> </nav><div class="inspector-body" id="inspBodySlot"></div></aside></div>
     `;
     root.querySelector('#inspCloseBtn')?.addEventListener('click', closeEvidenceInspector);
     root.querySelector('#wcInspectorBackdrop')?.addEventListener('click', (e) => { if (e.target.id === 'wcInspectorBackdrop') closeEvidenceInspector(); });
     root.querySelectorAll('[data-insp-tab]').forEach(btn => {
       btn.addEventListener('click', () => {
         activeTab = btn.getAttribute('data-insp-tab');
-        root.querySelectorAll('[data-insp-tab]').forEach(b => b.classList.toggle('is-active', b === btn));
+        root.querySelectorAll('[data-insp-tab]').forEach(b => {
+          const on = b === btn;
+          b.classList.toggle('is-active', on);
+          b.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
         renderBody();
       });
     });
@@ -150,9 +165,11 @@ export async function openEvidenceInspector(row, opts = {}) {
         bus.emit('navigate', { view: 'discover', tab: 'radar', schoolA: row.school, schoolB: compareRow.school });
       });
       cmpSlot.querySelector('#inspCmpReportBtn')?.addEventListener('click', async () => {
-        const pair = [row.school, compareRow.school];
-        const { openResearchReportDialog } = await import('./research-report-modal.js');
-        openResearchReportDialog({ initialSchools: pair });
+        try {
+          const pair = [row.school, compareRow.school];
+          const { openResearchReportDialog } = await import('./research-report-modal.js');
+          openResearchReportDialog({ initialSchools: pair });
+        } catch { showToast('深度研报模块加载失败，请检查网络后重试', 'error'); }
       });
     } else {
       cmpSlot.innerHTML = '';
@@ -237,21 +254,21 @@ export async function openEvidenceInspector(row, opts = {}) {
         showToast(noteVal.trim() ? '批注已保存并同步收藏' : '已清空批注', 'success', 2200);
       });
       slot.querySelector('#inspActionKitBtn')?.addEventListener('click', async () => {
-        const { openActionKitDialog } = await import('./action-kit.js');
-        openActionKitDialog({
-          school: row.school || '',
-          topicLabel: row.title || '',
-          query: `${row.school || ''} ${row.title || ''}`.trim(),
-          leadText: row.answer || '',
-          row
-        });
-      });
-      slot.querySelector('#inspCopyBtn')?.addEventListener('click', async () => {
-        const citation = `[${row.school}·${row.title}] ${row.answer}${row.source_url ? `\n官网原文：${row.source_url}` : ''}`;
         try {
-          await navigator.clipboard.writeText(citation);
-          showToast('已复制带官网链接的引用', 'success');
-        } catch { showToast('复制失败，请手动复制', 'error'); }
+          const { openActionKitDialog } = await import('./action-kit.js');
+          openActionKitDialog({
+            school: row.school || '',
+            topicLabel: row.title || '',
+            query: `${row.school || ''} ${row.title || ''}`.trim(),
+            leadText: row.answer || '',
+            row
+          });
+        } catch { showToast('办事包模块加载失败，请检查网络后重试', 'error'); }
+      });
+      slot.querySelector('#inspCopyBtn')?.addEventListener('click', () => {
+        const safeUrl = /^https?:\/\//i.test(String(row.source_url || '').trim()) ? String(row.source_url).trim() : '';
+        const citation = `[${row.school}·${row.title}] ${row.answer}${safeUrl ? `\n官网原文：${safeUrl}` : ''}`;
+        copyTextWithToast(citation, '已复制带官网链接的引用', '复制失败，请手动复制');
       });
       slot.querySelector('#inspJumpDiffBtn')?.addEventListener('click', () => {
         closeEvidenceInspector();
@@ -288,8 +305,9 @@ export async function openEvidenceInspector(row, opts = {}) {
       `;
       const sInput = slot.querySelector('#inspPeerSearch');
       sInput?.addEventListener('input', () => {
-        clearTimeout(peerSearchTimer);
-        peerSearchTimer = setTimeout(() => {
+        clearTimeout(activePeerSearchTimer);
+        activePeerSearchTimer = setTimeout(() => {
+          if (mySeq !== inspectorOpenSeq) return;
           peerKeyword = sInput.value;
           updateSpectrumSlots();
         }, 120);

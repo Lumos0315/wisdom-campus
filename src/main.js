@@ -43,32 +43,39 @@ async function mountView({ view = 'ask', ...params }) {
   document.title = titleMap[view] || titleMap.ask;
   mainEl.innerHTML = '';
   bus.emit('view:changed', view);
-  if (view === 'ask') {
-    currentPageCleanup = renderHomePage(mainEl, params);
-  } else if (view === 'discover') {
-    const { renderDiscoverPage } = await import('./pages/discover.js');
+  try {
+    if (view === 'ask') {
+      currentPageCleanup = renderHomePage(mainEl, params);
+    } else if (view === 'discover') {
+      const { renderDiscoverPage } = await import('./pages/discover.js');
+      if (seq !== mountSeq) return;
+      currentPageCleanup = renderDiscoverPage(mainEl, params);
+    } else if (view === 'handbook') {
+      const { renderHandbookPage } = await import('./pages/handbook.js');
+      if (seq !== mountSeq) return;
+      currentPageCleanup = renderHandbookPage(mainEl, params);
+    } else if (view === 'forum' || view === 'plaza') {
+      const mod = await import('./pages/community-views.js');
+      if (seq !== mountSeq) return;
+      currentPageCleanup = (view === 'plaza' ? mod.renderPlazaPage : mod.renderForumPage)(mainEl, params);
+    } else if (view === 'timetable') {
+      const { renderTimetablePage } = await import('./pages/timetable.js');
+      if (seq !== mountSeq) return;
+      currentPageCleanup = renderTimetablePage(mainEl, params);
+    } else if (view === 'me') {
+      const { renderMePage } = await import('./pages/me.js');
+      if (seq !== mountSeq) return;
+      currentPageCleanup = renderMePage(mainEl, params);
+    } else {
+      const { renderNotFoundPage } = await import('./pages/not-found.js');
+      if (seq !== mountSeq) return;
+      renderNotFoundPage(mainEl);
+    }
+  } catch {
     if (seq !== mountSeq) return;
-    currentPageCleanup = renderDiscoverPage(mainEl, params);
-  } else if (view === 'handbook') {
-    const { renderHandbookPage } = await import('./pages/handbook.js');
-    if (seq !== mountSeq) return;
-    currentPageCleanup = renderHandbookPage(mainEl, params);
-  } else if (view === 'forum' || view === 'plaza') {
-    const mod = await import('./pages/community-views.js');
-    if (seq !== mountSeq) return;
-    currentPageCleanup = (view === 'plaza' ? mod.renderPlazaPage : mod.renderForumPage)(mainEl, params);
-  } else if (view === 'timetable') {
-    const { renderTimetablePage } = await import('./pages/timetable.js');
-    if (seq !== mountSeq) return;
-    currentPageCleanup = renderTimetablePage(mainEl, params);
-  } else if (view === 'me') {
-    const { renderMePage } = await import('./pages/me.js');
-    if (seq !== mountSeq) return;
-    currentPageCleanup = renderMePage(mainEl, params);
-  } else {
-    const { renderNotFoundPage } = await import('./pages/not-found.js');
-    if (seq !== mountSeq) return;
-    renderNotFoundPage(mainEl);
+    mainEl.innerHTML = `<div class="wc-page page-shell-pad"><div class="wc-container"><div class="wc-card stack-sm" role="alert"><h2 class="title-2">页面模块加载失败</h2><p class="body-6 muted">可能处于离线状态或网络波动，当前页面资源未能加载。你可以重试或返回首页使用已缓存内容。</p><div class="row-wrap"><button type="button" class="btn primary sm" id="wcViewRetryBtn">重新加载</button><button type="button" class="btn ghost sm" id="wcViewHomeBtn">返回首页</button></div></div></div></div>`;
+    mainEl.querySelector('#wcViewRetryBtn')?.addEventListener('click', () => mountView({ view, ...params }));
+    mainEl.querySelector('#wcViewHomeBtn')?.addEventListener('click', () => mountView({ view: 'ask' }));
   }
   scrollToTopInstant();
   requestAnimationFrame(() => { attachAllSegmentedIndicators(mainEl); refreshScrollTriggers(); });
@@ -144,7 +151,9 @@ function wireGlobalFooterAndShortcuts() {
   window.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
-      import('./components/command-palette.js').then(m => m.openCommandPalette()).catch(() => {});
+      import('./components/command-palette.js').then(m => m.openCommandPalette()).catch(() => {
+        showToast('快捷指令面板加载失败（可能处于离线状态）', 'error');
+      });
       return;
     }
     if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 't') {

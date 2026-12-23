@@ -150,6 +150,7 @@ export function renderHomePage(host, routeParams = {}) {
                       ${iconSvg('sparkles', 'sm')}
                       <strong>双校六维政策雷达</strong> <span class="engine-badge">365 校</span> </span> <span class="engine-tile-desc">任选两所高校，6 大高频校规并排 SVG 雷达体检与 Diff</span> </button> </div><div class="hero-sample-row" role="group" aria-label="60 秒实测路线"><button type="button" class="hero-sample-link is-accent-sample" id="tourStartTheaterBtn"><strong>▶ 60 秒剧场连播</strong></button><span class="meta-sep" aria-hidden="true">·</span><button type="button" class="hero-sample-link" id="tourRefusalBtn">① 测拒答（北冥大学）</button><span class="meta-sep" aria-hidden="true">·</span><button type="button" class="hero-sample-link" id="tourFactCheckBtn">② 现场打假（2000W 吹风机）</button><span class="meta-sep" aria-hidden="true">·</span><button type="button" class="hero-sample-link" id="tourSimBtn">③ 测转专业红线</button><span class="meta-sep" aria-hidden="true">·</span><button type="button" class="hero-sample-link" id="tourRadarBtn">④ 清华 vs 北大雷达</button><span class="meta-sep" aria-hidden="true">·</span><button type="button" class="hero-sample-link" id="tourPassportBtn">⑤ 一键校规护照</button></div><div class="offline-banner" id="heroOfflineBanner" hidden><div><strong class="title-4 text-danger">当前处于离线状态</strong> <div class="caption-4 mt-xs" id="heroOfflineMsg">断网时只展示已缓存的内容，不会编造学校规定。恢复网络后点击重试。</div></div>
                   <button type="button" class="btn primary sm" id="heroRetryDbBtn">重新连接</button> </div></div></div><div class="hero-right" id="heroDemoHost"></div></div><div id="askWorkspaceHost"></div></div></section><section class="wc-section reveal-block" aria-label="同题三校规定对照"><div class="wc-container" id="heroWorkbenchHost"></div></section>
+      <section class="wc-section reveal-block" aria-label="我的校园决策驾驶舱"><div class="wc-container" id="decisionCockpitHost"></div></section>
       <section class="wc-section reveal-block" aria-label="本科生校规护照体检"><div class="wc-container" id="campusPassportHost"></div></section>
       <section class="wc-section reveal-block" aria-label="按校园身份快速核对"><div class="wc-container" id="scenarioSectionHost"></div></section><section class="monument-stats reveal-block" aria-label="公开数据与覆盖范围"><div class="wc-container"><div class="wc-section-head"><div><span class="editorial-kicker"><span class="editorial-kicker-dot"></span>每一条都可核验</span>
               <h2 class="heading-2 mt-xs">数字每天自动更新，评测与来源全部公开</h2></div><div class="row-wrap"><a class="btn link caption-3" href="./eval/" target="_blank" rel="noopener">查看 120 题公开评测报告 ${iconSvg('arrow-up-right', 'sm')}</a> <span class="meta-sep" aria-hidden="true">·</span>
@@ -176,6 +177,39 @@ export function renderHomePage(host, routeParams = {}) {
   const cleanupWorkbench = mountHeroWorkbench(host.querySelector('#heroWorkbenchHost'));
   const cleanupMiniMap = mountMiniDotMap(host.querySelector('#homeMiniMapCanvas'));
   let homeDisposed = false;
+  let cleanupCockpit = null;
+  let cockpitLoaded = false;
+  let cockpitLoading = false;
+  let cockpitIo = null;
+  const cockpitHost = host.querySelector('#decisionCockpitHost');
+  const ensureCockpit = async () => {
+    if (homeDisposed || !cockpitHost || !cockpitHost.isConnected || cockpitLoaded || cockpitLoading) return;
+    cockpitLoading = true;
+    cockpitIo?.disconnect();
+    cockpitIo = null;
+    try {
+      const { mountDecisionCockpit } = await import('../components/decision-cockpit.js');
+      if (homeDisposed || !cockpitHost.isConnected) return;
+      cleanupCockpit = mountDecisionCockpit(cockpitHost);
+      cockpitLoaded = true;
+    } catch {} finally {
+      cockpitLoading = false;
+    }
+  };
+  if (cockpitHost) {
+    if (typeof IntersectionObserver !== 'undefined') {
+      cockpitIo = new IntersectionObserver((entries) => {
+        if (entries.some(e => e.isIntersecting)) ensureCockpit();
+      }, { rootMargin: '360px' });
+      cockpitIo.observe(cockpitHost);
+    } else {
+      ensureCockpit();
+    }
+  }
+  const offCockpitFocus = bus.on('cockpit:focus', () => {
+    ensureCockpit();
+    scrollToElement(cockpitHost, -72);
+  });
   let cleanupPassport = null;
   let passportLoaded = false;
   let passportLoading = false;
@@ -198,6 +232,8 @@ export function renderHomePage(host, routeParams = {}) {
         pendingPkOpts = null;
         bus.emit('passport:open-pk', nextPk);
       }
+    } catch {
+      pendingPkOpts = null;
     } finally {
       passportLoading = false;
     }
@@ -232,7 +268,7 @@ export function renderHomePage(host, routeParams = {}) {
       if (homeDisposed || !scenarioHost.isConnected) return;
       cleanupScenario = mountScenarioSection(scenarioHost);
       scenarioLoaded = true;
-    } finally {
+    } catch {} finally {
       scenarioLoading = false;
     }
   };
@@ -337,9 +373,9 @@ export function renderHomePage(host, routeParams = {}) {
       if (scopeLabel) scopeLabel.textContent = sch || (m.totalSchools ? `${m.totalSchools} 校` : '全部高校');
     });
   });
-  const openFactCheck = async (opts) => (await import('../components/factcheck-arena.js')).openFactCheckArenaDialog(opts);
-  const openSim = async (opts) => (await import('../components/policy-simulator.js')).openPolicySimulatorDialog(opts);
-  const openNotice = async (opts) => (await import('../components/notice-auditor.js')).openNoticeAuditorDialog(opts);
+  const openFactCheck = async (opts) => { try { return (await import('../components/factcheck-arena.js')).openFactCheckArenaDialog(opts); } catch { showToast('AI 幻觉照妖镜模块加载失败（可能处于离线状态）', 'error'); } };
+  const openSim = async (opts) => { try { return (await import('../components/policy-simulator.js')).openPolicySimulatorDialog(opts); } catch { showToast('资格决策沙盘模块加载失败（可能处于离线状态）', 'error'); } };
+  const openNotice = async (opts) => { try { return (await import('../components/notice-auditor.js')).openNoticeAuditorDialog(opts); } catch { showToast('群通知核验模块加载失败（可能处于离线状态）', 'error'); } };
   host.querySelector('#heroFactCheckBtn')?.addEventListener('click', () => openFactCheck({ initialSchool: appState.school || '湖南文理学院' }));
   host.querySelector('#heroSimulatorBtn')?.addEventListener('click', () => openSim({ initialSchool: appState.school || '湖南文理学院', initialScenario: 'transfer' }));
   host.querySelector('#heroNoticeAuditorBtn')?.addEventListener('click', () => openNotice({ initialSchool: appState.school || '' }));
@@ -396,7 +432,9 @@ export function renderHomePage(host, routeParams = {}) {
     const val = inputEl.value.trim();
     if (!val) { renderSuggestions([]); return; }
     suggestTimer = setTimeout(async () => {
+      if (homeDisposed) return;
       const items = await getSearchSuggestions(val);
+      if (homeDisposed || inputEl.value.trim() !== val) return;
       renderSuggestions(items);
     }, 90);
   });
@@ -445,27 +483,32 @@ export function renderHomePage(host, routeParams = {}) {
   voiceBtn.addEventListener('click', async () => {
     if (voiceHandle) { voiceHandle.stop(); voiceHandle = null; return; }
     showToast('正在听你说话…', 'info', 2500);
-    const { startVoiceInput } = await import('../lib/speech-ocr.js');
-    if (homeDisposed || !voiceBtn.isConnected) return;
-    voiceHandle = startVoiceInput({
-      onInterim: (txt) => { inputEl.value = txt; },
-      onResult: (txt) => {
-        inputEl.value = txt;
-        voiceHandle = null;
-        if (txt.trim()) runAsk(txt.trim());
-      },
-      onError: (msg) => { voiceHandle = null; showToast(msg, 'error'); },
-      onEnd: () => { voiceHandle = null; }
-    });
+    try {
+      const { startVoiceInput } = await import('../lib/speech-ocr.js');
+      if (homeDisposed || !voiceBtn.isConnected) return;
+      voiceHandle = startVoiceInput({
+        onInterim: (txt) => { inputEl.value = txt; },
+        onResult: (txt) => {
+          inputEl.value = txt;
+          voiceHandle = null;
+          if (txt.trim()) runAsk(txt.trim());
+        },
+        onError: (msg) => { voiceHandle = null; showToast(msg, 'error'); },
+        onEnd: () => { voiceHandle = null; }
+      });
+    } catch { showToast('语音输入模块加载失败（可能处于离线状态）', 'error'); }
   });
   const launchPhotoOcr = async (file) => {
     if (!file || !String(file.type || '').startsWith('image/')) return;
-    const { openPhotoOcrDialog } = await import('../components/photo-ocr-modal.js');
-    openPhotoOcrDialog(file, {
-      onAsk: (q) => runAsk(q),
-      onNoticeAudit: (txt) => openNotice({ initialSchool: appState.school || '', initialText: txt }),
-      onFactCheck: (txt) => openFactCheck({ initialSchool: appState.school || '', initialText: txt })
-    });
+    try {
+      const { openPhotoOcrDialog } = await import('../components/photo-ocr-modal.js');
+      if (homeDisposed) return;
+      openPhotoOcrDialog(file, {
+        onAsk: (q) => runAsk(q),
+        onNoticeAudit: (txt) => openNotice({ initialSchool: appState.school || '', initialText: txt }),
+        onFactCheck: (txt) => openFactCheck({ initialSchool: appState.school || '', initialText: txt })
+      });
+    } catch { showToast('拍照识图模块加载失败（可能处于离线状态）', 'error'); }
   };
   host.querySelector('#heroPhotoBtn').addEventListener('click', () => {
     const picker = document.createElement('input');
@@ -507,6 +550,7 @@ export function renderHomePage(host, routeParams = {}) {
   observeReveals(host);
   if (routeParams.archiveId) {
     setTimeout(() => {
+      if (homeDisposed) return;
       const ok = workspace.replayArchive(routeParams.archiveId);
       if (ok) {
         const rec = window.WCLiving?.getProblemById ? window.WCLiving.getProblemById(routeParams.archiveId) : null;
@@ -515,11 +559,14 @@ export function renderHomePage(host, routeParams = {}) {
       } else { showToast('未在本机记录中找到该历史回答', 'info', 3500); }
     }, 40);
   } else if (routeParams.q) {
-    setTimeout(() => workspace.ask(routeParams.q), 40);
+    setTimeout(() => { if (!homeDisposed) workspace.ask(routeParams.q); }, 40);
   }
   return () => {
     homeDisposed = true;
+    clearTimeout(suggestTimer);
+    if (voiceHandle) { try { voiceHandle.stop(); } catch {} voiceHandle = null; }
     statsIo?.disconnect();
+    cockpitIo?.disconnect();
     passportIo?.disconnect();
     scenarioIo?.disconnect();
     narrowMq?.removeEventListener?.('change', syncSearchPlaceholder);
@@ -530,10 +577,12 @@ export function renderHomePage(host, routeParams = {}) {
     offSchool();
     offFocus();
     offTriggerAsk();
+    offCockpitFocus();
     offPassportPk();
     cleanupDemo();
     cleanupWorkbench();
     cleanupMiniMap();
+    cleanupCockpit?.();
     cleanupPassport?.();
     cleanupScenario?.();
   };

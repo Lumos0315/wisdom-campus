@@ -8,12 +8,26 @@ export function mountHeatmap(container) {
   if (!container) return () => {};
   let chart = null;
   let disposed = false;
+  let drawSeq = 0;
   const draw = async () => {
     if (disposed || !container.isConnected) return;
-    const echarts = await getEchartsLite();
-    const sessionHeat = getSessionHeatMap();
-    const matrix = await getRealYearCategoryHeatmap(sessionHeat);
-    if (disposed || !container.isConnected) return;
+    const seq = ++drawSeq;
+    let echarts;
+    let matrix;
+    try {
+      echarts = await getEchartsLite();
+      const sessionHeat = getSessionHeatMap();
+      matrix = await getRealYearCategoryHeatmap(sessionHeat);
+    } catch {
+      if (disposed || seq !== drawSeq || !container.isConnected) return;
+      container.innerHTML = renderEmptyState({
+        icon: 'flame',
+        title: '热力图模块加载失败',
+        desc: '当前网络不稳定，恢复连接后重新进入即可查看各年份分类覆盖密度。'
+      });
+      return;
+    }
+    if (disposed || seq !== drawSeq || !container.isConnected) return;
     const isLight = appState.theme !== 'dark';
     if (!container.querySelector('#wcHeatmapCanvas')) {
       container.innerHTML = `
@@ -100,6 +114,7 @@ export function mountHeatmap(container) {
   const offHeat = bus.on('heat:updated', draw);
   return () => {
     disposed = true;
+    drawSeq += 1;
     window.removeEventListener('resize', onResize);
     offTheme();
     offHeat();

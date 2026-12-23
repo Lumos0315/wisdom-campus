@@ -1,18 +1,19 @@
 import { smartExcerpt } from '../components/annotation-ui.js';
-import { openConfirmDialog, openSheetDialog, showToast, withBusyButton } from '../components/feedback.js';
-import { openEvidenceInspector } from '../components/inspector-drawer.js';
+import { copyTextWithToast, openConfirmDialog, openSheetDialog, showToast, withBusyButton } from '../components/feedback.js';
+import { openEvidenceInspector } from '../components/inspector-opener.js';
 import { renderArchiveRowHtml, renderDialogFooterHtml, renderFormFieldHtml, renderPageHeaderHtml, renderShortcutTileHtml, renderStatStripHtml } from '../components/page-ui.js';
-import { openSchoolSwitcherDialog } from '../components/school-switcher.js';
+import { openSchoolSwitcherDialog } from '../components/school-switcher-opener.js';
 import { filterBookmarks, formatBookmarksMarkdown, listBookmarks, removeBookmark, updateBookmarkNote } from '../lib/bookmarks.js';
 import { appState, bus, esc } from '../lib/bus.js';
-import { downloadBlobFile, extractDomain, formatDateTime, readLS, sanitizeFilename, writeLS } from '../lib/format-utils.js';
+import { downloadBlobFile, extractDomain, formatDateTime, readLS, sanitizeFilename, writeLS, writeLSString } from '../lib/format-utils.js';
 import { iconSvg } from '../lib/icons.js';
 import { applyThemePreference, getThemePreference } from '../lib/master-ux.js';
-import { getNativeInfo } from '../lib/native-bridge.js';
-import { buildWorkspaceBackupBundle, parseWorkspaceBackupBundle, restoreWorkspaceBackupBundle } from '../lib/workspace-backup.js';
+import { getNativeInfo, tryNativePrintHtml } from '../lib/native-bridge.js';
+import { buildWorkspaceBackupBundle, formatWorkspaceBackupPrintHtml, formatWorkspaceBackupSummaryMarkdown, parseWorkspaceBackupBundle, restoreWorkspaceBackupBundle, summarizeWorkspaceBackupDiff } from '../lib/workspace-backup.js';
 import { clearAuthSession, fetchMyRoles, isSuperAdminEmail, listPendingClaims, reviewSchoolClaim, roleLabel, submitSchoolClaim } from '../lib/roles.js';
 import { getSupabaseAnonKey, getSupabaseUrl } from '../lib/supabase-config.js';
 import { getCurrentActor, getMyVerificationCount, listAmbassadors, listCorrections } from '../lib/supabase-extra.js';
+import { maskSensitiveInput } from '../lib/text-signals.js';
 export function filterArchiveItems(archive = [], keyword = '') {
   const list = Array.isArray(archive) ? archive : [];
   const kw = String(keyword || '').trim().toLowerCase();
@@ -20,7 +21,10 @@ export function filterArchiveItems(archive = [], keyword = '') {
   return list.filter(item => `${item?.q || ''} ${item?.school || ''}`.toLowerCase().includes(kw));
 }
 const ME_SHORTCUTS = [
-  { id: 'meGoPassport', title: '我的本科生校规护照', desc: '8 维并发体检本校红线、官网直达率，并支持双校 8 维 PK 导出海报', icon: 'shield-check' },
+  { id: 'meGoGradAudit', title: '毕业与保研资格全景预警中心', desc: '输入成绩档案 0ms 扫描学位/挂科/四六级/体测/保研/论文 6 维官网红线，支持三校同步压测与打印 PDF', icon: 'graduation-cap' },
+  { id: 'meGoScholarship', title: '奖助学金与勤工助学全额测算器', desc: '自动识别国奖/国励志互斥并取优，算出最高合规可叠加年度资助额并导出 .ics 与 A4 方案', icon: 'trophy' },
+  { id: 'meGoAppeal', title: '校园权益申诉与维权证据链工作台', desc: '覆盖挂科复核、违纪听证、评奖异议与宿舍退费，自动算教育部令第 41 号倒计时并出脱敏申诉卷宗', icon: 'shield-check' },
+  { id: 'meGoPassport', title: '我的本科生校规护照', desc: '8 维并发体检本校红线、官网直达率，并支持双校 8 维 PK 导出海报', icon: 'sparkles' },
   { id: 'meGoTheater', title: '60 秒沉浸式实测剧场', desc: '一键连播 4 幕真库实测：诚实拒答、照妖镜打假、双校 PK 与决策沙盘', icon: 'sparkles' },
   { id: 'meGoTimetable', title: '智能课表（含截图导入）', desc: '支持任意周次组合、今日高亮与 AI 课表截图识别，默认仅存内存', icon: 'calendar' },
   { id: 'meGoCalendar', title: '本校学年政策日历 (.ics)', desc: '覆盖 12 个月的关键政策死线自动抽日期，一键导出手机日历提前 3 天提醒', icon: 'bell' },
@@ -29,15 +33,22 @@ const ME_SHORTCUTS = [
 export function formatArchiveMarkdown(archive = [], defaultSchool = '') {
   const list = Array.isArray(archive) ? archive : [];
   if (!list.length) return '# WisdomCampus 个人校规批注合集\n\n暂无本机保存的历史回答。';
-  const lines = [`# WisdomCampus 个人校规批注合集${defaultSchool ? ` · ${defaultSchool}` : ''}`, `> 共 ${list.length} 条记录 · 导出日期 ${new Date().toISOString().slice(0, 10)}（所有出处均附原始官网链接）`, ''];
+  const safeDefaultSchool = maskSensitiveInput(String(defaultSchool || '').trim());
+  const lines = [`# WisdomCampus 个人校规批注合集${safeDefaultSchool ? ` · ${safeDefaultSchool}` : ''}`, `> 共 ${list.length} 条记录 · 导出日期 ${new Date().toISOString().slice(0, 10)}（所有出处均附原始官网链接，隐私信息已自动脱敏）`, ''];
   list.forEach((item, idx) => {
     const ans = item?.answer && typeof item.answer === 'object' ? item.answer : { lead: String(item?.answer || item?.summary || '') };
     const when = formatDateTime(item?.updatedAt || item?.createdAt);
-    lines.push(`## ${idx + 1}. ${item?.q || '未命名问题'}`);
-    lines.push(`- 学校：${item?.school || '未指定'} ｜ 时间：${when || '未知'}${item?.refused ? ' ｜ 状态：诚实拒答（未查到公开出处）' : ''}`);
-    if (ans.lead) lines.push('', ans.lead);
-    (Array.isArray(item?.evidence) ? item.evidence : []).slice(0, 3).forEach(ev => {
-      lines.push(`- 依据：${ev.school || ''}《${ev.title || '公开条文'}》${ev.source_url ? ` (${ev.source_url})` : ''}`);
+    const safeQ = maskSensitiveInput(String(item?.q || '未命名问题'));
+    const safeSchool = maskSensitiveInput(String(item?.school || '').trim()) || '未指定';
+    const safeLead = ans.lead ? maskSensitiveInput(String(ans.lead)) : '';
+    lines.push(`## ${idx + 1}. ${safeQ}`);
+    lines.push(`- 学校：${safeSchool} ｜ 时间：${when || '未知'}${item?.refused ? ' ｜ 状态：诚实拒答（未查到公开出处）' : ''}`);
+    if (safeLead) lines.push('', safeLead);
+    (Array.isArray(item?.evidence) ? item.evidence : []).filter(ev => ev && !ev.superseded_by && String(ev.effectiveGrade || ev.grade || '').toUpperCase() !== 'D').slice(0, 3).forEach(ev => {
+      const safeUrl = (ev?.source_url && /^https?:\/\//i.test(String(ev.source_url).trim())) ? String(ev.source_url).trim() : '';
+      const safeEvSchool = maskSensitiveInput(String(ev.school || ''));
+      const safeEvTitle = maskSensitiveInput(String(ev.title || '公开条文'));
+      lines.push(`- 依据：${safeEvSchool}《${safeEvTitle}》${safeUrl ? ` (${safeUrl})` : ''}`);
     });
     lines.push('');
   });
@@ -58,12 +69,12 @@ function persistAuthSession(data, { email, nickname, mode }) {
     verified: true,
     boundAt: Date.now()
   });
-  if (nickname) try { localStorage.setItem('wc-v8-guest-nick', nickname); } catch {}
+  if (nickname) writeLSString('wc-v8-guest-nick', nickname);
 }
 export function renderMePage(host) {
   const openArchiveSnapshotDialog = (item) => {
     const ans = item.answer && typeof item.answer === 'object' ? item.answer : { lead: String(item.answer || ''), steps: [] };
-    const evList = Array.isArray(item.evidence) ? item.evidence : [];
+    const evList = (Array.isArray(item.evidence) ? item.evidence : []).filter(ev => ev && !ev.superseded_by && String(ev.effectiveGrade || ev.grade || '').toUpperCase() !== 'D');
     const when = formatDateTime(item.updatedAt || item.createdAt);
     openSheetDialog({
       id: 'wcArchiveSnapDlg',
@@ -84,7 +95,7 @@ export function renderMePage(host) {
             <div class="stack-xs pt-sm border-t"><strong class="title-4">当时命中的出处（${evList.length} 条）</strong>
               ${evList.map(ev => `
                 <div class="surface-paper stack-xs"><div class="row-between"><strong class="caption-3 text-primary">${esc(ev.school)} · ${esc(ev.title)}</strong> <span class="caption-5 mono">${esc(ev.source_date || '')}</span> </div><p class="caption-3">${esc(smartExcerpt(ev.answer, 150))}</p>
-                  ${ev.source_url ? `<a class="btn link caption-4" href="${esc(ev.source_url)}" target="_blank" rel="noopener noreferrer">${esc(ev.source_url)}</a>` : ''}
+                  ${(ev.source_url && /^https?:\/\//i.test(String(ev.source_url).trim())) ? `<a class="btn link caption-4" href="${esc(String(ev.source_url).trim())}" target="_blank" rel="noopener noreferrer">${esc(String(ev.source_url).trim())}</a>` : ''}
                 </div>
               `).join('')}
             </div>
@@ -99,8 +110,11 @@ export function renderMePage(host) {
       onMount(dlg) {
         dlg.querySelector('#snapActionKitBtn')?.addEventListener('click', async () => {
           dlg.close();
-          const { openActionKitDialog } = await import('../components/action-kit.js');
-          openActionKitDialog({ school: item.school || evList[0].school || '', topicLabel: evList[0].title || item.q, query: item.q, leadText: ans.lead || evList[0].answer || '', steps: ans.steps || [], row: evList[0] });
+          try {
+            const { openActionKitDialog } = await import('../components/action-kit.js');
+            if (!host.isConnected) return;
+            openActionKitDialog({ school: item.school || evList[0].school || '', topicLabel: evList[0].title || item.q, query: item.q, leadText: ans.lead || evList[0].answer || '', steps: ans.steps || [], row: evList[0] });
+          } catch { showToast('办事包模块加载失败，请检查网络后重试', 'error'); }
         });
         dlg.querySelector('#snapOpenRouteBtn')?.addEventListener('click', () => { dlg.close(); bus.emit('navigate', { view: 'ask', archiveId: item.id }); });
         dlg.querySelector('#snapReaskBtn')?.addEventListener('click', () => { dlg.close(); bus.emit('navigate', { view: 'ask', q: item.q }); });
@@ -193,8 +207,8 @@ export function renderMePage(host) {
               ` : `<p class="body-6 muted">还没有历史记录。去首页查一条校规，回答会自动保存在这里。</p>`}
               <div class="row-wrap pt-sm border-t">${archive.length ? `<button type="button" class="btn ghost sm" id="meExportMdBtn">${iconSvg('download', 'xs')} 导出批注 .md</button>` : ''}<button type="button" class="btn ghost sm" id="meExportArchiveBtn">导出 JSON 备份</button> <button type="button" class="btn ghost sm" id="meImportArchiveBtn">导入备份</button>
                 ${archive.length ? `<button type="button" class="btn quiet sm text-danger" id="meClearArchive">清空全部</button>` : ''}
-              </div></section><section class="wc-card stack-md"><div class="stack-xs"><h2 class="heading-5">外观与偏好设置</h2><p class="caption-4">默认跟随你的系统深浅色设置，也可以手动固定暖纸亮色或暗色。</p></div><div class="seg" role="radiogroup" aria-label="界面外观" id="meThemeSeg"><button type="button" class="${themePref === 'system' ? 'on' : ''}" data-theme-pref="system">跟随系统</button>
-                <button type="button" class="${themePref === 'light' ? 'on' : ''}" data-theme-pref="light">暖纸亮色</button> <button type="button" class="${themePref === 'dark' ? 'on' : ''}" data-theme-pref="dark">暖墨暗色</button> </div><div class="stack-xs pt-sm border-t"><strong class="title-4">公开账本与评测</strong>
+              </div></section><section class="wc-card stack-md"><div class="stack-xs"><h2 class="heading-5">外观与偏好设置</h2><p class="caption-4">默认跟随你的系统深浅色设置，也可以手动固定暖纸亮色或暗色。</p></div><div class="seg" role="radiogroup" aria-label="界面外观" id="meThemeSeg"><button type="button" role="radio" aria-checked="${themePref === 'system' ? 'true' : 'false'}" class="${themePref === 'system' ? 'on' : ''}" data-theme-pref="system">跟随系统</button>
+                <button type="button" role="radio" aria-checked="${themePref === 'light' ? 'true' : 'false'}" class="${themePref === 'light' ? 'on' : ''}" data-theme-pref="light">暖纸亮色</button> <button type="button" role="radio" aria-checked="${themePref === 'dark' ? 'true' : 'false'}" class="${themePref === 'dark' ? 'on' : ''}" data-theme-pref="dark">暖墨暗色</button> </div><div class="stack-xs pt-sm border-t"><strong class="title-4">公开账本与评测</strong>
                 <p class="caption-4">随时核对我们存了哪些数据、绝不存哪些数据，以及回答准确率的原始测试集。</p><div class="row-wrap mt-xs"><a class="btn ghost sm" href="./transparency/" target="_blank" rel="noopener">公开透明账本 ${iconSvg('arrow-up-right', 'sm')}</a> <a class="btn ghost sm" href="./eval/" target="_blank" rel="noopener">回答评测报告 ${iconSvg('arrow-up-right', 'sm')}</a> </div></div>
             </section></div>${(() => {
               const bPreview = buildWorkspaceBackupBundle();
@@ -202,10 +216,12 @@ export function renderMePage(host) {
                 <div class="row-between">
                   <div>
                     <h2 class="heading-5">${iconSvg('layers', 'sm')} 全站本机数据一键打包与跨设备恢复</h2>
-                    <p class="caption-4 mt-xs">聚合本机收藏批注（<strong>${bPreview.counts.bookmarks}</strong>）、AI 工具历史（<strong>${bPreview.counts.toolHistory}</strong>）、课表（<strong>${bPreview.counts.timetable}</strong>）与历史回答（<strong>${bPreview.counts.archive}</strong>），全程仅在本地读写且自动脱敏，换设备或换浏览器可一键无缝恢复。</p>
+                    <p class="caption-4 mt-xs">聚合本机收藏批注（<strong>${bPreview.counts.bookmarks}</strong>）、引擎档案（<strong>${bPreview.counts.profiles || 0}</strong>）、AI 工具历史（<strong>${bPreview.counts.toolHistory}</strong>）、课表（<strong>${bPreview.counts.timetable}</strong>）与历史回答（<strong>${bPreview.counts.archive}</strong>），全程仅在本地读写且自动脱敏，换设备或换浏览器可一键无缝恢复。</p>
                   </div>
                   <div class="row-wrap me-backup-actions">
                     <button type="button" class="btn primary sm" id="meExportWorkspaceBtn">${iconSvg('download', 'xs')} 一键打包全部本机数据 .json</button>
+                    <button type="button" class="btn ghost sm" id="meCopyWorkspaceSummaryBtn">${iconSvg('file-text', 'xs')} 复制工作台概览 .md</button>
+                    <button type="button" class="btn ghost sm" id="mePrintWorkspaceBtn">${iconSvg('file-text', 'xs')} 打印工作台档案</button>
                     <button type="button" class="btn ghost sm" id="meImportWorkspaceBtn">从打包文件恢复</button>
                   </div>
                 </div>
@@ -249,19 +265,39 @@ export function renderMePage(host) {
             })()}<div id="meIdentitySlot"></div></div></div>
     `;
     const onClick = (id, fn) => host.querySelector(`#${id}`)?.addEventListener('click', fn);
+    const loadModalSafe = async (loader, label) => {
+      try { await loader(); } catch { showToast(`${label}加载失败，请检查网络后重试`, 'error'); }
+    };
+    onClick('meGoGradAudit', () => loadModalSafe(async () => {
+      const { openGraduationAuditDialog } = await import('../components/graduation-audit-modal.js');
+      if (!host.isConnected) return;
+      openGraduationAuditDialog();
+    }, '毕业与保研预警中心'));
+    onClick('meGoScholarship', () => loadModalSafe(async () => {
+      const { openScholarshipAidDialog } = await import('../components/scholarship-aid-modal.js');
+      if (!host.isConnected) return;
+      openScholarshipAidDialog();
+    }, '奖助学金测算器'));
+    onClick('meGoAppeal', () => loadModalSafe(async () => {
+      const { openCampusAppealDialog } = await import('../components/campus-appeal-modal.js');
+      if (!host.isConnected) return;
+      openCampusAppealDialog();
+    }, '权益申诉工作台'));
     onClick('meGoPassport', () => { bus.emit('navigate', { view: 'ask' }); setTimeout(() => document.getElementById('campusPassportHost')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120); });
     onClick('meGoTheater', () => bus.emit('showcase:start', { step: 0 }));
     onClick('meGoTimetable', () => bus.emit('navigate', { view: 'timetable' }));
-    onClick('meGoCalendar', async () => {
+    onClick('meGoCalendar', () => loadModalSafe(async () => {
       const { openPolicyCalendarDialog } = await import('../components/policy-calendar-modal.js');
+      if (!host.isConnected) return;
       openPolicyCalendarDialog();
-    });
-    onClick('mePwaInstallBtn', async () => {
+    }, '学年政策日历'));
+    onClick('mePwaInstallBtn', () => loadModalSafe(async () => {
       const { promptPwaInstall } = await import('../lib/pwa-register.js');
       const res = await promptPwaInstall();
+      if (!host.isConnected) return;
       if (res.outcome === 'accepted') showToast('正在安装 WisdomCampus 到桌面…', 'success', 2500);
       render();
-    });
+    }, '桌面应用安装'));
     onClick('meGoHandbook', () => bus.emit('navigate', { view: 'handbook' }));
     onClick('meSwitchSchool', () => openSchoolSwitcherDialog(() => render()));
     onClick('meBindEmailBtn', () => openEmailAuthDialog(render));
@@ -272,8 +308,20 @@ export function renderMePage(host) {
     });
     host.querySelector('#meBookmarkFilter')?.addEventListener('input', (e) => {
       bookmarkKw = e.target.value;
-      const shownIds = new Set(filterBookmarks(bookmarks, bookmarkKw).map(x => String(x.id)));
+      const matched = filterBookmarks(bookmarks, bookmarkKw);
+      const shownIds = new Set(matched.map(x => String(x.id)));
       host.querySelectorAll('[data-bm-card]').forEach(el => { el.style.display = shownIds.has(el.getAttribute('data-bm-card')) ? '' : 'none'; });
+      const listEl = host.querySelector('#meBookmarksList');
+      let emptyEl = host.querySelector('#meBmFilterEmpty');
+      if (!matched.length && listEl) {
+        if (!emptyEl) {
+          emptyEl = Object.assign(document.createElement('p'), { id: 'meBmFilterEmpty', className: 'body-6 muted', textContent: '没有匹配的收藏校规，换个关键词试试。' });
+          listEl.appendChild(emptyEl);
+        }
+        emptyEl.hidden = false;
+      } else if (emptyEl) {
+        emptyEl.hidden = true;
+      }
     });
     host.querySelectorAll('[data-bm-inspect]').forEach(btn => btn.addEventListener('click', () => {
       const bm = bookmarks.find(x => String(x.id) === btn.getAttribute('data-bm-inspect'));
@@ -283,25 +331,42 @@ export function renderMePage(host) {
       const bm = bookmarks.find(x => String(x.id) === btn.getAttribute('data-bm-edit'));
       if (bm) openBookmarkNoteDialog(bm);
     }));
-    host.querySelectorAll('[data-bm-kit]').forEach(btn => btn.addEventListener('click', async () => {
+    host.querySelectorAll('[data-bm-kit]').forEach(btn => btn.addEventListener('click', () => loadModalSafe(async () => {
       const bm = bookmarks.find(x => String(x.id) === btn.getAttribute('data-bm-kit'));
       if (!bm) return;
       const { openActionKitDialog } = await import('../components/action-kit.js');
+      if (!host.isConnected) return;
       openActionKitDialog({ school: bm.school || '', topicLabel: bm.title || '', query: `${bm.school || ''} ${bm.title || ''}`.trim(), leadText: bm.answer || '', row: bm });
-    }));
+    }, '办事包模块')));
     host.querySelectorAll('[data-bm-del]').forEach(btn => btn.addEventListener('click', () => {
       removeBookmark(btn.getAttribute('data-bm-del'));
       showToast('已从批注笔记本移除', 'info', 2000);
       render();
     }));
+    const bindArchiveRowActions = (rootEl) => {
+      rootEl?.querySelectorAll('[data-view-snap]').forEach(btn => btn.addEventListener('click', () => {
+        const hit = archive.find(x => String(x.id) === btn.getAttribute('data-view-snap'));
+        if (hit) openArchiveSnapshotDialog(hit);
+      }));
+      rootEl?.querySelectorAll('[data-reask]').forEach(btn => btn.addEventListener('click', () => bus.emit('navigate', { view: 'ask', q: btn.getAttribute('data-reask') })));
+    };
     host.querySelector('#meArchiveFilter')?.addEventListener('input', (e) => {
-      const shownIds = new Set(filterArchiveItems(archive.slice(0, 30), e.target.value).map(x => `${x.q || ''} ${x.school || ''}`.toLowerCase()));
-      host.querySelectorAll('[data-arch-row]').forEach(row => { row.style.display = shownIds.has(row.getAttribute('data-arch-row')) ? '' : 'none'; });
+      const listEl = host.querySelector('#meArchiveList');
+      if (!listEl) return;
+      const matched = filterArchiveItems(archive, e.target.value).slice(0, 30);
+      listEl.innerHTML = matched.length
+        ? matched.map(item => renderArchiveRowHtml(item, { timeText: formatDateTime(item.updatedAt || item.createdAt) })).join('')
+        : '<p class="body-6 muted" id="meArchiveFilterEmpty">没有匹配的历史回答，换个学校或关键词试试。</p>';
+      bindArchiveRowActions(listEl);
     });
     host.querySelectorAll('[data-theme-pref]').forEach(btn => btn.addEventListener('click', () => {
       const pref = btn.getAttribute('data-theme-pref');
       applyThemePreference(pref, { persist: true });
-      host.querySelectorAll('[data-theme-pref]').forEach(b => b.classList.toggle('on', b === btn));
+      host.querySelectorAll('[data-theme-pref]').forEach(b => {
+        const on = b === btn;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-checked', on ? 'true' : 'false');
+      });
       showToast(pref === 'system' ? '已恢复跟随系统外观' : (pref === 'dark' ? '已切换为暖墨暗色' : '已切换为暖纸亮色'), 'info', 2000);
     }));
     onClick('meClearArchive', () => openConfirmDialog({
@@ -324,14 +389,50 @@ export function renderMePage(host) {
       if (downloadBlobFile(fname, md, 'text/markdown;charset=utf-8')) showToast(`已导出 ${archive.length} 条批注合集`, 'success');
     });
     onClick('meExportArchiveBtn', () => {
-      const jsonStr = window.WCLiving?.exportProblemArchiveJson ? window.WCLiving.exportProblemArchiveJson() : JSON.stringify(archive, null, 2);
+      const safeFallback = archive.map(a => ({
+        ...a,
+        school: maskSensitiveInput(String(a?.school || '')),
+        q: maskSensitiveInput(String(a?.q || '')),
+        summary: maskSensitiveInput(String(a?.summary || '')),
+        answer: typeof a?.answer === 'string'
+          ? maskSensitiveInput(a.answer)
+          : (a?.answer && typeof a.answer === 'object' ? { ...a.answer, lead: maskSensitiveInput(String(a.answer.lead || '')) } : a?.answer)
+      }));
+      const jsonStr = window.WCLiving?.exportProblemArchiveJson ? window.WCLiving.exportProblemArchiveJson() : JSON.stringify(safeFallback, null, 2);
       if (downloadBlobFile(`WisdomCampus-历史回答备份-${new Date().toISOString().slice(0, 10)}.json`, jsonStr, 'application/json;charset=utf-8')) showToast(`已导出 ${archive.length} 条记录`, 'success');
     });
     onClick('meExportWorkspaceBtn', () => {
       const bundle = buildWorkspaceBackupBundle();
       const fname = `${sanitizeFilename(`WisdomCampus-全站工作台备份-${new Date().toISOString().slice(0, 10)}`)}.json`;
       if (downloadBlobFile(fname, JSON.stringify(bundle, null, 2), 'application/json;charset=utf-8')) {
-        showToast(`已打包导出 ${fname}（书签 ${bundle.counts.bookmarks} / AI 历史 ${bundle.counts.toolHistory} / 课表 ${bundle.counts.timetable} / 回答 ${bundle.counts.archive}）`, 'success', 4500);
+        showToast(`已打包导出 ${fname}（书签 ${bundle.counts.bookmarks} / 档案 ${bundle.counts.profiles || 0} / AI 历史 ${bundle.counts.toolHistory} / 课表 ${bundle.counts.timetable} / 回答 ${bundle.counts.archive}）`, 'success', 4500);
+      }
+    });
+    onClick('meCopyWorkspaceSummaryBtn', () => {
+      const md = formatWorkspaceBackupSummaryMarkdown(buildWorkspaceBackupBundle());
+      copyTextWithToast(md, '已复制脱敏后的全站工作台 Markdown 概览', '复制失败，请手动选中复制', 'info');
+    });
+    onClick('mePrintWorkspaceBtn', async () => {
+      const bundle = buildWorkspaceBackupBundle();
+      const html = formatWorkspaceBackupPrintHtml(bundle);
+      const printTitle = maskSensitiveInput(`WisdomCampus-个人工作台档案-${bundle.data?.prefs?.school || '通用'}-${new Date().toISOString().slice(0, 10)}`);
+      if (await tryNativePrintHtml(html, printTitle)) {
+        showToast('已调用系统打印工作台档案', 'success', 2500);
+        return;
+      }
+      if (!host.isConnected) return;
+      try {
+        const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const win = window.open(url, '_blank', 'noopener,noreferrer');
+        setTimeout(() => { try { URL.revokeObjectURL(url); } catch {} }, 60000);
+        if (win) {
+          showToast('已在新窗口打开 A4 工作台档案，按 Ctrl+P / Cmd+P 即可打印或存为 PDF', 'success', 3800);
+          return;
+        }
+      } catch {}
+      if (downloadBlobFile(`${sanitizeFilename(printTitle)}.html`, html, 'text/html;charset=utf-8')) {
+        showToast('浏览器拦截了弹窗，已改为下载可打印的 A4 档案 HTML 文件', 'info', 3800);
       }
     });
     onClick('meImportWorkspaceBtn', () => {
@@ -339,12 +440,46 @@ export function renderMePage(host) {
       picker.onchange = async () => {
         const f = picker.files?.[0];
         if (!f) return;
-        const parsed = parseWorkspaceBackupBundle(await f.text());
-        if (!parsed.ok) { showToast(parsed.error || '备份文件校验失败', 'error', 4000); return; }
-        const res = restoreWorkspaceBackupBundle(parsed.bundle, { merge: true });
-        if (!res.ok) { showToast(res.error || '恢复失败', 'error', 4000); return; }
-        showToast(`恢复完成：书签 ${res.restored.bookmarks} 条、AI 历史 ${res.restored.toolHistory} 条、课表 ${res.restored.timetable} 门`, 'success', 4500);
-        render();
+        try {
+          const rawText = await f.text();
+          if (!host.isConnected) return;
+          const parsed = parseWorkspaceBackupBundle(rawText);
+          if (!parsed.ok) { showToast(parsed.error || '备份文件校验失败', 'error', 4000); return; }
+          const diff = summarizeWorkspaceBackupDiff(parsed.bundle);
+          const applyRestore = (merge) => {
+            const res = restoreWorkspaceBackupBundle(parsed.bundle, { merge });
+            if (!res.ok) { showToast(res.error || '恢复失败', 'error', 4000); return false; }
+            showToast(`${merge ? '合并' : '覆盖'}恢复完成：书签 ${res.restored.bookmarks} 条、引擎档案 ${res.restored.profilesRestored || 0} 项、AI 历史 ${res.restored.toolHistory} 条、课表 ${res.restored.timetable} 门`, 'success', 4500);
+            render();
+            return true;
+          };
+          openSheetDialog({
+            id: 'wcWorkspaceRestoreDlg',
+            title: '恢复前核对 · 全站本机备份预览',
+            bodyHtml: `
+              <div class="stack-sm">
+                <div class="surface-paper stack-xs">
+                  <div class="row-between"><strong class="caption-3 text-primary">备份版本：${esc(diff.schema)}</strong><span class="caption-5 mono">${esc(String(diff.exportedAt || '').slice(0, 19).replace('T', ' '))}</span></div>
+                  <p class="caption-4 muted">备份锚定学校：<strong>${esc(diff.school || '未指定')}</strong> · 合计 <strong>${diff.totalIncoming}</strong> 项资产（当前本机 ${diff.totalCurrent} 项）</p>
+                </div>
+                <table class="me-backup-diff-table" aria-label="备份资产核对表">
+                  <thead><tr><th>数据项</th><th>当前本机</th><th>备份文件</th></tr></thead>
+                  <tbody>${diff.rows.map(r => `<tr><td>${esc(r.label)}</td><td class="mono">${r.current} ${esc(r.unit)}</td><td class="mono"><strong>${r.incoming} ${esc(r.unit)}</strong></td></tr>`).join('')}</tbody>
+                </table>
+                <p class="caption-5 muted">「智能合并」保留现有记录并补充缺失档案；「完整覆盖」将以备份文件完整替换本机工作台并同步主题设置。</p>
+              </div>
+            `,
+            footerHtml: `
+              <form method="dialog"><button class="btn quiet sm" value="cancel">取消</button></form>
+              <button type="button" class="btn ghost sm text-danger" id="meRestoreOverwriteBtn">完整覆盖恢复</button>
+              <button type="button" class="btn primary sm" id="meRestoreMergeBtn">智能合并恢复</button>
+            `,
+            onMount(dlg) {
+              dlg.querySelector('#meRestoreMergeBtn')?.addEventListener('click', () => { if (applyRestore(true)) dlg.close(); });
+              dlg.querySelector('#meRestoreOverwriteBtn')?.addEventListener('click', () => { if (applyRestore(false)) dlg.close(); });
+            }
+          });
+        } catch (err) { showToast(err?.message || '读取备份文件失败', 'error', 4000); }
       };
       picker.click();
     });
@@ -354,18 +489,16 @@ export function renderMePage(host) {
         const f = picker.files?.[0];
         if (!f) return;
         try {
-          const res = window.WCLiving?.importProblemArchiveJson ? window.WCLiving.importProblemArchiveJson(await f.text()) : { total: 0, added: 0 };
+          const rawText = await f.text();
+          if (!host.isConnected) return;
+          const res = window.WCLiving?.importProblemArchiveJson ? window.WCLiving.importProblemArchiveJson(rawText) : { total: 0, added: 0 };
           showToast(`导入成功：新增 ${res.added} 条，共 ${res.total} 条`, 'success');
           render();
         } catch (err) { showToast(`导入失败：${err.message || 'JSON 格式不正确'}`, 'error'); }
       };
       picker.click();
     });
-    host.querySelectorAll('[data-view-snap]').forEach(btn => btn.addEventListener('click', () => {
-      const hit = archive.find(x => String(x.id) === btn.getAttribute('data-view-snap'));
-      if (hit) openArchiveSnapshotDialog(hit);
-    }));
-    host.querySelectorAll('[data-reask]').forEach(btn => btn.addEventListener('click', () => bus.emit('navigate', { view: 'ask', q: btn.getAttribute('data-reask') })));
+    bindArchiveRowActions(host.querySelector('#meArchiveList') || host);
     renderIdentityPanel();
   };
   const openEmailAuthDialog = (onDone) => {
@@ -376,13 +509,21 @@ export function renderMePage(host) {
     const supabaseUrl = getSupabaseUrl();
     const anonKey = getSupabaseAnonKey();
     const authPost = async (path, body) => {
-      const res = await fetch(`${supabaseUrl}/auth/v1/${path}`, {
-        method: 'POST',
-        headers: { apikey: anonKey, 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      });
-      const payload = await res.json().catch(() => ({}));
-      return { res, payload, rawErr: String(payload?.msg || payload?.error_description || payload?.message || payload?.error || '') };
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 15000);
+      try {
+        const res = await fetch(`${supabaseUrl}/auth/v1/${path}`, {
+          method: 'POST',
+          headers: { apikey: anonKey, 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+          signal: ctrl.signal
+        });
+        const payload = await res.json().catch(() => ({}));
+        return { res, payload, rawErr: String(payload?.msg || payload?.error_description || payload?.message || payload?.error || '') };
+      } catch (err) {
+        if (err?.name === 'AbortError') throw new Error('邮箱验证请求超时，请检查网络后重试');
+        throw err;
+      } finally { clearTimeout(timer); }
     };
     return openSheetDialog({
       id: 'wcEmailBindDlg',
@@ -445,8 +586,9 @@ export function renderMePage(host) {
             } else { syncLabel(); }
           }, 1000);
         };
-        const last = readLS('wc-otp-last-sent', null);
-        if (last?.email && Date.now() - last.at < 60000) {
+        const lastRaw = readLS('wc-otp-last-sent', null);
+        const last = lastRaw && typeof lastRaw === 'object' && !Array.isArray(lastRaw) ? lastRaw : null;
+        if (last?.email && Number.isFinite(Number(last.at)) && Date.now() - Number(last.at) < 60000) {
           emailEl.value = last.email;
           pendingEmail = last.email;
           codeBox.style.display = 'flex';
@@ -494,11 +636,12 @@ export function renderMePage(host) {
           return withBusyButton(verifyBtn, '正在验证…', async () => {
             try {
               const { res, payload, rawErr } = await authPost('verify', { email, token, type: 'email' });
+              if (!dialog.isConnected) return;
               if (!res.ok) throw new Error(rawErr || '验证码无效或已过期，请重新发送。');
               persistAuthSession(payload, { email, nickname: nickEl.value.trim(), mode: 'supabase' });
               showToast(/\.edu\.cn$/i.test(email) ? '高校邮箱已验证，认证标识已解锁' : '邮箱已验证', 'success', 5000);
               dialog.close(); onDone();
-            } catch (err) { showErr(err?.message || '验证失败，请重试。'); }
+            } catch (err) { if (dialog.isConnected) showErr(err?.message || '验证失败，请重试。'); }
           });
         };
         const loginWithPassword = () => {
@@ -509,11 +652,12 @@ export function renderMePage(host) {
           return withBusyButton(passwordLoginBtn, '正在登录…', async () => {
             try {
               const { res, payload, rawErr } = await authPost('token?grant_type=password', { email, password });
+              if (!dialog.isConnected) return;
               if (!res.ok) throw new Error(/invalid/i.test(rawErr) ? '邮箱或密码不正确' : (rawErr || '登录失败'));
               persistAuthSession(payload, { email, nickname: nickEl.value.trim(), mode: 'password' });
               showToast('登录成功，邮箱已验证', 'success', 4000);
               dialog.close(); onDone();
-            } catch (err) { showErr(err?.message || '登录失败，请检查邮箱和密码'); }
+            } catch (err) { if (dialog.isConnected) showErr(err?.message || '登录失败，请检查邮箱和密码'); }
           });
         };
         passwordLoginBtn.addEventListener('click', loginWithPassword);
@@ -526,7 +670,9 @@ export function renderMePage(host) {
       }
     });
   };
+  let identitySeq = 0;
   const renderIdentityPanel = async () => {
+    const seq = ++identitySeq;
     const slot = host.querySelector('#meIdentitySlot');
     if (!slot) return;
     const actor = getCurrentActor();
@@ -539,6 +685,7 @@ export function renderMePage(host) {
     }
     let roles = [];
     try { roles = await fetchMyRoles(); } catch {}
+    if (seq !== identitySeq || !slot.isConnected) return;
     const active = roles.filter(r => !r.status || r.status === 'active');
     const isSuper = active.some(r => r.role === 'super_admin') || isSuperAdminEmail(actor.email);
     const mainRole = active.find(r => r.role !== 'user');
@@ -557,7 +704,7 @@ export function renderMePage(host) {
       slot.querySelector('#meClaimSubmitBtn')?.addEventListener('click', (e) => {
         const school = slot.querySelector('#meClaimSchool').value.trim();
         const role = slot.querySelector('#meClaimRole').value;
-        const note = slot.querySelector('#meClaimNote').value.trim();
+        const note = maskSensitiveInput(slot.querySelector('#meClaimNote').value.trim());
         if (!school) { showToast('请填写申请学校', 'error'); return; }
         withBusyButton(e.currentTarget, '提交中…', async () => {
           try {
@@ -582,9 +729,11 @@ export function renderMePage(host) {
     try {
       claims = await listPendingClaims();
     } catch (err) {
+      if (seq !== identitySeq || !slot.isConnected) return;
       showSetup((err.status === 404 || /relation|does not exist/i.test(err.message || '')) ? '身份表尚未初始化，暂时无法审批。' : (err.message || '待审批列表加载失败。'));
       return;
     }
+    if (seq !== identitySeq || !slot.isConnected) return;
     if (!claims.length) {
       listEl.innerHTML = `<p class="body-6 muted surface-flat">当前没有待审批的授权申请。</p>`;
       return;
@@ -613,8 +762,9 @@ export function renderMePage(host) {
     bmRenderLock = true;
     try { if (!host.querySelector('#meBookmarkFilter:focus')) render(); } finally { bmRenderLock = false; }
   });
+  const offProfiles = bus.on('profiles:change', () => { if (host.isConnected) render(); });
   const offPwaInstallable = bus.on('pwa:installable', () => { if (host.isConnected) render(); });
   const offPwaSwReady = bus.on('pwa:sw-ready', () => { if (host.isConnected) render(); });
   render();
-  return () => { offBookmarks(); offPwaInstallable(); offPwaSwReady(); };
+  return () => { identitySeq += 1; offBookmarks(); offProfiles(); offPwaInstallable(); offPwaSwReady(); };
 }

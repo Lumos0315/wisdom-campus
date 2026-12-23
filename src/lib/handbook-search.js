@@ -25,10 +25,12 @@ export function currentSemesterStart(now = new Date()) {
 export function applyNaturalFilters(rows, filters = {}) {
   const semesterStart = currentSemesterStart();
   return (rows || []).filter(r => {
+    if (!r || r.superseded_by) return false;
     if (filters.officialOnly && !r.sourceTrust?.official) return false;
-    if (filters.hasLinkOnly && !(r.source_url && String(r.source_url).startsWith('http'))) return false;
+    if (filters.hasLinkOnly && !/^https?:\/\//i.test(String(r.source_url || '').trim())) return false;
     if (filters.crossVerifiedOnly && !(r.cross && r.cross.uniqueSources >= 3)) return false;
-    if (filters.gradeABOnly && !(r.effectiveGrade === 'A' || r.effectiveGrade === 'B')) return false;
+    const g = String(r.effectiveGrade || r.grade || '').toUpperCase();
+    if (filters.gradeABOnly && g !== 'A' && g !== 'B') return false;
     if (filters.semesterOnly) {
       const d = String(r.source_date || '').slice(0, 10);
       if (!d || d < semesterStart) return false;
@@ -53,6 +55,7 @@ export function classifyStances(rows, topicTitle) {
   };
   const citySeen = new Map();
   (rows || []).forEach((row) => {
+    if (!row || row.superseded_by || String(row.effectiveGrade || row.grade || '').toUpperCase() === 'D') return;
     const bucket = pickBucket(row);
     counts.set(bucket, (counts.get(bucket) || 0) + 1);
     const baseCoords = coordsForCity(row.city, row.school);
@@ -72,9 +75,16 @@ export function classifyStances(rows, topicTitle) {
 
 export function scoreSearchPool(pool, rawQ, { school = '', topicNos = null, limit = 24, defaultSampleSchool = '湖南文理学院' } = {}) {
   if (!Array.isArray(pool) || !pool.length) return [];
+  const cleanSchool = String(school || '').trim();
+  const isAllowedRow = (r) => {
+    if (!r || r.superseded_by) return false;
+    if (String(r.effectiveGrade || r.grade || '').toUpperCase() === 'D') return false;
+    if (cleanSchool && r.school && String(r.school).trim() !== cleanSchool) return false;
+    return true;
+  };
   const detected = detectSchools(rawQ);
   const q = ((detected.strippedText || rawQ).trim() || rawQ).toLowerCase();
-  if (!q) return pool.slice().sort((a, b) => (b.trustScore || 0) - (a.trustScore || 0)).slice(0, limit);
+  if (!q) return pool.filter(isAllowedRow).sort((a, b) => (b.trustScore || 0) - (a.trustScore || 0)).slice(0, limit);
   const cleanedQ = q.replace(SEARCH_STOP_RE, ' ').trim();
   const effectiveQ = cleanedQ.length >= 2 ? cleanedQ : q;
   const rawTokens = effectiveQ.replace(/[^\u4e00-\u9fa5a-z0-9]+/g, ' ').split(/\s+/).filter(Boolean);
@@ -85,11 +95,12 @@ export function scoreSearchPool(pool, rawQ, { school = '', topicNos = null, limi
   const exactNormQ = normForExact(q);
   const scored = [];
   for (const row of pool) {
+    if (!isAllowedRow(row)) continue;
     const tLow = String(row.title || '').toLowerCase();
     const tNorm = normForExact(row.title);
     const aLow = String(row.answer || '').toLowerCase();
     let score = 0;
-    const exactTitleHit = exactNormQ.length >= 3 && (tNorm === exactNormQ || tNorm.includes(exactNormQ) || exactNormQ.includes(tNorm));
+    const exactTitleHit = exactNormQ.length >= 3 && tNorm.length >= 3 && (tNorm === exactNormQ || tNorm.includes(exactNormQ) || exactNormQ.includes(tNorm));
     if (exactTitleHit) score += 100;
     if (tLow.includes(effectiveQ)) score += 48;
     if (aLow.includes(effectiveQ)) score += 20;
@@ -118,14 +129,17 @@ export function scoreSearchPool(pool, rawQ, { school = '', topicNos = null, limi
     if (!topicNos) {
       const strongSubHit = !titleWordHit && contentTokens.some(ct => {
         if (ct.length <= 2) return tLow.includes(ct);
-        let hits = 0;
-        for (let i = 0; i + 2 <= ct.length; i += 2) { const piece = ct.slice(i, i + 2); if (!GENERIC_ONLY.has(piece) && tLow.includes(piece)) hits++; }
-        return hits >= 2;
+        const hitPieces = new Set();
+        for (let i = 0; i + 2 <= ct.length; i += 1) {
+          const piece = ct.slice(i, i + 2);
+          if (!GENERIC_ONLY.has(piece) && tLow.includes(piece)) hitPieces.add(piece);
+        }
+        return hitPieces.size >= 2;
       });
       if (!titleWordHit && !strongSubHit) continue;
     } else {
       const orderIdx = topicNos.indexOf(Number(row.question_no));
-      score += Math.max(0, (10 - orderIdx) * 8) + 20;
+      if (orderIdx >= 0) score += Math.max(0, (10 - orderIdx) * 8) + 20;
     }
     const gradeBonus = row.effectiveGrade === 'A' ? 18 : row.effectiveGrade === 'B' ? 10 : 0;
     const preferredBonus = (!school && row.school === defaultSampleSchool) ? 6 : 0;
@@ -140,11 +154,11 @@ export function filterConflictPoints(points = [], { bucket = 'ALL', studioFilter
   return (points || []).filter(p => {
     if (bucket !== 'ALL' && p.bucket !== bucket) return false;
     if (sf.region && sf.region !== 'ALL' && !matchRegionGroup(p.city, sf.region)) return false;
-    if (sf.grade && sf.grade !== 'ALL' && String(p.row?.effectiveGrade || '').toUpperCase() !== sf.grade) return false;
-    if (sf.hasLinkOnly && !p.row?.source_url) return false;
+    if (sf.grade && sf.grade !== 'ALL' && String(p.row?.effectiveGrade || p.row?.grade || '').toUpperCase() !== String(sf.grade).toUpperCase()) return false;
+    if (sf.hasLinkOnly && !/^https?:\/\//i.test(String(p.row?.source_url || '').trim())) return false;
     if (sf.minYear && sf.minYear > 2019) {
       const y = Number(String(p.row?.source_date || '').slice(0, 4));
-      if (y && y < sf.minYear) return false;
+      if (!Number.isFinite(y) || y < sf.minYear) return false;
     }
     return true;
   });
@@ -156,7 +170,7 @@ const SERVICE_CLAUSE_MATCHERS = [
 ];
 export function pickSchoolServiceRows(rows = []) {
   if (!Array.isArray(rows) || !rows.length) return [];
-  const valid = rows.filter(r => (r.effectiveGrade || r.grade) !== 'D' && String(r.answer || '').trim().length >= 20);
+  const valid = rows.filter(r => r && !r.superseded_by && String(r.effectiveGrade || r.grade || '').toUpperCase() !== 'D' && String(r.answer || '').trim().length >= 20);
   const picked = [];
   const used = new Set();
   for (const m of SERVICE_CLAUSE_MATCHERS) {
@@ -176,7 +190,8 @@ export function pickSchoolServiceRows(rows = []) {
 export function summarizeHandbookCategories(rows = []) {
   const counts = new Map();
   for (const r of (Array.isArray(rows) ? rows : [])) {
-    const key = String(r?.category || '').trim() || '未分类';
+    if (!r || r.superseded_by || String(r.effectiveGrade || r.grade || '').toUpperCase() === 'D') continue;
+    const key = String(r.category || '').trim() || '未分类';
     counts.set(key, (counts.get(key) || 0) + 1);
   }
   return Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);

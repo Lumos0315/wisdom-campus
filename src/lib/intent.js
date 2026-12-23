@@ -42,16 +42,20 @@ export const INTENT_META = {
     icon: 'compass'
   }
 };
+const FALLBACK_CRISIS_RE = /(自杀|不想活|轻生|跳楼|割腕|吞药|结束生命|活着没意思|伤害自己|自残)/;
+const EMOTION_POLICY_EXCLUDE_RE = /(怎么申请|怎么办|流程|时间|补考|断电|心理中心|预约|休学|缓考|退学|条件|规定|政策|转专业|挂科|档案)/;
 export function classifyIntent(rawText) {
   const text = String(rawText || '').trim();
   if (!text) return { ...INTENT_META.procedure, confidence: 0.5, matchedCue: '默认检索' };
-  if (window.WCCore && typeof window.WCCore.detectSafety === 'function') {
+  if (typeof window !== 'undefined' && window.WCCore && typeof window.WCCore.detectSafety === 'function') {
     const risk = window.WCCore.detectSafety(text);
     if (risk === 'crisis' || risk === 'health') {
       return { ...INTENT_META.crisis, confidence: 0.99, matchedCue: risk === 'crisis' ? '安全危机词' : '健康风险词' };
     }
+  } else if (FALLBACK_CRISIS_RE.test(text)) {
+    return { ...INTENT_META.crisis, confidence: 0.99, matchedCue: '安全危机词' };
   }
-  if (/(好累|想哭|焦虑|失眠|不想说话|情绪|难过|崩溃|压力好大|心情)/.test(text) && !/(怎么申请|怎么办|流程|时间|补考|断电)/.test(text)) {
+  if (/(好累|想哭|焦虑|失眠|不想说话|情绪|难过|崩溃|压力好大|心情)/.test(text) && !EMOTION_POLICY_EXCLUDE_RE.test(text)) {
     return { ...INTENT_META.emotion, confidence: 0.92, matchedCue: '情绪表达词' };
   }
   if (/(区别|对比|哪个好|还是|差异|不同学校|和.*比|vs|VS|优缺点)/.test(text)) {

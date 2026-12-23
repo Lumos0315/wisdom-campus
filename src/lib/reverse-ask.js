@@ -1,3 +1,4 @@
+import { detectSchools } from './school-mention.js';
 const REVERSE_RULES = [
   {
     id: 'makeup-exam',
@@ -57,13 +58,15 @@ export function matchReverseAsk(query, currentSchool = '', alreadyClarified = fa
   if (alreadyClarified) return null;
   const text = String(query || '').trim();
   if (!text || text.length < 3) return null;
-  const detectedFromQuery = String(opts.detectedSchool || '').trim();
-  const hasExplicitSchool = Boolean(detectedFromQuery) || /[\u4e00-\u9fa5]{2,10}(大学|学院)/.test(text);
+  const detectedFromQuery = opts && Object.prototype.hasOwnProperty.call(opts, 'detectedSchool')
+    ? String(opts.detectedSchool || '').trim()
+    : detectSchools(text).singleSchool;
+  const hasExplicitSchool = Boolean(detectedFromQuery);
   const hasExplicitGrade = /(大一|大二|大三|大四|研一|研二|研究生|本科)/.test(text);
   if (hasExplicitSchool && hasExplicitGrade) return null;
   const rule = REVERSE_RULES.find(r => r.pattern.test(text) && !(r.exclude && r.exclude.test(text)));
   if (!rule) return null;
-  const prefill = detectedFromQuery || currentSchool || '';
+  const prefill = detectedFromQuery || String(currentSchool || '').trim();
   const schoolLockedFromQuery = Boolean(detectedFromQuery);
   return {
     ruleId: rule.id,
@@ -76,17 +79,17 @@ export function matchReverseAsk(query, currentSchool = '', alreadyClarified = fa
       : rule.questions
   };
 }
-export function buildClarifiedQuery(originalQuery, answers) {
-  const parts = [];
-  if (answers.school) parts.push(answers.school);
-  if (answers.grade) parts.push(answers.grade);
-  if (answers.college) parts.push(answers.college);
+export function buildClarifiedQuery(originalQuery, answers = {}) {
+  const school = String(answers?.school || '').trim();
+  const grade = String(answers?.grade || '').trim();
+  const college = String(answers?.college || '').trim();
+  const parts = [school, grade, college].filter(Boolean);
   const prefix = parts.length ? `[${parts.join(' · ')}] ` : '';
   return {
     displayQuery: `${prefix}${originalQuery}`,
-    school: answers.school || '',
-    grade: answers.grade || '',
-    college: answers.college || '',
+    school,
+    grade,
+    college,
     searchQuery: originalQuery
   };
 }

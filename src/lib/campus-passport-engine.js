@@ -27,9 +27,12 @@ const REDLINE_SENTENCE_RE = /严禁|禁止|不得|必须|务必|逾期|旷考|�
 function extractKeyAlert(text = '') {
   const parts = String(text || '').split(/[。！？；\n]+/).map(s => s.trim()).filter(Boolean);
   const hit = parts.find(s => REDLINE_SENTENCE_RE.test(s));
-  return hit ? hit.slice(0, 76) : (parts[0] ? parts[0].slice(0, 72) : '');
+  const raw = hit || parts[0] || '';
+  const limit = hit ? 76 : 72;
+  return raw.length > limit ? `${raw.slice(0, limit)}…` : raw;
 }
 export function auditCampusPassport({ school = '湖南文理学院', profileId = 'freshman', rowsByDim = {} } = {}) {
+  const targetSchool = String(school || '湖南文理学院').trim();
   const profile = PASSPORT_PROFILES.find(p => p.id === profileId) || PASSPORT_PROFILES[0];
   const dimMap = new Map(PASSPORT_DIMENSIONS.map(d => [d.id, d]));
   const orderedDims = profile.priority.map(id => dimMap.get(id)).filter(Boolean);
@@ -39,8 +42,11 @@ export function auditCampusPassport({ school = '湖南文理学院', profileId =
   let flexSum = 0;
   let dangerCount = 0;
   const items = orderedDims.map((dim) => {
-    const row = rowsByDim?.[dim.id] || null;
-    if (!row || !row.answer) {
+    const rawRow = rowsByDim?.[dim.id] || null;
+    const isCrossSchool = rawRow?.school && String(rawRow.school).trim() !== targetSchool;
+    const rawGrade = rawRow ? normalizeGrade(rawRow.effectiveGrade || rawRow.grade) : 'D';
+    const row = (!rawRow || !rawRow.answer || rawRow.superseded_by || isCrossSchool || rawGrade === 'D') ? null : rawRow;
+    if (!row) {
       return {
         ...dim,
         row: null,
@@ -51,7 +57,7 @@ export function auditCampusPassport({ school = '湖南文理学院', profileId =
         score: 0,
         severity: 'missing',
         severityLabel: '暂未收录',
-        alertText: `公开库暂未收录「${school}」关于「${dim.label}」的官方条文，绝不混入外校口径。`,
+        alertText: `公开库暂未收录「${targetSchool}」关于「${dim.label}」的官方条文，绝不混入外校口径。`,
         excerpt: ''
       };
     }
@@ -59,8 +65,9 @@ export function auditCampusPassport({ school = '湖南文理学院', profileId =
     const rawText = `${row.title || ''} ${row.answer || ''}`;
     const strictHits = (rawText.match(STRICT_RE) || []).length;
     const flexHits = (rawText.match(FLEX_RE) || []).length;
-    const grade = normalizeGrade(row.effectiveGrade || row.grade);
-    const domain = extractDomain(row.source_url || '');
+    const grade = rawGrade;
+    const safeUrl = (row.source_url && /^https?:\/\//i.test(String(row.source_url).trim())) ? String(row.source_url).trim() : '';
+    const domain = extractDomain(safeUrl);
     const sourceDate = row.source_date ? String(row.source_date).slice(0, 10) : '';
     if (domain) directLinkCount += 1;
     strictTotal += strictHits;
@@ -143,11 +150,17 @@ export function compareCampusPassports(passA, passB) {
     };
   });
   const scoreGap = passA.transparencyScore - passB.transparencyScore;
-  const verdict = !passA.coveredCount && !passB.coveredCount
+  const isCloseScore = Math.abs(scoreGap) <= 3;
+  const winnerKey = !passA.coveredCount && !passB.coveredCount
+    ? 'none'
+    : (isCloseScore
+      ? (winsA === winsB ? 'tie' : (winsA > winsB ? 'a' : 'b'))
+      : (scoreGap > 0 ? 'a' : 'b'));
+  const verdict = winnerKey === 'none'
     ? { winner: 'none', badge: '双校待补', summary: '公开库暂未收录两校核心条文，严禁编造对比结论。' }
-    : Math.abs(scoreGap) <= 3 && winsA === winsB
+    : winnerKey === 'tie'
       ? { winner: 'tie', badge: '势均力敌', summary: `${passA.school}（${passA.transparencyScore} 分）与 ${passB.school}（${passB.transparencyScore} 分）透明度与约束度接近，差异集中在具体条款红线。` }
-      : scoreGap >= 0
+      : winnerKey === 'a'
         ? { winner: 'a', badge: `${passA.school.slice(0, 4)}占优`, summary: `${passA.school} 透明指数 ${passA.transparencyScore} 分（胜出 ${winsA} 项），领先 ${passB.school}（${passB.transparencyScore} 分）；共 ${comparableCount} 项同口径可比。` }
         : { winner: 'b', badge: `${passB.school.slice(0, 4)}占优`, summary: `${passB.school} 透明指数 ${passB.transparencyScore} 分（胜出 ${winsB} 项），领先 ${passA.school}（${passA.transparencyScore} 分）；共 ${comparableCount} 项同口径可比。` };
   return {
@@ -174,7 +187,8 @@ export function formatPassportMarkdown(passport) {
   ];
   passport.items.forEach((it, idx) => {
     lines.push(`${idx + 1}. [${it.severityLabel}] ${it.label}：${it.alertText}`);
-    if (it.row?.source_url) lines.push(`   官网原文：${it.row.source_url}`);
+    const safeUrl = /^https?:\/\//i.test(String(it.row?.source_url || '').trim()) ? String(it.row.source_url).trim() : '';
+    if (safeUrl) lines.push(`   官网原文：${safeUrl}`);
   });
   lines.push('', '来源：WisdomCampus 365 校公开校规批注本（未收录维度如实留白，绝不编造）');
   return lines.join('\n');

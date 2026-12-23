@@ -244,13 +244,16 @@ function normalizeMonth(val) {
   return new Date().getMonth() + 1;
 }
 
-function pickBestRowForEvent(rows = [], topicRe) {
+function pickBestRowForEvent(rows = [], topicRe, targetSchool = '') {
+  const cleanTarget = String(targetSchool || '').trim();
   let best = null;
   let bestRank = -1;
   for (const r of (Array.isArray(rows) ? rows : [])) {
-    if (!r || !r.answer) continue;
+    if (!r || !r.answer || r.superseded_by) continue;
     const grade = normalizeGrade(r.effectiveGrade || r.grade);
     if (grade === 'D') continue;
+    const rowSchool = String(r.school || '').trim();
+    if (cleanTarget && rowSchool && rowSchool !== cleanTarget) continue;
     const title = String(r.title || '');
     const hay = `${title} ${r.answer}`;
     if (!topicRe.test(hay)) continue;
@@ -283,7 +286,7 @@ export function buildSchoolPolicyCalendar({
   let upcomingCount = 0;
 
   const items = CALENDAR_EVENTS.map((ev) => {
-    const row = pickBestRowForEvent(rows, ev.topicRe);
+    const row = pickBestRowForEvent(rows, ev.topicRe, cleanSchool === '本校' ? '' : cleanSchool);
     const monthsAway = (ev.month - curMonth + 12) % 12;
     const phase = monthsAway <= 1 ? 'upcoming' : (monthsAway <= 7 ? 'later' : 'next-cycle');
     const done = doneSet.has(ev.id);
@@ -331,8 +334,8 @@ export function buildSchoolPolicyCalendar({
       covered: true,
       hasOfficialLink,
       grade: normalizeGrade(row.effectiveGrade || row.grade),
-      domain: extractDomain(sourceUrl),
-      sourceUrl,
+      domain: hasOfficialLink ? extractDomain(sourceUrl) : '',
+      sourceUrl: hasOfficialLink ? sourceUrl : '',
       sourceDate: row.source_date ? String(row.source_date).slice(0, 10) : '',
       row,
       deadlines: signals.deadlines.slice(0, 2),
@@ -377,7 +380,8 @@ function pad2(n) {
 
 export function buildPolicyCalendarIcs(calendar, { year = new Date().getFullYear(), onlyPending = false } = {}) {
   if (!calendar || !Array.isArray(calendar.items)) return { content: '', eventCount: 0 };
-  const baseYear = Number.isFinite(Number(year)) ? Number(year) : new Date().getFullYear();
+  const parsedYear = (year === '' || year === null || year === undefined) ? NaN : Math.floor(Number(year));
+  const baseYear = (Number.isInteger(parsedYear) && parsedYear >= 2000 && parsedYear <= 2100) ? parsedYear : new Date().getFullYear();
   const curMonth = normalizeMonth(calendar.currentMonth);
   const now = new Date();
   const dtStamp = `${now.getUTCFullYear()}${pad2(now.getUTCMonth() + 1)}${pad2(now.getUTCDate())}T${pad2(now.getUTCHours())}${pad2(now.getUTCMinutes())}${pad2(now.getUTCSeconds())}Z`;
@@ -406,7 +410,8 @@ export function buildPolicyCalendarIcs(calendar, { year = new Date().getFullYear
     if (it.offices?.length) descParts.push(`受理部门：${it.offices.join(' / ')}`);
     if (it.risks?.length) descParts.push(`防跑空红线：${it.risks.join('；')}`);
     if (it.summary) descParts.push(`要点：${it.summary}`);
-    if (it.sourceUrl) descParts.push(`官网原文：${it.sourceUrl}`);
+    const safeUrl = /^https?:\/\//i.test(String(it.sourceUrl || '').trim()) ? String(it.sourceUrl).trim() : '';
+    if (safeUrl) descParts.push(`官网原文：${safeUrl}`);
 
     lines.push(
       'BEGIN:VEVENT',
@@ -453,7 +458,8 @@ export function formatPolicyCalendarMarkdown(calendar) {
       if (it.deadlines?.length) lines.push(`  - 时间线索：${it.deadlines.join(' / ')}`);
       if (it.offices?.length) lines.push(`  - 受理部门：${it.offices.join(' / ')}`);
       if (it.risks?.length) lines.push(`  - 防跑空红线：${it.risks.join('；')}`);
-      if (it.sourceUrl) lines.push(`  - 官网原文：${it.sourceUrl}${it.sourceDate ? `（${it.sourceDate}）` : ''}`);
+      const safeUrl = /^https?:\/\//i.test(String(it.sourceUrl || '').trim()) ? String(it.sourceUrl).trim() : '';
+      if (safeUrl) lines.push(`  - 官网原文：${safeUrl}${it.sourceDate ? `（${it.sourceDate}）` : ''}`);
       else if (!it.covered) lines.push(`  - 说明：${it.summary}`);
     }
     lines.push('');

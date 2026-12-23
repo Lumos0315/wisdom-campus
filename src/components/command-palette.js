@@ -3,7 +3,7 @@ import { getSchoolPickerList, searchHandbookAnswers } from '../lib/handbook-db.j
 import { iconSvg } from '../lib/icons.js';
 import { toggleThemeWithTransition } from '../lib/master-ux.js';
 import { showToast } from './feedback.js';
-import { openEvidenceInspector } from './inspector-drawer.js';
+import { openEvidenceInspector } from './inspector-opener.js';
 const SLASH_COMMANDS = [
   { id: 'cmd-demo', label: '/demo 开启 60 秒沉浸式实测剧场', meta: '4 幕真库连播：拒答 · 照妖镜 · 双校 PK · 沙盘', run: () => bus.emit('showcase:start', { step: 0 }) },
   { id: 'cmd-pk', label: '/pk 双校 8 维校规护照 PK', meta: '清华 vs 北大 8 维叠加指南针并排对决', run: () => { bus.emit('navigate', { view: 'ask' }); setTimeout(() => { bus.emit('passport:open-pk', { schoolA: '清华大学', schoolB: '北京大学' }); document.getElementById('campusPassportHost')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 120); } },
@@ -16,6 +16,10 @@ const SLASH_COMMANDS = [
   { id: 'cmd-screen', label: '/screen 条件选校筛查', meta: '365 校政策反向筛选：按转专业/四六级/宿舍条件挑校', run: () => bus.emit('navigate', { view: 'discover', tab: 'screener' }) },
   { id: 'cmd-report', label: '/report 多校政策深度调研报告', meta: '2–4 校 8 维全景对比研报，支持导出 Markdown 与打印 PDF', run: async () => (await import('./research-report-modal.js')).openResearchReportDialog() },
   { id: 'cmd-calendar', label: '/calendar 本校学年政策日历 (.ics)', meta: '覆盖 12 个月的关键政策节点，官网自动抽截止日期并导出手机日历', run: async () => { const { openPolicyCalendarDialog } = await import('./policy-calendar-modal.js'); openPolicyCalendarDialog(); } },
+  { id: 'cmd-audit', label: '/audit 毕业与保研资格全景预警中心', meta: '6 维真库红线体检（学位/挂科/四六级/体测/保研/论文）+ 三校同步压力测试', run: async () => { const { openGraduationAuditDialog } = await import('./graduation-audit-modal.js'); openGraduationAuditDialog(); } },
+  { id: 'cmd-aid', label: '/aid 奖助学金与勤工助学全额测算器', meta: '国奖/国励志互斥选优 + 国家助学金/贴息贷款/勤工助学最高叠加测算', run: async () => { const { openScholarshipAidDialog } = await import('./scholarship-aid-modal.js'); openScholarshipAidDialog(); } },
+  { id: 'cmd-appeal', label: '/appeal 校园权益申诉与维权证据链工作台', meta: '挂科复核/违纪听证/评奖异议/退费争议：法定倒计时 + A4 申诉卷宗', run: async () => { const { openCampusAppealDialog } = await import('./campus-appeal-modal.js'); openCampusAppealDialog(); } },
+  { id: 'cmd-cockpit', label: '/cockpit 我的校园决策驾驶舱', meta: '一站总览毕业红线、奖助叠加额、维权卷宗与整库备份', run: () => { bus.emit('navigate', { view: 'ask' }); setTimeout(() => { bus.emit('cockpit:focus'); }, 120); } },
   { id: 'cmd-backup', label: '/backup 全站本机数据备份与管理', meta: '打包导出或恢复书签、AI 工具历史、课表与回答', run: () => bus.emit('navigate', { view: 'me' }) },
   { id: 'cmd-diff', label: '/diff 清华大学 浙江大学', meta: '逐条对比各校规定', run: () => bus.emit('navigate', { view: 'discover', tab: 'diff', questionNo: 44, schools: ['清华大学', '浙江大学', '湖南文理学院'] }) },
   { id: 'cmd-map', label: '/map 四六级报名', meta: '打开全国各校分布地图', run: () => bus.emit('navigate', { view: 'discover', tab: 'map', query: '44' }) },
@@ -65,6 +69,8 @@ export function openCommandPalette(initialQuery = '') {
     updateList();
   }).catch(() => {});
   const close = () => {
+    clearTimeout(timer);
+    updateSeq += 1;
     try { dlg.close(); } catch {}
     dlg.remove();
   };
@@ -72,7 +78,7 @@ export function openCommandPalette(initialQuery = '') {
     const item = entries[selectedIdx];
     if (!item) return;
     close();
-    item.run();
+    Promise.resolve().then(() => item.run()).catch(() => showToast('功能模块加载失败，请检查网络后重试', 'error'));
   };
   const highlight = (shouldScroll = true) => {
     resultsEl.querySelectorAll('.cmdk-item').forEach((el, idx) => {
@@ -198,6 +204,8 @@ export function openCommandPalette(initialQuery = '') {
   });
   dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });
   dlg.addEventListener('close', () => {
+    clearTimeout(timer);
+    updateSeq += 1;
     dlg.remove();
     if (prevFocus && document.contains(prevFocus)) {
       try { prevFocus.focus({ preventScroll: true }); } catch { try { prevFocus.focus(); } catch {} }

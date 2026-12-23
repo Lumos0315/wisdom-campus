@@ -1,3 +1,5 @@
+import { showToast } from '../components/feedback.js';
+import { renderPageHeaderHtml } from '../components/page-ui.js';
 import { REGION_GROUPS } from '../data/city-coords.js';
 import { getMetrics } from '../data/metrics.js';
 import { appState, bus, esc } from '../lib/bus.js';
@@ -30,9 +32,7 @@ export function renderDiscoverPage(host, routeParams = {}) {
   let tabSeq = 0;
   const sf = appState.studioFilters;
   host.innerHTML = `
-    <div class="wc-page page-enter page-shell-pad"><div class="wc-container stack-lg"><header class="row-end"><div><span class="editorial-kicker"><span class="editorial-kicker-dot"></span>跨校规定对比</span> <h1 class="heading-2 mt-xs" id="discoverHeading" data-anchor>比比各校规定差在哪</h1><p class="body-6 muted mt-xs" id="discoverSubMeta">
-              覆盖 ${getMetrics().totalSchools || 365} 所高校的公开校规，在同一张地图或对照表里看清不同学校的要求。下方议题覆盖校数按当前议题单独计算，不等同于收录总校数。
-            </p></div><div class="row-wrap"><button type="button" class="btn primary sm" id="discGoPassportPk">${iconSvg('sparkles', 'sm')} 双校 8 维护照 PK</button> <button type="button" class="btn ghost sm" id="discOpenReportBtn">${iconSvg('file-text', 'sm')} 多校深度研报</button> <button type="button" class="btn ghost sm" id="discOpenCalendarBtn">${iconSvg('calendar', 'sm')} 学年日历</button> <button type="button" class="btn ghost sm" id="discGoHandbook">${iconSvg('book', 'sm')} 浏览政策手册</button> <button type="button" class="btn ghost sm" id="discGoForum">${iconSvg('chat', 'sm')} 去问学长</button> </div></header><section class="studio-filter-strip" aria-label="按地区和条件筛选">
+    <div class="wc-page page-enter page-shell-pad"><div class="wc-container stack-lg">${renderPageHeaderHtml({ kicker: '跨校规定对比', title: '比比各校规定差在哪', headingId: 'discoverHeading', subtitleHtml: `<p class="body-6 muted mt-xs" id="discoverSubMeta">覆盖 ${getMetrics().totalSchools || 365} 所高校的公开校规，在同一张地图或对照表里看清不同学校的要求。下方议题覆盖校数按当前议题单独计算，不等同于收录总校数。</p>`, actionsHtml: `<button type="button" class="btn primary sm" id="discGoPassportPk">${iconSvg('sparkles', 'sm')} 双校 8 维护照 PK</button> <button type="button" class="btn ghost sm" id="discOpenGradAuditBtn">${iconSvg('graduation-cap', 'sm')} 毕业保研预警</button> <button type="button" class="btn ghost sm" id="discOpenAidBtn">${iconSvg('trophy', 'sm')} 奖助测算</button> <button type="button" class="btn ghost sm" id="discOpenReportBtn">${iconSvg('file-text', 'sm')} 多校深度研报</button> <button type="button" class="btn ghost sm" id="discOpenCalendarBtn">${iconSvg('calendar', 'sm')} 学年日历</button> <button type="button" class="btn ghost sm" id="discGoHandbook">${iconSvg('book', 'sm')} 浏览政策手册</button> <button type="button" class="btn ghost sm" id="discGoForum">${iconSvg('chat', 'sm')} 去问学长</button>` })}<section class="studio-filter-strip" aria-label="按地区和条件筛选">
           <span class="caption-4 text-primary shrink-0">${iconSvg('sliders', 'sm')} 筛选</span> <select id="sfRegion" class="field filter-select" aria-label="按地区筛选">
             ${REGION_GROUPS.map(r => `<option value="${esc(r.id)}" ${sf.region === r.id ? 'selected' : ''}>${esc(r.label)}</option>`).join('')}
           </select><select id="sfGrade" class="field filter-select" aria-label="按来源可靠度筛选"><option value="ALL" ${sf.grade === 'ALL' ? 'selected' : ''}>全部来源</option><option value="A" ${sf.grade === 'A' ? 'selected' : ''}>仅高可信官方</option><option value="B" ${sf.grade === 'B' ? 'selected' : ''}>仅官方机构</option>
@@ -95,36 +95,43 @@ export function renderDiscoverPage(host, routeParams = {}) {
     scrollToTopInstant();
     bodyEl.innerHTML = `<div class="surface-paper caption-4" style="padding:20px;">正在加载视图模块…</div>`;
     let cleanup = null;
-    if (tabId === 'map') {
-      if (mapLayer === 'timeline') {
-        const { mountTimeline } = await import('../components/timeline.js');
+    try {
+      if (tabId === 'map') {
+        if (mapLayer === 'timeline') {
+          const { mountTimeline } = await import('../components/timeline.js');
+          if (seq !== tabSeq || !bodyEl.isConnected) return;
+          cleanup = mountTimeline(bodyEl, extra.questionNo || routeParams.questionNo || 44, extra.school || routeParams.school || '');
+        } else if (mapLayer === 'heatmap') {
+          const { mountHeatmap } = await import('../components/heatmap.js');
+          if (seq !== tabSeq || !bodyEl.isConnected) return;
+          cleanup = mountHeatmap(bodyEl);
+        } else {
+          const { mountConflictMap } = await import('../components/conflict-map.js');
+          if (seq !== tabSeq || !bodyEl.isConnected) return;
+          cleanup = mountConflictMap(bodyEl, extra.query || routeParams.query || '44');
+        }
+      } else if (tabId === 'radar') {
+        const { mountSchoolRadar } = await import('../components/school-radar.js');
         if (seq !== tabSeq || !bodyEl.isConnected) return;
-        cleanup = mountTimeline(bodyEl, extra.questionNo || routeParams.questionNo || 44, extra.school || routeParams.school || '');
-      } else if (mapLayer === 'heatmap') {
-        const { mountHeatmap } = await import('../components/heatmap.js');
+        cleanup = mountSchoolRadar(bodyEl, { schoolA: extra.schoolA || routeParams.schoolA, schoolB: extra.schoolB || routeParams.schoolB });
+      } else if (tabId === 'diff') {
+        const { mountPolicyDiffStudio } = await import('../components/policy-diff.js');
         if (seq !== tabSeq || !bodyEl.isConnected) return;
-        cleanup = mountHeatmap(bodyEl);
-      } else {
-        const { mountConflictMap } = await import('../components/conflict-map.js');
+        cleanup = mountPolicyDiffStudio(bodyEl, { questionNo: extra.questionNo || routeParams.questionNo || 44, schools: extra.schools || routeParams.schools });
+      } else if (tabId === 'screener') {
+        const { mountSchoolScreener } = await import('../components/school-screener.js');
         if (seq !== tabSeq || !bodyEl.isConnected) return;
-        cleanup = mountConflictMap(bodyEl, extra.query || routeParams.query || '44');
+        cleanup = mountSchoolScreener(bodyEl);
+      } else if (tabId === 'scores') {
+        const { mountSchoolScoreBoard } = await import('../components/school-score.js');
+        if (seq !== tabSeq || !bodyEl.isConnected) return;
+        cleanup = mountSchoolScoreBoard(bodyEl);
       }
-    } else if (tabId === 'radar') {
-      const { mountSchoolRadar } = await import('../components/school-radar.js');
-      if (seq !== tabSeq || !bodyEl.isConnected) return;
-      cleanup = mountSchoolRadar(bodyEl, { schoolA: extra.schoolA || routeParams.schoolA, schoolB: extra.schoolB || routeParams.schoolB });
-    } else if (tabId === 'diff') {
-      const { mountPolicyDiffStudio } = await import('../components/policy-diff.js');
-      if (seq !== tabSeq || !bodyEl.isConnected) return;
-      cleanup = mountPolicyDiffStudio(bodyEl, { questionNo: extra.questionNo || routeParams.questionNo || 44, schools: extra.schools || routeParams.schools });
-    } else if (tabId === 'screener') {
-      const { mountSchoolScreener } = await import('../components/school-screener.js');
-      if (seq !== tabSeq || !bodyEl.isConnected) return;
-      cleanup = mountSchoolScreener(bodyEl);
-    } else if (tabId === 'scores') {
-      const { mountSchoolScoreBoard } = await import('../components/school-score.js');
-      if (seq !== tabSeq || !bodyEl.isConnected) return;
-      cleanup = mountSchoolScoreBoard(bodyEl);
+    } catch {
+      if (seq === tabSeq && bodyEl.isConnected) {
+        bodyEl.innerHTML = `<div class="surface-paper caption-4" style="padding:20px;">视图模块加载失败（可能处于离线状态），请检查网络后重新切换标签。</div>`;
+      }
+      return;
     }
     if (seq === tabSeq) activeCleanup = cleanup;
     else if (typeof cleanup === 'function') cleanup();
@@ -141,12 +148,32 @@ export function renderDiscoverPage(host, routeParams = {}) {
     }, 120);
   });
   host.querySelector('#discOpenReportBtn')?.addEventListener('click', async () => {
-    const { openResearchReportDialog } = await import('../components/research-report-modal.js');
-    openResearchReportDialog();
+    try {
+      const { openResearchReportDialog } = await import('../components/research-report-modal.js');
+      if (!host.isConnected) return;
+      openResearchReportDialog();
+    } catch { showToast('多校研报模块加载失败，请检查网络后重试', 'error'); }
+  });
+  host.querySelector('#discOpenGradAuditBtn')?.addEventListener('click', async () => {
+    try {
+      const { openGraduationAuditDialog } = await import('../components/graduation-audit-modal.js');
+      if (!host.isConnected) return;
+      openGraduationAuditDialog({ initialSchool: appState.school || '' });
+    } catch { showToast('毕业预警模块加载失败，请检查网络后重试', 'error'); }
+  });
+  host.querySelector('#discOpenAidBtn')?.addEventListener('click', async () => {
+    try {
+      const { openScholarshipAidDialog } = await import('../components/scholarship-aid-modal.js');
+      if (!host.isConnected) return;
+      openScholarshipAidDialog({ initialSchool: appState.school || '' });
+    } catch { showToast('奖助测算模块加载失败，请检查网络后重试', 'error'); }
   });
   host.querySelector('#discOpenCalendarBtn')?.addEventListener('click', async () => {
-    const { openPolicyCalendarDialog } = await import('../components/policy-calendar-modal.js');
-    openPolicyCalendarDialog();
+    try {
+      const { openPolicyCalendarDialog } = await import('../components/policy-calendar-modal.js');
+      if (!host.isConnected) return;
+      openPolicyCalendarDialog({ initialSchool: appState.school || '' });
+    } catch { showToast('学年日历模块加载失败，请检查网络后重试', 'error'); }
   });
   host.querySelector('#discGoHandbook')?.addEventListener('click', () => bus.emit('navigate', { view: 'handbook' }));
   host.querySelector('#discGoForum')?.addEventListener('click', () => bus.emit('navigate', { view: 'forum' }));

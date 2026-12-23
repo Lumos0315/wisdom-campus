@@ -10,9 +10,9 @@ import {
 } from '../lib/campus-passport-engine.js';
 import { searchHandbookAnswers } from '../lib/handbook-db.js';
 import { iconSvg } from '../lib/icons.js';
-import { showToast } from './feedback.js';
-import { openEvidenceInspector } from './inspector-drawer.js';
-import { openSchoolSwitcherDialog } from './school-switcher.js';
+import { copyTextWithToast, showToast } from './feedback.js';
+import { openEvidenceInspector } from './inspector-opener.js';
+import { openSchoolSwitcherDialog } from './school-switcher-opener.js';
 const QUICK_SCHOOLS = ['湖南文理学院', '清华大学', '复旦大学', '武汉大学'];
 function buildCompassSvg(passport, passportB = null) {
   const cx = 150; const cy = 150; const maxR = 96;
@@ -179,12 +179,16 @@ export function mountCampusPassport(host, initial = {}) {
     stageEl.querySelectorAll('[data-pp-kit]').forEach(btn => btn.addEventListener('click', async () => {
       const it = passport.items.find(x => x.id === btn.getAttribute('data-pp-kit'));
       if (!it?.row) return;
-      const { openActionKitDialog } = await import('./action-kit.js');
-      openActionKitDialog({ school: passport.school, topicLabel: it.label, query: `${passport.school} ${it.query}`, leadText: it.row.answer || '', row: it.row });
+      try {
+        const { openActionKitDialog } = await import('./action-kit.js');
+        openActionKitDialog({ school: passport.school, topicLabel: it.label, query: `${passport.school} ${it.query}`, leadText: it.row.answer || '', row: it.row });
+      } catch { showToast('办事包模块加载失败，请检查网络后重试', 'error'); }
     }));
     stageEl.querySelectorAll('[data-pp-sim]').forEach(btn => btn.addEventListener('click', async () => {
-      const { openPolicySimulatorDialog } = await import('./policy-simulator.js');
-      openPolicySimulatorDialog({ initialSchool: passport.school, initialScenario: btn.getAttribute('data-pp-sim') });
+      try {
+        const { openPolicySimulatorDialog } = await import('./policy-simulator.js');
+        openPolicySimulatorDialog({ initialSchool: passport.school, initialScenario: btn.getAttribute('data-pp-sim') });
+      } catch { showToast('沙盘推演模块加载失败，请检查网络后重试', 'error'); }
     }));
   };
   const renderPk = (pk) => {
@@ -248,8 +252,10 @@ export function mountCampusPassport(host, initial = {}) {
       if (hit) openEvidenceInspector(hit);
     }));
     stageEl.querySelectorAll('[data-pp-sim]').forEach(btn => btn.addEventListener('click', async () => {
-      const { openPolicySimulatorDialog } = await import('./policy-simulator.js');
-      openPolicySimulatorDialog({ initialSchool: pk.schoolA, initialScenario: btn.getAttribute('data-pp-sim') });
+      try {
+        const { openPolicySimulatorDialog } = await import('./policy-simulator.js');
+        openPolicySimulatorDialog({ initialSchool: pk.schoolA, initialScenario: btn.getAttribute('data-pp-sim') });
+      } catch { showToast('沙盘推演模块加载失败，请检查网络后重试', 'error'); }
     }));
   };
   const runAudit = async () => {
@@ -257,19 +263,25 @@ export function mountCampusPassport(host, initial = {}) {
     if (lazyIo) { lazyIo.disconnect(); lazyIo = null; }
     const seq = ++loadSeq;
     syncControls();
-    if (mode === 'pk') {
-      stageEl.innerHTML = `<div class="surface-paper caption-4">正在并行核验「${esc(school)}」vs「${esc(schoolB)}」16 条核心校规真库条文…</div>`;
-      const [rowsA, rowsB] = await Promise.all([fetchSchoolPassportRows(school), fetchSchoolPassportRows(schoolB)]);
+    try {
+      if (mode === 'pk') {
+        stageEl.innerHTML = `<div class="surface-paper caption-4">正在并行核验「${esc(school)}」vs「${esc(schoolB)}」16 条核心校规真库条文…</div>`;
+        const [rowsA, rowsB] = await Promise.all([fetchSchoolPassportRows(school), fetchSchoolPassportRows(schoolB)]);
+        if (seq !== loadSeq || !host.isConnected) return;
+        const passA = auditCampusPassport({ school, profileId, rowsByDim: rowsA });
+        const passB = auditCampusPassport({ school: schoolB, profileId, rowsByDim: rowsB });
+        renderPk(compareCampusPassports(passA, passB));
+        return;
+      }
+      stageEl.innerHTML = `<div class="surface-paper caption-4">正在并行核验「${esc(school)}」8 大核心校规真库条文…</div>`;
+      const rows = await fetchSchoolPassportRows(school);
       if (seq !== loadSeq || !host.isConnected) return;
-      const passA = auditCampusPassport({ school, profileId, rowsByDim: rowsA });
-      const passB = auditCampusPassport({ school: schoolB, profileId, rowsByDim: rowsB });
-      renderPk(compareCampusPassports(passA, passB));
-      return;
+      renderSingle(auditCampusPassport({ school, profileId, rowsByDim: rows }));
+    } catch (err) {
+      if (seq === loadSeq && host.isConnected) {
+        stageEl.innerHTML = `<div class="surface-paper caption-4 text-danger">校规护照核验失败：${esc(err?.message || '网络波动，请稍后重试')}</div>`;
+      }
     }
-    stageEl.innerHTML = `<div class="surface-paper caption-4">正在并行核验「${esc(school)}」8 大核心校规真库条文…</div>`;
-    const rows = await fetchSchoolPassportRows(school);
-    if (seq !== loadSeq || !host.isConnected) return;
-    renderSingle(auditCampusPassport({ school, profileId, rowsByDim: rows }));
   };
   host.querySelectorAll('[data-pp-mode]').forEach(btn => btn.addEventListener('click', () => { mode = btn.getAttribute('data-pp-mode'); runAudit(); }));
   host.querySelectorAll('[data-pp-profile]').forEach(btn => btn.addEventListener('click', () => { profileId = btn.getAttribute('data-pp-profile'); runAudit(); }));
@@ -280,13 +292,20 @@ export function mountCampusPassport(host, initial = {}) {
     school = p.a; schoolB = p.b; mode = 'pk'; runAudit();
   }));
   host.querySelector('#ppSwitchSchoolBtn')?.addEventListener('click', () => openSchoolSwitcherDialog(p => { if (p) { school = p; runAudit(); } }));
-  host.querySelector('#ppPickABtn')?.addEventListener('click', () => openSchoolSwitcherDialog(p => { if (p) { school = p; runAudit(); } }));
-  host.querySelector('#ppPickBBtn')?.addEventListener('click', () => openSchoolSwitcherDialog(p => { if (p) { schoolB = p; runAudit(); } }));
-  host.querySelector('#ppCopyBtn')?.addEventListener('click', async () => {
+  host.querySelector('#ppPickABtn')?.addEventListener('click', () => openSchoolSwitcherDialog(p => {
+    if (!p) return;
+    if (p === schoolB) { showToast(`「${p}」已是右侧对比高校，请选择其他高校`, 'info', 2200); return; }
+    school = p; runAudit();
+  }));
+  host.querySelector('#ppPickBBtn')?.addEventListener('click', () => openSchoolSwitcherDialog(p => {
+    if (!p) return;
+    if (p === school) { showToast(`「${p}」已是左侧对比高校，请选择其他高校`, 'info', 2200); return; }
+    schoolB = p; runAudit();
+  }));
+  host.querySelector('#ppCopyBtn')?.addEventListener('click', () => {
     const txt = mode === 'pk' ? formatPassportPkMarkdown(lastPk) : formatPassportMarkdown(lastPassport);
-    if (!txt) return;
-    try { await navigator.clipboard.writeText(txt); showToast(mode === 'pk' ? '双校 PK 护照简报已复制' : '校规护照摘要已复制', 'success'); }
-    catch { showToast('复制失败，请手动选中复制', 'error'); }
+    if (!txt) { showToast('体检数据加载中，请稍候再复制', 'info', 1800); return; }
+    copyTextWithToast(txt, mode === 'pk' ? '双校 PK 护照简报已复制' : '校规护照摘要已复制');
   });
   host.querySelector('#ppExportPngBtn')?.addEventListener('click', async () => {
     try {

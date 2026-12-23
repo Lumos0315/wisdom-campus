@@ -1,4 +1,4 @@
-import { appState, esc } from '../lib/bus.js';
+import { appState, bus, esc } from '../lib/bus.js';
 import { downloadBlobFile, readLS, sanitizeFilename, writeLS } from '../lib/format-utils.js';
 import { fetchSchoolRowsFast } from '../lib/handbook-db.js';
 import { iconSvg } from '../lib/icons.js';
@@ -9,7 +9,7 @@ import {
   buildSchoolPolicyCalendar,
   formatPolicyCalendarMarkdown
 } from '../lib/policy-calendar-engine.js';
-import { openSheetDialog, showToast } from './feedback.js';
+import { copyTextWithToast, openSheetDialog, showToast } from './feedback.js';
 import { openEvidenceInspector } from './inspector-opener.js';
 import { openSchoolSwitcherDialog } from './school-switcher-opener.js';
 
@@ -35,6 +35,7 @@ function writeDoneIds(school, ids) {
   const map = readDoneMap();
   map[school] = Array.from(new Set((Array.isArray(ids) ? ids : []).map(String)));
   writeLS(POLICY_CALENDAR_STORAGE_KEY, map);
+  bus.emit('profiles:change', { source: 'policy-calendar' });
 }
 
 export function openPolicyCalendarDialog({ initialSchool = '', focusMonth = 0 } = {}) {
@@ -204,15 +205,19 @@ export function openPolicyCalendarDialog({ initialSchool = '', focusMonth = 0 } 
           btn.addEventListener('click', async () => {
             const it = calendar?.items.find(x => x.id === btn.getAttribute('data-pc-kit'));
             if (!it?.row) return;
-            const { openActionKitDialog } = await import('./action-kit.js');
-            openActionKitDialog({ school: activeSchool, topicLabel: it.title, query: `${activeSchool} ${it.query}`, leadText: it.row.answer || '', row: it.row });
+            try {
+              const { openActionKitDialog } = await import('./action-kit.js');
+              openActionKitDialog({ school: activeSchool, topicLabel: it.title, query: `${activeSchool} ${it.query}`, leadText: it.row.answer || '', row: it.row });
+            } catch { showToast('办事包模块加载失败，请检查网络后重试', 'error'); }
           });
         });
         bodySlot.querySelectorAll('[data-pc-sim]').forEach(btn => {
           btn.addEventListener('click', async () => {
-            dlg.close();
-            const { openPolicySimulatorDialog } = await import('./policy-simulator.js');
-            openPolicySimulatorDialog({ initialSchool: activeSchool, initialScenario: btn.getAttribute('data-pc-sim') });
+            try {
+              const { openPolicySimulatorDialog } = await import('./policy-simulator.js');
+              dlg.close();
+              openPolicySimulatorDialog({ initialSchool: activeSchool, initialScenario: btn.getAttribute('data-pc-sim') });
+            } catch { showToast('政策沙盘模块加载失败，请检查网络后重试', 'error'); }
           });
         });
       };
@@ -279,15 +284,14 @@ export function openPolicyCalendarDialog({ initialSchool = '', focusMonth = 0 } 
         const list = upcoming.length ? upcoming : calendar.items.slice(0, 3);
         const text = [
           `【${calendar.school} · ${calendar.currentMonth}月校规节点提醒】`,
-          ...list.map((it, idx) => `${idx + 1}. ${it.windowLabel} · ${it.title}${it.deadlines?.[0] ? `（${it.deadlines[0]}）` : ''}${it.sourceUrl ? ` ${it.sourceUrl}` : ''}`)
+          ...list.map((it, idx) => {
+            const safeUrl = /^https?:\/\//i.test(String(it.sourceUrl || '').trim()) ? String(it.sourceUrl).trim() : '';
+            return `${idx + 1}. ${it.windowLabel} · ${it.title}${it.deadlines?.[0] ? `（${it.deadlines[0]}）` : ''}${safeUrl ? ` ${safeUrl}` : ''}`;
+          })
         ].join('\n');
-        try {
-          await navigator.clipboard.writeText(text);
-          showToast('已复制本月紧迫节点提醒', 'success', 2400);
-        } catch {
-          showToast('复制失败，请手动导出 .md', 'error');
-        }
+        await copyTextWithToast(text, '已复制本月紧迫节点提醒', '复制失败，请手动导出 .md');
       });
+      dlg.addEventListener('close', () => { loadSeq += 1; }, { once: true });
 
       loadSchoolRows();
     }

@@ -10,9 +10,9 @@ import {
   formatResearchReportMarkdown,
   formatResearchReportPrintHtml
 } from '../lib/research-report-engine.js';
-import { openSheetDialog, showToast } from './feedback.js';
-import { openEvidenceInspector } from './inspector-drawer.js';
-import { openSchoolSwitcherDialog } from './school-switcher.js';
+import { copyTextWithToast, openSheetDialog, showToast } from './feedback.js';
+import { openEvidenceInspector } from './inspector-opener.js';
+import { openSchoolSwitcherDialog } from './school-switcher-opener.js';
 
 export function openResearchReportDialog({ initialSchools = [] } = {}) {
   const defaults = [appState.school || '湖南文理学院', '清华大学', '浙江大学'];
@@ -81,6 +81,8 @@ export function openResearchReportDialog({ initialSchools = [] } = {}) {
             if (pickedSchools.length <= 2) return;
             const idx = Number(btn.getAttribute('data-rr-del'));
             pickedSchools = pickedSchools.filter((_, i) => i !== idx);
+            currentReport = null;
+            syncActionBtns(false);
             renderTags();
           });
         });
@@ -90,6 +92,8 @@ export function openResearchReportDialog({ initialSchools = [] } = {}) {
             if (pickedSchools.includes(picked)) { showToast(`「${picked}」已在列表中`, 'info', 2000); return; }
             if (pickedSchools.length >= 4) { showToast('最多同时生成 4 所高校的深度研报', 'info', 2200); return; }
             pickedSchools = [...pickedSchools, picked];
+            currentReport = null;
+            syncActionBtns(false);
             renderTags();
           });
         });
@@ -98,8 +102,9 @@ export function openResearchReportDialog({ initialSchools = [] } = {}) {
       const generate = async () => {
         if (pickedSchools.length < 2) { showToast('请至少选择 2 所高校', 'info'); return; }
         const seq = ++loadSeq;
+        currentReport = null;
         syncActionBtns(false);
-        runBtn.disabled = true;
+        if (runBtn) runBtn.disabled = true;
         slotEl.innerHTML = `<div class="surface-paper caption-4">正在并行核验 ${esc(pickedSchools.join('、'))} 的 8 大核心校规条款…</div>`;
         try {
           const rowsBySchool = {};
@@ -178,9 +183,11 @@ export function openResearchReportDialog({ initialSchools = [] } = {}) {
             });
           });
         } catch (err) {
-          slotEl.innerHTML = `<div class="surface-paper caption-4 text-danger">研报生成失败：${esc(err?.message || '网络波动，请稍后重试')}</div>`;
+          if (seq === loadSeq && dlg.isConnected) {
+            slotEl.innerHTML = `<div class="surface-paper caption-4 text-danger">研报生成失败：${esc(err?.message || '网络波动，请稍后重试')}</div>`;
+          }
         } finally {
-          runBtn.disabled = false;
+          if (seq === loadSeq && runBtn) runBtn.disabled = false;
         }
       };
 
@@ -188,6 +195,7 @@ export function openResearchReportDialog({ initialSchools = [] } = {}) {
         btn.addEventListener('click', () => {
           const preset = REPORT_PRESETS.find(p => p.id === btn.getAttribute('data-rr-preset'));
           if (!preset) return;
+          dlg.querySelectorAll('[data-rr-preset]').forEach(b => b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'));
           pickedSchools = [...preset.schools];
           renderTags();
           generate();
@@ -211,17 +219,13 @@ export function openResearchReportDialog({ initialSchools = [] } = {}) {
         const url = URL.createObjectURL(blob);
         const win = window.open(url, '_blank', 'noopener');
         if (!win) showToast('浏览器拦截了弹出窗口，请允许弹窗或下载 Markdown 研报', 'info', 3500);
+        else setTimeout(() => { try { win.focus(); win.print(); } catch {} }, 350);
         setTimeout(() => { try { URL.revokeObjectURL(url); } catch {} }, 60000);
       });
-      copyBtn?.addEventListener('click', async () => {
-        if (!currentReport) return;
-        try {
-          await navigator.clipboard.writeText(currentReport.executiveSummary);
-          showToast('已复制研报核心结论', 'success');
-        } catch {
-          showToast('复制失败，请手动选中复制', 'info');
-        }
+      copyBtn?.addEventListener('click', () => {
+        if (currentReport) copyTextWithToast(currentReport.executiveSummary, '已复制研报核心结论', '复制失败，请手动选中复制', 'info');
       });
+      dlg.addEventListener('close', () => { loadSeq += 1; }, { once: true });
 
       renderTags();
       generate();

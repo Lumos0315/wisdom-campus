@@ -10,6 +10,7 @@ const FILTER_ITEMS = [
 export function renderNLFilterBar(container, onChange) {
   if (!container) return;
   const draw = () => {
+    if (!container.isConnected) return;
     const activeCount = Object.values(appState.filters).filter(Boolean).length;
     container.innerHTML = `
       <div class="wc-filter-bar" role="group" aria-label="按条件筛选"><span class="caption-5 row-sm shrink-0">

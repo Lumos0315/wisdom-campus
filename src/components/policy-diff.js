@@ -2,8 +2,8 @@ import { appState, bus, esc } from '../lib/bus.js';
 import { fetchTopicSliceFast, getActiveAnswers, getSchoolCompletenessList, getTitleByNo, isHandbookCacheLive, loadAllHandbookAnswers } from '../lib/handbook-db.js';
 import { iconSvg } from '../lib/icons.js';
 import { describeSourceLink, describeSourceUnit, extractDomain, renderAnnotatedSkeleton, renderHighlightText } from './annotation-ui.js';
-import { renderEmptyState, showToast } from './feedback.js';
-import { openEvidenceInspector } from './inspector-drawer.js';
+import { copyTextWithToast, renderEmptyState, showToast } from './feedback.js';
+import { openEvidenceInspector } from './inspector-opener.js';
 import { renderTrafficLight } from './traffic-light.js';
 const FAST_DIFF_TOPICS = [44, 14, 42, 74, 125, 236, 238];
 export function extractDimension(text, kind) {
@@ -62,10 +62,13 @@ export function mountPolicyDiffStudio(container, initial = {}) {
   if (!container) return () => {};
   let selectedTopicNo = Number(initial.questionNo) || 44;
   let diffOnly = false;
+  let disposed = false;
+  let renderSeq = 0;
   let pickedSchools = Array.isArray(initial.schools) && initial.schools.length >= 2
     ? initial.schools.slice(0, 3)
     : ['清华大学', '浙江大学', '湖南文理学院'];
   const render = async () => {
+    const mySeq = ++renderSeq;
     if (appState.dbStatus === 'offline') {
       container.innerHTML = renderEmptyState({
         icon: 'warning',
@@ -104,6 +107,7 @@ export function mountPolicyDiffStudio(container, initial = {}) {
         schoolsMeta = topicRows.map(r => ({ school: r.school }));
       }
     }
+    if (mySeq !== renderSeq || disposed || !container.isConnected) return;
     const topicMap = new Map(topics.map(t => [t.no, t]));
     const bySchool = new Map(topicRows.map(r => [r.school, r]));
     const availableSchoolNames = topicRows.map(r => r.school);
@@ -199,13 +203,16 @@ export function mountPolicyDiffStudio(container, initial = {}) {
         await exportAnnotationShareCard({ mode: 'compare', title: `${pickedSchools.join(' vs ')} · ${curTopic?.title || '校规对比'}`, topicLabel: curTopic?.title || '多校逐条对比', items: compareItems, filenameTag: `${pickedSchools.join('vs')}-对比` });
       } catch (err) { showToast(err?.message || '生成批注图失败', 'error'); }
     });
-    container.querySelector('#diffCopyBtn')?.addEventListener('click', async () => {
-      const lines = [`【WisdomCampus 多校规定对比】${curTopic?.title || ''}`, ...compareItems.map(({ school, row }) => row ? `- ${school}（${row.source_date || '近期'}）：${String(row.answer || '').slice(0, 140)} ${row.source_url || ''}` : `- ${school}：暂未收录`)];
-      try { await navigator.clipboard.writeText(lines.join('\n')); showToast('已复制对比摘要', 'success'); }
-      catch { showToast('复制失败，请检查剪贴板权限', 'error'); }
+    container.querySelector('#diffCopyBtn')?.addEventListener('click', () => {
+      const lines = [`【WisdomCampus 多校规定对比】${curTopic?.title || ''}`, ...compareItems.map(({ school, row }) => {
+        if (!row) return `- ${school}：暂未收录`;
+        const safeUrl = /^https?:\/\//i.test(String(row.source_url || '').trim()) ? String(row.source_url).trim() : '';
+        return `- ${school}（${row.source_date || '近期'}）：${String(row.answer || '').slice(0, 140)}${safeUrl ? ` ${safeUrl}` : ''}`;
+      })];
+      copyTextWithToast(lines.join('\n'), '已复制对比摘要', '复制失败，请检查剪贴板权限');
     });
   };
-  const offReady = bus.on('db:ready', () => { if (container.isConnected) render(); });
+  const offReady = bus.on('db:ready', () => { if (!disposed && container.isConnected) render(); });
   render();
-  return () => offReady();
+  return () => { disposed = true; renderSeq += 1; offReady(); };
 }

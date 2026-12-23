@@ -109,7 +109,13 @@ export function openSheetDialog({ id, title, bodyHtml, footerHtml = '', onMount 
     }, 30);
   });
   lockPageScroll();
-  dialog.showModal();
+  try {
+    dialog.showModal();
+  } catch {
+    releaseLock();
+    dialog.remove();
+    return dialog;
+  }
   if (typeof onMount === 'function') onMount(dialog);
   requestAnimationFrame(() => {
     const firstFocusable = dialog.querySelector('input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled])');
@@ -153,4 +159,32 @@ export function openConfirmDialog({ id, title, messageHtml, caveatHtml = '', con
       }));
     }
   });
+}
+export async function copyTextWithToast(text, successMsg = '已复制到剪贴板', failMsg = '复制失败，请手动选中复制', failTone = 'error') {
+  const str = String(text ?? '');
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(str);
+      showToast(successMsg, 'success');
+      return true;
+    }
+  } catch {}
+  try {
+    if (typeof document !== 'undefined' && document.body) {
+      const ta = document.createElement('textarea');
+      ta.value = str;
+      ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0;';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = typeof document.execCommand === 'function' && document.execCommand('copy');
+      ta.remove();
+      if (ok) {
+        showToast(successMsg, 'success');
+        return true;
+      }
+    }
+  } catch {}
+  showToast(failMsg, failTone);
+  return false;
 }

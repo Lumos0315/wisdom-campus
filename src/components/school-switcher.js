@@ -14,9 +14,10 @@ export function openSchoolSwitcherDialog(onSelect) {
   let schools = [];
   let loadState = 'loading'; // loading | ready | error
   let alive = true;
+  let loadSeq = 0;
   const bodyHtml = `
-    <div class="stack-sm"><div class="row-wrap"><input type="search" id="swSearchInput" class="field flex-1" placeholder="输入学校名或城市（如：湖南文理 / 清华 / 长沙）" autofocus><button type="button" class="btn ghost sm" id="swClearBtn">全部高校</button> </div><div class="switcher-alpha-bar" id="swRegions">
-        ${REGIONS.map(r => `<button type="button" class="alpha-btn ${r.key === 'ALL' ? 'active' : ''}" data-reg="${esc(r.key)}">${esc(r.label)}</button>`).join('')}
+    <div class="stack-sm"><div class="row-wrap"><input type="search" id="swSearchInput" class="field flex-1" placeholder="输入学校名或城市（如：湖南文理 / 清华 / 长沙）" autofocus><button type="button" class="btn ghost sm" id="swClearBtn">全部高校</button> </div><div class="switcher-alpha-bar" id="swRegions" role="group" aria-label="按地区筛选高校">
+        ${REGIONS.map(r => `<button type="button" class="alpha-btn ${r.key === 'ALL' ? 'active' : ''}" data-reg="${esc(r.key)}" aria-pressed="${r.key === 'ALL' ? 'true' : 'false'}">${esc(r.label)}</button>`).join('')}
       </div><div class="caption-5" id="swCountHint">正在读取学校目录…</div><div class="switcher-list" id="swList"><div class="caption-3" style="padding:16px 0;">正在加载学校目录，首次打开请稍候…</div></div></div>
   `;
   openSheetDialog({
@@ -79,14 +80,15 @@ export function openSchoolSwitcherDialog(onSelect) {
         });
       };
       const load = async (force = false) => {
+        const seq = ++loadSeq;
         loadState = 'loading';
         renderList();
         try {
           const list = await getSchoolPickerList(force);
-          if (!alive) return;
+          if (!alive || seq !== loadSeq) return;
           schools = Array.isArray(list) ? list : [];
           loadState = schools.length ? 'ready' : 'error';
-        } catch { if (!alive) return; loadState = 'error'; }
+        } catch { if (!alive || seq !== loadSeq) return; loadState = 'error'; }
         renderList();
       };
       input.addEventListener('input', () => { query = input.value; renderList(); });
@@ -99,11 +101,14 @@ export function openSchoolSwitcherDialog(onSelect) {
       dlg.querySelectorAll('[data-reg]').forEach(btn => {
         btn.addEventListener('click', () => {
           activeRegion = btn.getAttribute('data-reg');
-          dlg.querySelectorAll('[data-reg]').forEach(b => b.classList.toggle('active', b === btn));
+          dlg.querySelectorAll('[data-reg]').forEach(b => {
+            b.classList.toggle('active', b === btn);
+            b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+          });
           renderList();
         });
       });
-      dlg.addEventListener('close', () => { alive = false; });
+      dlg.addEventListener('close', () => { alive = false; loadSeq += 1; }, { once: true });
       load(false);
     }
   });

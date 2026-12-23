@@ -3,6 +3,7 @@ import { getWorkbenchSnapshot } from '../data/demo-snapshots.js';
 import { fetchTopicSliceFast, loadAllHandbookAnswers } from '../lib/handbook-db.js';
 import { iconSvg } from '../lib/icons.js';
 import { extractDomain, renderAnnotatedSkeleton, renderCitationMarker, renderHighlightText, wireCitationHovercards } from './annotation-ui.js';
+import { showToast } from './feedback.js';
 import { openEvidenceInspector } from './inspector-opener.js';
 import { openSchoolSwitcherDialog } from './school-switcher-opener.js';
 const WORKBENCH_TOPICS = [
@@ -108,7 +109,7 @@ export function mountHeroWorkbench(container) {
       }
     });
     container.querySelector('#wbSwitchSchoolBtn')?.addEventListener('click', () => openSchoolSwitcherDialog(() => render()));
-    container.querySelector('#wbEmptyRetryBtn')?.addEventListener('click', async () => { await loadAllHandbookAnswers(true); render(); });
+    container.querySelector('#wbEmptyRetryBtn')?.addEventListener('click', async () => { await loadAllHandbookAnswers(true).catch(() => {}); render(); });
     container.querySelectorAll('[data-wb-topic]').forEach(btn => {
       btn.addEventListener('click', () => {
         const nextNo = Number(btn.getAttribute('data-wb-topic'));
@@ -135,8 +136,12 @@ export function mountHeroWorkbench(container) {
       });
     });
     container.querySelector('#wbOpenReportBtn')?.addEventListener('click', async () => {
-      const { openResearchReportDialog } = await import('./research-report-modal.js');
-      openResearchReportDialog({ initialSchools: picked.map(r => r.school) });
+      try {
+        const { openResearchReportDialog } = await import('./research-report-modal.js');
+        openResearchReportDialog({ initialSchools: picked.map(r => r.school) });
+      } catch {
+        showToast('多校深度研报模块加载失败，请检查网络后重试', 'error');
+      }
     });
     container.querySelector('#wbOpenDiffBtn')?.addEventListener('click', () => {
       bus.emit('navigate', {
@@ -159,7 +164,7 @@ export function mountHeroWorkbench(container) {
         <section class="compare-trio-wrap" id="heroWorkbench"><div class="wc-empty"><div class="wc-empty-art">${iconSvg('warning', 'lg')}</div><div class="stack-xs" style="max-width:440px;"><h3 class="title-2">当前离线，暂不展示未缓存的跨校对照</h3><p class="body-6 muted">为确保每一条规定都可追溯至学校官网，断网时不会展示编造内容。恢复网络后点击重试即可。</p></div>
             <button type="button" class="btn primary sm" id="wbOfflineRetryBtn">重新连接</button> </div></section>
       `;
-      container.querySelector('#wbOfflineRetryBtn')?.addEventListener('click', async () => { await loadAllHandbookAnswers(true); render(); });
+      container.querySelector('#wbOfflineRetryBtn')?.addEventListener('click', async () => { await loadAllHandbookAnswers(true).catch(() => {}); render(); });
       return;
     }
     const seq = ++paintSeq;
@@ -177,11 +182,11 @@ export function mountHeroWorkbench(container) {
           sk.innerHTML = `
             <div class="wc-empty"><div class="wc-empty-art">${iconSvg('clock', 'lg')}</div><div class="stack-xs" style="max-width:420px;"><h3 class="title-2">连接高校规定库偏慢</h3><p class="body-6 muted">当前网络响应较慢，你可以点击重试，或直接在上方输入具体问题查询。</p></div><button type="button" class="btn primary sm" id="wbSlowRetryBtn">重新加载</button> </div>
           `;
-          sk.querySelector('#wbSlowRetryBtn')?.addEventListener('click', async () => { await loadAllHandbookAnswers(true); render(); });
+          sk.querySelector('#wbSlowRetryBtn')?.addEventListener('click', async () => { await loadAllHandbookAnswers(true).catch(() => {}); render(); });
         }
       }, 6000);
     }
-    const topicRows = await fetchTopicSliceFast(activeNo);
+    const topicRows = await fetchTopicSliceFast(activeNo).catch(() => []);
     clearTimeout(loadingTimeout);
     if (disposed || !container.isConnected || seq !== paintSeq) return;
     if (Array.isArray(topicRows) && topicRows.length) {

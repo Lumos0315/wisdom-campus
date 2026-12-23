@@ -133,6 +133,18 @@ export const UNAMBIGUOUS_ALIASES = {
   '华侨': '华侨大学',
   '绍兴文理': '绍兴文理学院'
 };
+export const AMBIGUOUS_ALIASES = {
+  '交大': ['上海交通大学', '西安交通大学', '北京交通大学', '西南交通大学'],
+  '科大': ['中国科学技术大学', '华中科技大学', '电子科技大学', '南方科技大学'],
+  '地大': ['中国地质大学（武汉）', '中国地质大学（北京）'],
+  '石大': ['中国石油大学（华东）', '中国石油大学（北京）'],
+  '河大': ['河南大学', '河北大学'],
+  '师大': ['北京师范大学', '华东师范大学', '华中师范大学', '华南师范大学', '湖南师范大学'],
+  '农大': ['中国农业大学', '华南农业大学', '华中农业大学', '南京农业大学'],
+  '财大': ['上海财经大学', '中央财经大学', '西南财经大学', '中南财经政法大学'],
+  '工大': ['哈尔滨工业大学', '北京工业大学', '广东工业大学', '合肥工业大学'],
+  '民大': ['中央民族大学', '中南民族大学', '西南民族大学', '西北民族大学']
+};
 export function registerSchoolNames(names = []) {
   const uniq = new Set(dynamicSchools);
   for (const n of names) {
@@ -154,7 +166,7 @@ function getAllCandidateFullNames(extraSchools = []) {
 export function detectSchools(text, extraSchools = []) {
   const raw = String(text || '').trim();
   if (!raw) {
-    return { schools: [], isMultiSchool: false, singleSchool: '', matchedSpans: [], strippedText: '' };
+    return { schools: [], isMultiSchool: false, singleSchool: '', matchedSpans: [], strippedText: '', ambiguous: [] };
   }
   const hits = [];
   const occupied = new Array(raw.length).fill(false);
@@ -174,13 +186,22 @@ export function detectSchools(text, extraSchools = []) {
       idx = raw.indexOf(full, idx + full.length);
     }
   }
+  const LEADING_QUERY_NOISE_RE = /^(?:请问一下|请问|我想问|我想查|想查一下|帮我查|查一下|查询|了解一下|关于|如果|假如|听说|大一上|大一下|大二上|大二下|大一|大二|大三|大四|研一|研二|研三|本科生|本科|研究生|新生|在校|在|去|到|上|读|考上|报考|申请|转入|转出|我|你|他|她)+/;
+  const NON_SCHOOL_FACULTY_RE = /^(?:计算机|软件|人工智能|信息|电子信息|电子|通信|自动化|机械|材料|土木|建筑|化学|化工|物理|数学|统计|生命科学|生物|农|林|动物科学|食品|环境|资源环境|地理|海洋|医|临床医|口腔医|药|护理|公共卫生|法|政法|经济|管理|经济管理|经管|商|金融|会计|公共管理|马克思主义|文|历史|哲学|新闻|新闻传播|传媒|外国语|外语|教育|心理|体育|艺术|音乐|美术|设计|国际教育|继续教育|创新创业|研究生|本科生|荣誉|致远|元培|竺可桢|二级|本|原|目标|转入|转出|所在|各个|其他|别的|不同|外省|外校|贵|我们|咱们|每所|原所在)学院$/;
+  const NON_SCHOOL_UNIV_RE = /^(?:本|贵|我们|咱们|其他|别的|不同|各个|每所|所在|目标|原|原所在|转入|转出|外省|外校|普通|重点|公办|民办|国内|国外|海外|本科|专科|综合|全国|全校|各大|各所|所有|很多|不少|一般|多数|大部分|什么|哪个|哪所|好|差|名牌|知名|一流|双一流|一本|二本|大一|大二|大三|大四|高校|读|上|考|考上)大学$/;
   const genericRe = /([\u4e00-\u9fa5]{2,10}(?:大学|学院))/g;
   let m;
   while ((m = genericRe.exec(raw)) !== null) {
-    const span = m[1];
-    const start = m.index;
+    let span = m[1];
+    let start = m.index;
     const end = start + span.length;
-    if (/^(本|贵|我们|咱们|其他|别的|不同|各个|每所|所在|目标|原|外省|外校|二级|转入|原所在)(?:大学|学院)$/.test(span)) continue;
+    const strippedLead = span.replace(LEADING_QUERY_NOISE_RE, '');
+    if (strippedLead !== span) {
+      start += span.length - strippedLead.length;
+      span = strippedLead;
+    }
+    if (span.length < 4) continue;
+    if (NON_SCHOOL_FACULTY_RE.test(span) || NON_SCHOOL_UNIV_RE.test(span)) continue;
     if (canPlace(start, end)) {
       markRange(start, end);
       hits.push({ start, end, school: span, span });
@@ -195,16 +216,44 @@ export function detectSchools(text, extraSchools = []) {
         const nextCh = raw[idx + alias.length] || '';
         const isMidWord = (nextCh === '学' && alias.endsWith('大'))
           || (alias === '北大' && /[华东西南]/.test(prevCh))
-          || (alias === '人大' && /[他本个每]/.test(prevCh))
-          || (alias === '中大' && /[高初小]/.test(prevCh))
+          || (alias === '人大' && (/[他本个每有别]/.test(prevCh) || /[一二三四代众家多概半]/.test(nextCh)))
+          || (alias === '中大' && (/[高初小舍室试屋年途期其当]/.test(prevCh) || /[功型量题事门促考专巴部约概多半]/.test(nextCh)))
+          || (alias === '上大' && (/[晚早床线网课马向以至最刚正初]/.test(prevCh) || /[功声学型量号多小门一二三四课]/.test(nextCh)))
           || (alias === '南大' && /[湖河海济东]/.test(prevCh))
           || (alias === '东大' && /[广山辽]/.test(prevCh))
-          || (alias === '山大' && /[中燕佛鞍]/.test(prevCh))
+          || (alias === '山大' && /[中燕佛鞍力]/.test(prevCh))
           || (alias === '海大' && /[上南青]/.test(prevCh))
-          || (alias === '广大' && /[最很]/.test(prevCh));
+          || (alias === '广大' && (/[最很]/.test(prevCh) || /[同学生师群考新校]/.test(nextCh)))
+          || (alias === '重大' && (/[生有具]/.test(prevCh) || /[违疾事改问项变影意突大工调通责安]/.test(nextCh)))
+          || (alias === '大工' && (/[重太伟最巨]/.test(prevCh) || /[作程厂具]/.test(nextCh)))
+          || (alias === '新大' && (/[迎翻更重]/.test(prevCh) || /[礼纲门楼厅]/.test(nextCh)))
+          || (alias === '法大' && (/[办没无做写算说]/.test(prevCh) || /[全声面量]/.test(nextCh)))
+          || (alias === '天大' && nextCh === '的');
         if (!isMidWord) {
           markRange(idx, idx + alias.length);
           hits.push({ start: idx, end: idx + alias.length, school: canonical, span: alias });
+        }
+      }
+      idx = raw.indexOf(alias, idx + alias.length);
+    }
+  }
+  const ambiguous = [];
+  const seenAmb = new Set();
+  for (const [alias, candidates] of Object.entries(AMBIGUOUS_ALIASES)) {
+    let idx = raw.indexOf(alias);
+    while (idx !== -1) {
+      if (canPlace(idx, idx + alias.length) && !seenAmb.has(alias)) {
+        const prevCh = idx > 0 ? raw[idx - 1] : '';
+        const nextCh = raw[idx + alias.length] || '';
+        const isFalseAmb = (nextCh === '学' && alias.endsWith('大'))
+          || (alias === '师大' && (/[老导教名]/.test(prevCh) || /[家组]/.test(nextCh)))
+          || (alias === '地大' && (/[场当异本外各]/.test(prevCh) || /[物病医院]/.test(nextCh)))
+          || (alias === '工大' && (/[打分重勤用停施人]/.test(prevCh) || /[队户修赛]/.test(nextCh)))
+          || (alias === '农大' && /[三助惠涉]/.test(prevCh))
+          || (alias === '财大' && /[发理生]/.test(prevCh));
+        if (!isFalseAmb) {
+          seenAmb.add(alias);
+          ambiguous.push({ alias, candidates });
         }
       }
       idx = raw.indexOf(alias, idx + alias.length);
@@ -221,7 +270,8 @@ export function detectSchools(text, extraSchools = []) {
     isMultiSchool: uniqueSchools.length >= 2,
     singleSchool: uniqueSchools.length === 1 ? uniqueSchools[0] : '',
     matchedSpans: hits.map(h => h.span),
-    strippedText: stripped
+    strippedText: stripped,
+    ambiguous
   };
 }
 export function detectSchool(text, extraSchools = []) { return detectSchools(text, extraSchools).singleSchool; }

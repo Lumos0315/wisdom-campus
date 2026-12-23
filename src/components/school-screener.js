@@ -2,15 +2,17 @@ import { appState, bus, esc } from '../lib/bus.js';
 import { downloadBlobFile, sanitizeFilename } from '../lib/format-utils.js';
 import { getActiveAnswers, getSchoolCompletenessList, isHandbookCacheLive, loadAllHandbookAnswers } from '../lib/handbook-db.js';
 import { iconSvg } from '../lib/icons.js';
+import { tryNativePrintHtml } from '../lib/native-bridge.js';
 import {
   SCREENER_CRITERIA,
   SCREENER_PRESETS,
   formatScreenerCsv,
   formatScreenerMarkdown,
+  formatScreenerPrintHtml,
   screenSchoolsByPolicy
 } from '../lib/school-screener-engine.js';
 import { renderEmptyState, showToast } from './feedback.js';
-import { openEvidenceInspector } from './inspector-drawer.js';
+import { openEvidenceInspector } from './inspector-opener.js';
 
 export function mountSchoolScreener(container) {
   if (!container) return () => {};
@@ -21,6 +23,8 @@ export function mountSchoolScreener(container) {
   let schoolsMeta = [];
   let lastResults = [];
   let searchTimer = 0;
+  let pkTimer = 0;
+  let loadSeq = 0;
   let isLoading = true;
   const pickedForPk = new Set();
 
@@ -33,9 +37,10 @@ export function mountSchoolScreener(container) {
               <h2 class="heading-4" id="screenerHeading" data-anchor>${iconSvg('sliders', 'sm')} <span class="scr-head-seg">365 校政策条件</span><span class="scr-head-seg">反向选校筛查</span></h2>
               <p class="caption-3 mt-xs">勾选你在意的校规条件，从全国真实高校公开条文中反向筛出更契合的学校（未收录维度如实标注，绝不猜测）。</p>
             </div>
-            <div class="row-wrap shrink-0">
+            <div class="row-wrap scr-head-actions">
               <button type="button" class="btn ghost sm" id="scrExportCsvBtn">${iconSvg('download', 'xs')} 导出 CSV</button>
               <button type="button" class="btn ghost sm" id="scrExportMdBtn">${iconSvg('file-text', 'xs')} 导出简报 .md</button>
+              <button type="button" class="btn ghost sm" id="scrPrintBtn">${iconSvg('file-text', 'xs')} 打印选校单</button>
             </div>
           </div>
           <div class="row-wrap" role="group" aria-label="快捷选校偏好组合">
@@ -108,6 +113,22 @@ export function mountSchoolScreener(container) {
       const fname = `${sanitizeFilename(`WisdomCampus-选校筛查简报-${new Date().toISOString().slice(0, 10)}`)}.md`;
       if (downloadBlobFile(fname, md, 'text/markdown;charset=utf-8')) showToast(`已导出选校筛查简报 ${fname}`, 'success');
     });
+    container.querySelector('#scrPrintBtn')?.addEventListener('click', () => {
+      if (!lastResults.length) { showToast('当前没有可打印的筛查结果', 'info'); return; }
+      const sf = appState.studioFilters || {};
+      const html = formatScreenerPrintHtml(lastResults, selectedCriteria, { region: sf.region || 'ALL', keyword });
+      const title = `WisdomCampus-选校单-${new Date().toISOString().slice(0, 10)}`;
+      if (tryNativePrintHtml(html, title)) return;
+      try {
+        const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const win = window.open(url, '_blank', 'noopener,noreferrer');
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+        if (win) { showToast('已打开 A4 批注本选校单，可直接打印或另存 PDF', 'success'); return; }
+      } catch {}
+      const fname = `${sanitizeFilename(title)}.html`;
+      if (downloadBlobFile(fname, html, 'text/html;charset=utf-8')) showToast(`浏览器拦截了新窗口，已自动下载可打印选校单 ${fname}`, 'info');
+    });
   };
 
   const syncPkBar = () => {
@@ -136,12 +157,16 @@ export function mountSchoolScreener(container) {
     bar.querySelector('#scrPkRadarBtn')?.addEventListener('click', () => bus.emit('navigate', { view: 'discover', tab: 'radar', schoolA: picked[0], schoolB: picked[1] }));
     bar.querySelector('#scrPkDiffBtn')?.addEventListener('click', () => bus.emit('navigate', { view: 'discover', tab: 'diff', questionNo: 44, schools: picked }));
     bar.querySelector('#scrPkReportBtn')?.addEventListener('click', async () => {
-      const { openResearchReportDialog } = await import('./research-report-modal.js');
-      openResearchReportDialog({ initialSchools: picked });
+      try {
+        const { openResearchReportDialog } = await import('./research-report-modal.js');
+        if (!container.isConnected) return;
+        openResearchReportDialog({ initialSchools: picked });
+      } catch { showToast('多校深度研报模块加载失败，请稍后重试', 'error'); }
     });
     bar.querySelector('#scrPkPassportBtn')?.addEventListener('click', () => {
-      bus.emit('navigate', 'home');
-      setTimeout(() => bus.emit('passport:open-pk', { schoolA: picked[0], schoolB: picked[1] }), 120);
+      bus.emit('navigate', { view: 'ask' });
+      clearTimeout(pkTimer);
+      pkTimer = setTimeout(() => bus.emit('passport:open-pk', { schoolA: picked[0], schoolB: picked[1] }), 120);
     });
   };
 
@@ -151,7 +176,7 @@ export function mountSchoolScreener(container) {
     const summaryEl = container.querySelector('#scrSummaryMeta');
     const pagerWrap = container.querySelector('#scrPagerWrap');
     if (!listSlot || !summaryEl || !pagerWrap) return;
-    ['#scrExportCsvBtn', '#scrExportMdBtn'].forEach(sel => { const b = container.querySelector(sel); if (b) b.disabled = false; });
+    ['#scrExportCsvBtn', '#scrExportMdBtn', '#scrPrintBtn'].forEach(sel => { const b = container.querySelector(sel); if (b) b.disabled = false; });
 
     const sf = appState.studioFilters || {};
     const out = screenSchoolsByPolicy({
@@ -224,7 +249,7 @@ export function mountSchoolScreener(container) {
                       <span class="sim-pill ${pillCls}">${pillTxt}</span>
                     </div>
                     <p class="caption-5 muted">${esc(d.quote)}</p>
-                    ${d.row ? `<div class="row-sm"><button type="button" class="btn link caption-5" data-scr-inspect="${esc(item.school)}::${esc(d.id)}">看条文全文</button>${d.sourceUrl ? `<a class="btn link caption-5" href="${esc(d.sourceUrl)}" target="_blank" rel="noopener noreferrer">官网原文 ${iconSvg('arrow-up-right', 'xs')}</a>` : ''}</div>` : ''}
+                    ${d.row ? `<div class="row-sm"><button type="button" class="btn link caption-5" data-scr-inspect="${esc(item.school)}::${esc(d.id)}">看条文全文</button>${/^https?:\/\//i.test(String(d.sourceUrl || '').trim()) ? `<a class="btn link caption-5" href="${esc(String(d.sourceUrl).trim())}" target="_blank" rel="noopener noreferrer">官网原文 ${iconSvg('arrow-up-right', 'xs')}</a>` : ''}</div>` : ''}
                   </li>
                 `;
               }).join('')}
@@ -272,7 +297,7 @@ export function mountSchoolScreener(container) {
     const summaryEl = container.querySelector('#scrSummaryMeta');
     const listSlot = container.querySelector('#scrListSlot');
     const pagerWrap = container.querySelector('#scrPagerWrap');
-    ['#scrExportCsvBtn', '#scrExportMdBtn'].forEach(sel => { const b = container.querySelector(sel); if (b) b.disabled = true; });
+    ['#scrExportCsvBtn', '#scrExportMdBtn', '#scrPrintBtn'].forEach(sel => { const b = container.querySelector(sel); if (b) b.disabled = true; });
     if (summaryEl) summaryEl.textContent = '正在同步全国高校公开条款…';
     if (pagerWrap) pagerWrap.innerHTML = '';
     if (listSlot) {
@@ -294,12 +319,16 @@ export function mountSchoolScreener(container) {
   };
 
   const loadData = async () => {
+    const seq = ++loadSeq;
     if (!container.querySelector('#scrRoot')) buildShell();
     isLoading = !isHandbookCacheLive();
     if (isLoading) renderLoadingState();
-    const [rows, meta] = await Promise.all([getActiveAnswers(''), getSchoolCompletenessList()]);
-    if (!container.isConnected) return;
-    if (!rows.length) {
+    const [rows, meta] = await Promise.all([
+      getActiveAnswers('').catch(() => []),
+      getSchoolCompletenessList().catch(() => [])
+    ]);
+    if (seq !== loadSeq || !container.isConnected) return;
+    if (!Array.isArray(rows) || !rows.length) {
       isLoading = false;
       container.innerHTML = renderEmptyState({
         icon: 'warning',
@@ -308,11 +337,11 @@ export function mountSchoolScreener(container) {
         actionLabel: '重新连接',
         actionId: 'scrRetryBtn'
       });
-      container.querySelector('#scrRetryBtn')?.addEventListener('click', async () => { await loadAllHandbookAnswers(true); loadData(); });
+      container.querySelector('#scrRetryBtn')?.addEventListener('click', async () => { await loadAllHandbookAnswers(true).catch(() => {}); if (!container.isConnected) return; loadData(); });
       return;
     }
     allRows = rows;
-    schoolsMeta = meta;
+    schoolsMeta = Array.isArray(meta) ? meta : [];
     isLoading = false;
     container.querySelector('#scrListSlot')?.removeAttribute('aria-busy');
     renderResults();
@@ -320,5 +349,5 @@ export function mountSchoolScreener(container) {
 
   const offStudio = bus.on('studio:filters', () => { pageLimit = 24; renderResults(); });
   loadData();
-  return () => { clearTimeout(searchTimer); offStudio(); };
+  return () => { loadSeq += 1; clearTimeout(searchTimer); clearTimeout(pkTimer); offStudio(); };
 }

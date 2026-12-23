@@ -75,8 +75,9 @@ export const REGION_GROUPS = [
 ];
 export function coordsForCity(city, schoolName = '') {
   const c = String(city || '').trim();
+  const s = String(schoolName || '').trim();
   if (CITY_COORDS[c]) return CITY_COORDS[c];
-  for (const [key, val] of Object.entries(CITY_COORDS)) { if (c.includes(key) || schoolName.includes(key)) return val; }
+  for (const [key, val] of Object.entries(CITY_COORDS)) { if (c.includes(key) || s.includes(key)) return val; }
   return [113.5, 32.5];
 }
 export function matchRegionGroup(city, regionId) {

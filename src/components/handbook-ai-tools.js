@@ -1,9 +1,9 @@
-import { maskSensitiveInput } from '../lib/action-kit-engine.js';
+import { maskSensitiveInput } from '../lib/text-signals.js';
 import { streamAiCompletion } from '../lib/ai-stream.js';
 import { appState, esc } from '../lib/bus.js';
 import { downloadBlobFile, formatDateTime, readLS, sanitizeFilename, writeLS } from '../lib/format-utils.js';
 import { iconSvg } from '../lib/icons.js';
-import { openSheetDialog, showToast } from './feedback.js';
+import { copyTextWithToast, openSheetDialog, showToast } from './feedback.js';
 
 export const AI_TOOL_HISTORY_KEY = 'wc-ai-tool-history-v13';
 const MAX_TOOL_HISTORY = 30;
@@ -124,10 +124,10 @@ export function formatToolReportMarkdown(entry) {
     `- **生成时间**：${formatDateTime(entry.createdAt)}`,
     '',
     '## 我的输入（已脱敏）',
-    entry.input || '（空）',
+    maskSensitiveInput(entry.input || '') || '（空）',
     '',
     '## 分析结果',
-    entry.output || '（空）',
+    maskSensitiveInput(entry.output || '') || '（空）',
     '',
     '> 说明：本记录来自 WisdomCampus 专项学习/事务辅助工具，涉及校规办理节点请以本校教务处/学生处最新官网公告为准。'
   ].filter(Boolean).join('\n');
@@ -201,10 +201,7 @@ function openModuleInteractiveDialog(tool, { stream = true } = {}) {
         out.hidden = false;
         const badgeLabel = entry.mode === 'local' ? '本地框架 · 0 联网' : '分析结果';
         out.innerHTML = `<div class="row-between"><strong class="title-4 text-accent">${esc(entry.toolName || tool.name)} · ${badgeLabel}</strong> <div class="row-sm"><button type="button" class="btn quiet sm" id="modExportMdBtn">${iconSvg('download', 'sm')} 导出 .md</button><button type="button" class="btn quiet sm" id="modCopyOutBtn">${iconSvg('copy', 'sm')} 复制</button></div> </div><div class="ev-card-body mt-sm" style="white-space:pre-wrap;">${esc(entry.output)}</div>`;
-        out.querySelector('#modCopyOutBtn')?.addEventListener('click', async () => {
-          try { await navigator.clipboard.writeText(entry.output); showToast('已复制分析结果', 'success'); }
-          catch { showToast('请手动选中复制', 'info'); }
-        });
+        out.querySelector('#modCopyOutBtn')?.addEventListener('click', () => copyTextWithToast(entry.output, '已复制分析结果', '请手动选中复制', 'info'));
         out.querySelector('#modExportMdBtn')?.addEventListener('click', () => {
           const md = formatToolReportMarkdown(entry);
           const fname = `${sanitizeFilename(tool.name, 'ai-tool')}-记录.md`;
@@ -262,7 +259,7 @@ function openModuleInteractiveDialog(tool, { stream = true } = {}) {
       runBtn.addEventListener('click', async () => {
         const val = ta.value.trim();
         if (val.length < 4) { showToast('请先写下至少 4 个字', 'error'); ta.focus(); return; }
-        const masked = window.WCCore?.maskPII ? window.WCCore.maskPII(val) : maskSensitiveInput(val);
+        const masked = typeof window !== 'undefined' && window.WCCore?.maskPII ? window.WCCore.maskPII(val) : maskSensitiveInput(val);
         const myRun = ++runSeq;
         const controller = new AbortController();
         activeAbort = controller;

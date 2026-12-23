@@ -1,7 +1,8 @@
 import { bus } from './bus.js';
-import { readLS, writeLS } from './format-utils.js';
+import { readLS, readLSString, writeLS, writeLSString } from './format-utils.js';
 import { submitSchoolClaim } from './roles.js';
 import { getSupabaseAnonKey, getSupabaseHeaders, getSupabaseUrl, isSupabaseFeatureEnabled } from './supabase-config.js';
+import { maskSensitiveInput } from './text-signals.js';
 const KEY_VERIFS = 'wc-v85-verifications';
 const KEY_MY_VOTES = 'wc-v85-my-votes';
 const KEY_CORRECTIONS = 'wc-v85-corrections';
@@ -18,7 +19,8 @@ const supaPost = (path, body, { prefer, keepalive } = {}) => fetch(`${getSupabas
 });
 const readRecentQueryStats = () => {
   const cutoff = Date.now() - 7 * 86400000;
-  return readLS(KEY_QUERY_STATS, []).filter(r => Date.parse(r.created_at) >= cutoff);
+  const raw = readLS(KEY_QUERY_STATS, []);
+  return (Array.isArray(raw) ? raw : []).filter(r => Date.parse(r?.created_at) >= cutoff);
 };
 export function applyVoteDelta(counts = { up: 0, down: 0 }, prevVote = 0, nextVote = 0) {
   const next = { up: Number(counts?.up) || 0, down: Number(counts?.down) || 0 };
@@ -30,13 +32,12 @@ export function applyVoteDelta(counts = { up: 0, down: 0 }, prevVote = 0, nextVo
   return next;
 }
 export function getVoterKey() {
-  const bound = window.WCLiving?.getBoundEmailAccount ? window.WCLiving.getBoundEmailAccount() : null;
+  const bound = typeof window !== 'undefined' && window.WCLiving?.getBoundEmailAccount ? window.WCLiving.getBoundEmailAccount() : null;
   if (bound && bound.email) return 'email:' + bound.email.toLowerCase();
-  let id = '';
-  try { id = localStorage.getItem(KEY_VOTER_ID) || ''; } catch {}
+  let id = readLSString(KEY_VOTER_ID, '');
   if (!id) {
     id = 'dev:' + (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
-    try { localStorage.setItem(KEY_VOTER_ID, id); } catch {}
+    writeLSString(KEY_VOTER_ID, id);
   }
   return id;
 }
@@ -99,7 +100,7 @@ export function answerKeyOf(row) {
   return String(row?.id || `${row?.school || 'gen'}::${row?.question_no || 0}`);
 }
 export function getCurrentActor() {
-  const bound = window.WCLiving?.getBoundEmailAccount ? window.WCLiving.getBoundEmailAccount() : null;
+  const bound = typeof window !== 'undefined' && window.WCLiving?.getBoundEmailAccount ? window.WCLiving.getBoundEmailAccount() : null;
   if (bound && bound.email) {
     const verified = bound.verified === true || bound.mode === 'supabase';
     const isEdu = verified && /\.edu\.cn$/i.test(bound.email);
@@ -119,8 +120,7 @@ export function getCurrentActor() {
       badgeHint: '邮箱尚未验证：个人记录仅保存在本机；完成邮箱验证码验证后可跨设备同步。'
     };
   }
-  let localNick = '';
-  try { localNick = localStorage.getItem('wc-v8-guest-nick') || ''; } catch {}
+  const localNick = readLSString('wc-v8-guest-nick', '');
   return {
     mode: 'guest', verified: false, name: localNick || '在校体验同学', email: '', isEdu: false,
     badge: '仅本机保存',
@@ -210,21 +210,23 @@ export function listCorrections() {
   return (isCloudSyncEnabled() && cloudSyncedOnce) ? cloudCorrectionsCache : readLS(KEY_CORRECTIONS, []);
 }
 export async function submitCorrection({ row, reason, suggestedAnswer }) {
-  const cleanReason = String(reason || '').trim();
-  const cleanSuggested = String(suggestedAnswer || '').trim();
+  const cleanReason = maskSensitiveInput(String(reason || '').trim());
+  const cleanSuggested = maskSensitiveInput(String(suggestedAnswer || '').trim());
   if (cleanReason.length < 4) throw new Error('请说明至少 4 个字的问题或过期原因');
   if (cleanSuggested.length < 4) throw new Error('请填写至少 4 个字的建议正确内容');
   const actor = getCurrentActor();
   if (isCloudSyncEnabled() && row?.id && UUID_RE.test(row.id)) {
-    const res = await supaPost('corrections', {
-      answer_id: row.id, school: row.school || '', question_no: row.question_no || null,
-      question_title: row.title || '', author_name: actor.name, reason: cleanReason, suggested_answer: cleanSuggested
-    });
-    if (res.ok) {
-      await syncCloudExtraTables(true);
-      bus.emit('corrections:updated');
-      return { synced: true };
-    }
+    try {
+      const res = await supaPost('corrections', {
+        answer_id: row.id, school: row.school || '', question_no: row.question_no || null,
+        question_title: row.title || '', author_name: actor.name, reason: cleanReason, suggested_answer: cleanSuggested
+      });
+      if (res.ok) {
+        await syncCloudExtraTables(true);
+        bus.emit('corrections:updated');
+        return { synced: true };
+      }
+    } catch {}
   }
   const item = {
     id: 'corr-' + Date.now().toString(36), answerKey: answerKeyOf(row),
@@ -232,7 +234,8 @@ export async function submitCorrection({ row, reason, suggestedAnswer }) {
     reason: cleanReason, suggestedAnswer: cleanSuggested, author: actor.name,
     status: 'pending', createdAt: new Date().toISOString().slice(0, 10), synced: false
   };
-  const local = readLS(KEY_CORRECTIONS, []);
+  const rawLocal = readLS(KEY_CORRECTIONS, []);
+  const local = Array.isArray(rawLocal) ? rawLocal : [];
   local.unshift(item);
   writeLS(KEY_CORRECTIONS, local);
   bus.emit('corrections:updated', item);
@@ -272,7 +275,7 @@ export function getRealContributors() {
   const voteN = getMyVerificationCount();
   if (voteN > 0) {
     const me = getCurrentActor();
-    touch(me.name, localStorage.getItem('wc-v8-school') || '共建高校').verifications += voteN;
+    touch(me.name, readLSString('wc-v8-school', '共建高校')).verifications += voteN;
   }
   listCorrections().forEach(c => { touch(c.author, c.school).corrections += 1; });
   listAmbassadors().forEach(a => {

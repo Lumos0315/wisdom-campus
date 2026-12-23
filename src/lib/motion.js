@@ -17,6 +17,7 @@ export function animateCounter(el, target, opts = {}) {
   const start = performance.now();
   const from = 0;
   function tick(now) {
+    if (!el.isConnected) return;
     const t = Math.min(1, (now - start) / duration);
     const eased = 1 - Math.pow(1 - t, 3.6);
     el.textContent = fmt(from + (finalNum - from) * eased);

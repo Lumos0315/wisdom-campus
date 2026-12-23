@@ -71,5 +71,10 @@ export function renderScheduleCardHtml(item = {}, { variant = 'official', servic
   if (variant === 'demo') {
     return `<article class="ev-card is-sample-card"><span class="sample-corner-tag">参考模板</span> <div class="meta-line"><span class="badge">${esc(item.catLabel || '校园服务')}</span> <span>每 45 天复核</span> </div><h3 class="title-2">${esc(item.name)}</h3><p class="body-2"><strong>${esc(item.hours)}</strong></p><p class="caption-3">位置：${esc(item.location)}</p><div class="ev-card-caveat">${esc(item.note)}</div></article>`;
   }
-  return `<article class="ev-card"><div class="meta-line"><span class="badge">${esc(item.school)}</span> <span>${esc(serviceTag)}</span> </div><h3 class="title-2">${esc(item.title)}</h3><p class="ev-card-body">${esc(excerpt)}</p><div class="ev-card-meta"><span class="caption-5 mono truncate" title="${esc(domain || '')}">${esc(unit)} · ${esc(item.source_date || '近期')}</span>${link ? `<a class="btn link caption-4" href="${esc(link.href)}" target="_blank" rel="noopener noreferrer" title="${esc(link.title)}">${esc(link.short)} ${iconSvg('arrow-up-right', 'sm')}</a>` : ''}</div></article>`;
+  const safeHref = link && /^https?:\/\//i.test(String(link.href || '').trim()) ? String(link.href).trim() : '';
+  return `<article class="ev-card"><div class="meta-line"><span class="badge">${esc(item.school)}</span> <span>${esc(serviceTag)}</span> </div><h3 class="title-2">${esc(item.title)}</h3><p class="ev-card-body">${esc(excerpt)}</p><div class="ev-card-meta"><span class="caption-5 mono truncate" title="${esc(domain || '')}">${esc(unit)} · ${esc(item.source_date || '近期')}</span>${safeHref ? `<a class="btn link caption-4" href="${esc(safeHref)}" target="_blank" rel="noopener noreferrer" title="${esc(link.title)}">${esc(link.short)} ${iconSvg('arrow-up-right', 'sm')}</a>` : ''}</div></article>`;
+}
+
+export function renderChecklistItemHtml({ attr = 'data-ak-id', key = '', phase = '', text = '', checked = false, critical = false } = {}) {
+  return `<li class="ak-check-item ${checked ? 'is-done' : ''} ${critical ? 'is-critical' : ''}"><label class="ak-check-label"><input type="checkbox" class="ak-checkbox" ${attr}="${esc(key)}" ${checked ? 'checked' : ''}><span class="ak-check-body"><span class="ak-phase-tag">${esc(phase)}</span> <span class="ak-check-text">${esc(text)}</span></span></label></li>`;
 }

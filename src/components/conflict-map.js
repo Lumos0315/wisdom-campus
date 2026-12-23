@@ -9,7 +9,7 @@ import { filterConflictPoints } from '../lib/handbook-search.js';
 import { iconSvg } from '../lib/icons.js';
 import { renderEvidenceCardHtml, wireEvidenceCards } from './evidence-card.js';
 import { renderEmptyState, showToast } from './feedback.js';
-import { openEvidenceInspector } from './inspector-drawer.js';
+import { openEvidenceInspector } from './inspector-opener.js';
 import { renderTrafficLight } from './traffic-light.js';
 const ensureEchartsWithMap = () => getEchartsWithChinaMap();
 const PRESET_TOPICS = [
@@ -123,8 +123,10 @@ export function mountConflictMap(container, initialQuery = '44') {
     wireEvidenceCards(detailPane.querySelector('#cmapCardHost'), [row]);
     detailPane.querySelector('#cmapOpenInspBtn')?.addEventListener('click', () => openEvidenceInspector(row));
     detailPane.querySelector('#cmapSimulateBtn')?.addEventListener('click', async () => {
-      const { openPolicySimulatorDialog } = await import('./policy-simulator.js');
-      openPolicySimulatorDialog({ initialSchool: pt.school, initialScenario: inferSimulatorScenario(row.title || currentDataset?.topicTitle || '') });
+      try {
+        const { openPolicySimulatorDialog } = await import('./policy-simulator.js');
+        openPolicySimulatorDialog({ initialSchool: pt.school, initialScenario: inferSimulatorScenario(row.title || currentDataset?.topicTitle || '') });
+      } catch { showToast('资格沙盘模块加载失败，请检查网络后重试', 'error'); }
     });
     detailPane.querySelector('#cmapSetCompareBtn')?.addEventListener('click', () => {
       comparePoint = pt;
@@ -136,7 +138,7 @@ export function mountConflictMap(container, initialQuery = '44') {
       bus.emit('navigate', { view: 'discover', tab: 'radar', schoolA: pt.school, schoolB: comparePoint.school });
     });
     detailPane.querySelector('#cmapOpenPassportPkBtn')?.addEventListener('click', () => {
-      bus.emit('navigate', 'home');
+      bus.emit('navigate', { view: 'ask' });
       setTimeout(() => bus.emit('passport:open-pk', { schoolA: pt.school, schoolB: comparePoint.school }), 120);
     });
     detailPane.querySelector('#cmapOpenFlyDiffBtn')?.addEventListener('click', () => {

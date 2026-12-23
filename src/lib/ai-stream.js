@@ -1,10 +1,13 @@
+import { readLSString, writeLSString } from './format-utils.js';
+
 export function getClientDeviceId() {
   const key = 'wc-device-id-v9';
-  try {
-    let id = localStorage.getItem(key);
-    if (!id) { id = 'wc-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36); localStorage.setItem(key, id); }
-    return id;
-  } catch { return 'wc-ephemeral'; }
+  let id = readLSString(key, '');
+  if (!id) {
+    id = 'wc-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+    writeLSString(key, id);
+  }
+  return id;
 }
 
 export function parseSseLines(buffer) {
@@ -36,6 +39,7 @@ export async function streamAiCompletion({
   externalSignal,
   messagesMap = {}
 } = {}) {
+  if (externalSignal?.aborted) return { ok: false, reason: 'user_cancelled', message: '已停止生成。' };
   const proxyUrl = (typeof window !== 'undefined' && window.WC_AI_PROXY_URL) ? String(window.WC_AI_PROXY_URL).trim() : '';
   if (!proxyUrl) return { ok: false, reason: 'unconfigured', message: messagesMap.unconfigured || 'AI 服务暂未配置。' };
   const controller = new AbortController();
@@ -59,7 +63,7 @@ export async function streamAiCompletion({
     }
     const ct = String(res.headers.get('content-type') || '').toLowerCase();
     if (!ct.includes('text/event-stream') || !res.body?.getReader) {
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
       const content = data?.choices?.[0]?.message?.content?.trim() || '';
       if (!content) return { ok: false, reason: 'empty', message: messagesMap.empty || 'AI 暂未返回有效内容，请调整描述后重试。' };
       onDelta?.(content);
@@ -69,12 +73,24 @@ export async function streamAiCompletion({
     const decoder = new TextDecoder('utf-8');
     let buffer = '';
     let fullText = '';
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      const { delta, rest } = parseSseLines(buffer + decoder.decode(value, { stream: true }));
-      buffer = rest;
-      if (delta) { fullText += delta; onDelta?.(fullText); }
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        const { delta, rest } = parseSseLines(buffer + decoder.decode(value, { stream: true }));
+        buffer = rest;
+        if (delta) { fullText += delta; onDelta?.(fullText); }
+      }
+      const tail = buffer + decoder.decode();
+      if (tail.trim()) {
+        const { delta } = parseSseLines(`${tail}\n`);
+        if (delta) { fullText += delta; onDelta?.(fullText); }
+      }
+    } catch (streamErr) {
+      try { reader.cancel().catch(() => {}); } catch {}
+      throw streamErr;
+    } finally {
+      try { reader.releaseLock(); } catch {}
     }
     if (!fullText.trim()) return { ok: false, reason: 'empty', message: messagesMap.empty || 'AI 暂未返回有效内容，请调整描述后重试。' };
     return { ok: true, content: fullText.trim(), streamed: true, model };

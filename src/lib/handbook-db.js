@@ -51,13 +51,13 @@ async function supaRest(path, { method = 'GET', body, timeoutMs = 15000 } = {}) 
   } catch { return null; }
   finally { clearTimeout(timer); }
 }
-export function getSeedRows() { return (window.WCHandbookSeed && Array.isArray(window.WCHandbookSeed.rows)) ? window.WCHandbookSeed.rows : []; }
+export function getSeedRows() { return (typeof window !== 'undefined' && window.WCHandbookSeed && Array.isArray(window.WCHandbookSeed.rows)) ? window.WCHandbookSeed.rows : []; }
 export function getSeedByNo(no) { return getSeedRows()[Number(no) - 1] || null; }
 export function getTitleByNo(no) { const seed = getSeedByNo(no); return seed ? seed.title : `第 ${no} 问`; }
 export function getCategoryByNo(no) { const seed = getSeedByNo(no); return (seed && Array.isArray(seed.tags) && (seed.tags[2] || seed.tags[1])) || '校园通用'; }
 export function getLocalGenericCatalog() {
   return getSeedRows().map((s, idx) => {
-    const info = window.parseHandbookFull ? window.parseHandbookFull(s) : { steps: [], text: s.body };
+    const info = (typeof window !== 'undefined' && typeof window.parseHandbookFull === 'function') ? window.parseHandbookFull(s) : { steps: [], text: s.body };
     return {
       id: `generic-catalog-${idx + 1}`, question_no: idx + 1, school: '通用目录（非单校官方）', city: '',
       title: s.title, category: (s.tags && (s.tags[2] || s.tags[1])) || '校园通用',
@@ -94,7 +94,7 @@ const QUICK_STATS_CACHE_KEY = 'wc-quick-stats-v1';
 const QUICK_STATS_CACHE_TTL = 10 * 60e3;
 function applyQuickStatsCache() {
   const raw = readLS(QUICK_STATS_CACHE_KEY, null);
-  if (!raw?.quick || Date.now() - Number(raw.savedAt || 0) > QUICK_STATS_CACHE_TTL) return;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !raw.quick || typeof raw.quick !== 'object' || Array.isArray(raw.quick) || Date.now() - Number(raw.savedAt || 0) > QUICK_STATS_CACHE_TTL) return;
   if (Number(raw.quick.answers) > 0 && Number(raw.quick.schools) > 0) {
     bus.emit('stats:quick', { ...raw.quick, metrics: setMetricsFromQuickStats(raw.quick), fromCache: true });
   }
@@ -104,7 +104,7 @@ export async function fetchQuickStats() {
   const base = getSupabaseUrl();
   if (!base || !getSupabaseAnonKey()) return null;
   applyQuickStatsCache();
-  quickStatsPromise = (async () => {
+  const myPromise = (async () => {
     const requestStats = async () => {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 15000);
@@ -141,9 +141,9 @@ export async function fetchQuickStats() {
     bus.emit('stats:quick', { ...quick, versionTag, metrics: setMetricsFromQuickStats(quick) });
     return { ...quick, versionTag };
   })();
-  const res = await quickStatsPromise;
-  quickStatsPromise = null;
-  return res;
+  quickStatsPromise = myPromise;
+  try { return await myPromise; }
+  finally { if (quickStatsPromise === myPromise) quickStatsPromise = null; }
 }
 function hydrateRows(raw) {
   const familyMap = new Map();
@@ -160,7 +160,7 @@ export async function loadAllHandbookAnswers(force = false) {
   if (loadPromise && !force) return loadPromise;
   appState.dbStatus = 'loading';
   appState.dbError = '';
-  loadPromise = (async () => {
+  const myLoadPromise = (async () => {
     const base = getSupabaseUrl();
     const key = getSupabaseAnonKey();
     if (!base || !key) return markOffline('未配置 Supabase 数据库连接参数');
@@ -214,9 +214,9 @@ export async function loadAllHandbookAnswers(force = false) {
       return markOffline(err?.name === 'AbortError' ? '连接云端真库超时，请检查会议室或校园网络' : (err?.message || '网络连接失败'));
     }
   })();
-  const res = await loadPromise;
-  loadPromise = null;
-  return res;
+  loadPromise = myLoadPromise;
+  try { return await myLoadPromise; }
+  finally { if (loadPromise === myLoadPromise) loadPromise = null; }
 }
 function markOffline(reason) {
   allRowsCache = [];
@@ -244,7 +244,7 @@ function finalizeLiveStats(rows) {
   const citySet = new Set(active.map(r => r.city).filter(Boolean));
   const topicSet = new Set(active.map(r => r.question_no).filter(n => Number.isInteger(n) && n > 0));
   const abCount = active.filter(r => r.effectiveGrade === 'A' || r.effectiveGrade === 'B').length;
-  const linkCount = active.filter(r => r.source_url && String(r.source_url).startsWith('http') && !r.sourceIsBareHomepage).length;
+  const linkCount = active.filter(r => /^https?:\/\//i.test(String(r.source_url || '').trim()) && !r.sourceIsBareHomepage).length;
   appState.stats = {
     totalAnswers: active.length, totalSchools: schoolSet.size, totalCities: citySet.size, totalTopics: topicSet.size,
     catalogTopics: getSeedRows().length,
@@ -306,13 +306,15 @@ export async function fetchHandbookPage(opts = {}) {
     const titleMatchedNos = new Set();
     const seeds = getSeedRows();
     for (const k of kws) {
-      const kLow = k.toLowerCase();
-      orParts.push(`answer.ilike.*${k}*`);
-      if (!effectiveSchool) orParts.push(`school.ilike.*${k}*`);
+      const safeK = String(k || '').replace(/[,()*%\\]/g, '').trim();
+      if (!safeK) continue;
+      const kLow = safeK.toLowerCase();
+      orParts.push(`answer.ilike.*${safeK}*`);
+      if (!effectiveSchool) orParts.push(`school.ilike.*${safeK}*`);
       seeds.forEach((s, idx) => { if (String(s?.title || '').toLowerCase().includes(kLow)) titleMatchedNos.add(idx + 1); });
     }
     if (titleMatchedNos.size && titleMatchedNos.size <= 40) orParts.push(`question_no.in.(${Array.from(titleMatchedNos).join(',')})`);
-    params.set('or', `(${orParts.join(',')})`);
+    if (orParts.length) params.set('or', `(${orParts.join(',')})`);
   }
   const isPlainFirstPage = offset === 0 && !effectiveKeyword && !(Array.isArray(opts.categoryNos) && opts.categoryNos.length) && !opts.gradeAB && !opts.hasLink && !opts.semesterOnly;
   const cacheKey = isPlainFirstPage ? `wc-hb-p1:${effectiveSchool || 'ALL'}:${limit}` : '';
@@ -331,12 +333,15 @@ export async function fetchHandbookPage(opts = {}) {
     finally { clearTimeout(timer); }
   };
   if (cacheKey && !opts.bypassCache) {
-    const sessHit = readHandbookP1Cache(cacheKey, HB_P1_SESSION_TTL, sessionStorage);
+    const safeGetStorage = (kind) => { try { return kind === 'session' ? (typeof sessionStorage !== 'undefined' ? sessionStorage : null) : (typeof localStorage !== 'undefined' ? localStorage : null); } catch { return null; } };
+    const sessStorage = safeGetStorage('session');
+    const sessHit = sessStorage ? readHandbookP1Cache(cacheKey, HB_P1_SESSION_TTL, sessStorage) : null;
     if (sessHit) {
       if (Date.now() - sessHit.savedAt > 60e3) fetchLive().catch(() => {});
       return { rows: sessHit.rows, total: sessHit.total, fromCache: true };
     }
-    const coldHit = readHandbookP1Cache(cacheKey, HB_P1_COLD_TTL, localStorage);
+    const locStorage = safeGetStorage('local');
+    const coldHit = locStorage ? readHandbookP1Cache(cacheKey, HB_P1_COLD_TTL, locStorage) : null;
     if (coldHit) {
       const livePromise = fetchLive();
       const raceResult = await Promise.race([
@@ -367,8 +372,11 @@ export async function fetchTopicSliceFast(questionNo) {
   const params = new URLSearchParams({ select: SELECT_ACTIVE_COLS, question_no: `eq.${no}`, superseded_by: 'is.null', order: 'school.asc', limit: '600' });
   const raw = await supaRest(`handbook_answers?${params.toString()}`, { timeoutMs: 12000 });
   if (!Array.isArray(raw)) return [];
-  const enriched = raw.filter(r => !r.superseded_by).map(r => enrichRow(r, [r]));
-  topicSliceCache.set(no, enriched);
+  const enriched = hydrateRows(raw.filter(r => !r.superseded_by));
+  if (enriched.length) {
+    if (topicSliceCache.size >= 48) topicSliceCache.delete(topicSliceCache.keys().next().value);
+    topicSliceCache.set(no, enriched);
+  }
   return enriched;
 }
 /* 轻量学校目录：不下载整张条款表，切换高校弹窗与命令中心立即可用 */
@@ -389,14 +397,15 @@ export async function getSchoolPickerList(force = false) {
   if (allRowsCache && appState.dbStatus === 'live') return getSchoolCompletenessList();
   if (!force && schoolDirectoryCache && Date.now() - schoolDirectoryAt < SCHOOL_DIR_TTL) return schoolDirectoryCache;
   if (!force && schoolDirectoryPromise) return schoolDirectoryPromise;
-  schoolDirectoryPromise = (async () => {
+  const myPromise = (async () => {
     let list = await fetchSchoolDirectoryOnce();
     if (!list || !list.length) { await new Promise(r => setTimeout(r, 700)); list = await fetchSchoolDirectoryOnce(); }
     if (list && list.length) { schoolDirectoryCache = list; schoolDirectoryAt = Date.now(); return list; }
     return schoolDirectoryCache || [];
   })();
-  try { return await schoolDirectoryPromise; }
-  finally { schoolDirectoryPromise = null; }
+  schoolDirectoryPromise = myPromise;
+  try { return await myPromise; }
+  finally { if (schoolDirectoryPromise === myPromise) schoolDirectoryPromise = null; }
 }
 export function prefetchSchoolDirectory() { getSchoolPickerList().catch(() => {}); }
 export async function getSchoolCompletenessList() {
@@ -426,7 +435,7 @@ export async function getConflictMapDataset(queryOrNo = '44') {
     };
   }
   const { topicTitle, targetRows, coverageNote } = isNumericTopic
-    ? { topicTitle: getTitleByNo(asNum), targetRows: all.filter(r => r.question_no === asNum && r.school), coverageNote: '' }
+    ? { topicTitle: getTitleByNo(asNum), targetRows: all.filter(r => r.question_no === asNum && r.school && !r.superseded_by && String(r.effectiveGrade || r.grade || '').toUpperCase() !== 'D'), coverageNote: '' }
     : matchConflictRowsByQuery(all, qStr, getSeedRows(), getTitleByNo, appState.stats?.totalTopics || '全部');
   const buckets = classifyStances(targetRows, topicTitle);
   const dataset = { offline: false, topicTitle, totalSchools: buckets.points.length, coverageNote, categories: buckets.categories, points: buckets.points };
@@ -567,7 +576,8 @@ export async function searchHandbookAnswers(query, opts = {}) {
   const unsupportedTopic = opts.unsupportedTopic || null;
   const excludeGradeD = opts.excludeGradeD !== false;
   const liveCacheReady = Boolean(allRowsCache && appState.dbStatus === 'live');
-  const memoKey = liveCacheReady ? `${school}|${rawQ}|${(topicNos || []).join(',')}|${unsupportedTopic || ''}|${excludeGradeD}|${limit}|${JSON.stringify(opts.filters || {})}` : '';
+  const unsupportedKey = typeof unsupportedTopic === 'object' && unsupportedTopic ? (unsupportedTopic.id || unsupportedTopic.label || 'unsupported') : String(unsupportedTopic || '');
+  const memoKey = liveCacheReady ? `${school}|${rawQ}|${(topicNos || []).join(',')}|${unsupportedKey}|${excludeGradeD}|${limit}|${JSON.stringify(opts.filters || {})}` : '';
   if (memoKey && searchMemoCache.has(memoKey)) return searchMemoCache.get(memoKey);
   let pool;
   if (liveCacheReady) {

@@ -1,8 +1,10 @@
 import { renderEvidenceChainHtml, wireEvidenceChainToggle } from './evidence-chain.js';
 import { openSheetDialog } from './feedback.js';
 function domainOf(url = '') {
+  const s = String(url || '').trim();
+  if (!/^https?:\/\//i.test(s)) return '';
   try {
-    return new URL(String(url || '').trim()).hostname.replace(/^www\./i, '');
+    return new URL(s).hostname.replace(/^www\./i, '');
   } catch { return ''; }
 }
 export function renderInlineTraceBar(row) {

@@ -34,12 +34,13 @@ export function openPhotoOcrDialog(file, { onAsk, onNoticeAudit, onFactCheck } =
         const res = await recognizeNoticePhoto(file);
         if (!dlg.isConnected || !bodyEl) return;
         const isVision = res.via === 'zhipu-vision';
+        const safePreview = /^(?:data:image\/|blob:|https?:\/\/)/i.test(String(res.previewUrl || '').trim()) ? String(res.previewUrl).trim() : '';
         bodyEl.innerHTML = `
           <div class="row-between">
             <span class="badge ${isVision ? 'grade-a' : 'grade-b'}">${isVision ? '视觉模型识别成功' : '本机预览与关键词识别'}</span>
             <span class="caption-5 truncate">${esc(file.name || '粘贴截图')}</span>
           </div>
-          ${res.previewUrl ? `<img class="ocr-preview-img" src="${esc(res.previewUrl)}" alt="待核验的校园通知图片预览">` : ''}
+          ${safePreview ? `<img class="ocr-preview-img" src="${esc(safePreview)}" alt="待核验的校园通知图片预览">` : ''}
           <div class="stack-xs">
             <label class="caption-4 text-primary" for="ocrExtractedText"><strong>提取的通知正文（可手动修改）</strong></label>
             <textarea id="ocrExtractedText" class="field ak-textarea" rows="4" placeholder="补充或修正截图中的关键要求、功率、时间或条件…">${esc(res.extracted || '')}</textarea>
@@ -70,7 +71,7 @@ export function openPhotoOcrDialog(file, { onAsk, onNoticeAudit, onFactCheck } =
           if (typeof onFactCheck === 'function') onFactCheck(txt);
         });
       } catch (err) {
-        if (bodyEl) {
+        if (dlg.isConnected && bodyEl) {
           bodyEl.innerHTML = `<div class="surface-paper stack-xs"><strong class="title-4 text-danger">图片解析失败</strong><p class="caption-4 muted">${esc(err?.message || '请换一张清晰的 JPG/PNG 图片重试。')}</p></div>`;
         }
       }

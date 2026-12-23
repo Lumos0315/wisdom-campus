@@ -53,12 +53,15 @@ export function mountShowcaseTheater() {
   let expanded = false;
   let activeIdx = 0;
   let playing = false;
+  let disposed = false;
   let timer = null;
   let tickTimer = null;
+  let actTimer = null;
   let remainingSec = 0;
   const clearTimer = () => {
     if (timer) { clearTimeout(timer); timer = null; }
     if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
+    if (actTimer) { clearTimeout(actTimer); actTimer = null; }
     remainingSec = 0;
   };
   const syncCountdownText = () => {
@@ -69,29 +72,36 @@ export function mountShowcaseTheater() {
     document.querySelectorAll('dialog[open]').forEach(d => { try { d.close(); } catch {} });
   };
   const executeAct = async (idx) => {
+    if (disposed) return;
     const act = SHOWCASE_ACTS[idx] || SHOWCASE_ACTS[0];
     activeIdx = idx;
     render();
     closeOpenDialogs();
+    if (actTimer) { clearTimeout(actTimer); actTimer = null; }
     if (act.id === 'act-refusal') {
       if (appState.view !== 'ask') bus.emit('navigate', { view: 'ask' });
-      setTimeout(() => bus.emit('home:trigger-ask', '北冥大学 研究生保研加分细则'), 120);
+      actTimer = setTimeout(() => { if (!disposed) bus.emit('home:trigger-ask', '北冥大学 研究生保研加分细则'); }, 120);
     } else if (act.id === 'act-factcheck') {
-      const { openFactCheckArenaDialog } = await import('./factcheck-arena.js');
-      openFactCheckArenaDialog({
-        initialSchool: '复旦大学',
-        initialText: '听说复旦大学宿舍允许使用 2000W 大功率吹风机，而且大一上学期可以直接免考四级。'
-      });
+      try {
+        const { openFactCheckArenaDialog } = await import('./factcheck-arena.js');
+        if (!disposed) openFactCheckArenaDialog({
+          initialSchool: '复旦大学',
+          initialText: '听说复旦大学宿舍允许使用 2000W 大功率吹风机，而且大一上学期可以直接免考四级。'
+        });
+      } catch { showToast('谣言照妖镜模块加载失败，请检查网络后重试', 'error'); }
     } else if (act.id === 'act-passport-pk') {
       if (appState.view !== 'ask') bus.emit('navigate', { view: 'ask' });
-      setTimeout(() => {
+      actTimer = setTimeout(() => {
+        if (disposed) return;
         bus.emit('passport:open-pk', { schoolA: '清华大学', schoolB: '北京大学' });
         const el = document.getElementById('campusPassportHost');
         if (el) scrollToElement(el, -76);
       }, 140);
     } else if (act.id === 'act-simulator') {
-      const { openPolicySimulatorDialog } = await import('./policy-simulator.js');
-      openPolicySimulatorDialog({ initialSchool: appState.school || '湖南文理学院', initialScenario: 'transfer' });
+      try {
+        const { openPolicySimulatorDialog } = await import('./policy-simulator.js');
+        if (!disposed) openPolicySimulatorDialog({ initialSchool: appState.school || '湖南文理学院', initialScenario: 'transfer' });
+      } catch { showToast('政策沙盘模块加载失败，请检查网络后重试', 'error'); }
     }
   };
   const scheduleNext = () => {
@@ -149,7 +159,7 @@ export function mountShowcaseTheater() {
           </div>
           <div class="showcase-steps" role="tablist" aria-label="演示幕次">
             ${SHOWCASE_ACTS.map((a, i) => `
-              <button type="button" class="showcase-step-chip ${i === activeIdx ? 'is-active' : ''}" data-act-idx="${i}">
+              <button type="button" role="tab" aria-selected="${i === activeIdx ? 'true' : 'false'}" class="showcase-step-chip ${i === activeIdx ? 'is-active' : ''}" data-act-idx="${i}">
                 <span class="mono">${a.step}</span> <span>${esc(a.tag)}</span>
               </button>
             `).join('')}
@@ -199,6 +209,7 @@ export function mountShowcaseTheater() {
   const offOpen = bus.on('showcase:open', () => { expanded = true; render(); });
   render();
   return () => {
+    disposed = true;
     window.removeEventListener('keydown', onEsc);
     clearTimer();
     offStart();

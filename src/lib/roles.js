@@ -1,22 +1,18 @@
+import { readLS, removeLS, writeLS } from './format-utils.js';
 import { getSupabaseAnonKey, getSupabaseUrl } from './supabase-config.js';
 const SESSION_KEY = 'wc-auth-session-v1';
 const EMAIL_ACCOUNT_KEY = 'wc-email-account-v7';
 export function getAuthSession() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
-    if (!raw || !raw.access_token) return null;
-    return raw;
-  } catch { return null; }
+  const raw = readLS(SESSION_KEY, null);
+  return raw && typeof raw === 'object' && !Array.isArray(raw) && raw.access_token ? raw : null;
 }
 export function clearAuthSession() {
-  try { localStorage.removeItem(SESSION_KEY); } catch {}
-  try { localStorage.removeItem(EMAIL_ACCOUNT_KEY); } catch {}
+  removeLS(SESSION_KEY);
+  removeLS(EMAIL_ACCOUNT_KEY);
 }
 export function getVerifiedEmail() {
-  try {
-    const acc = JSON.parse(localStorage.getItem(EMAIL_ACCOUNT_KEY) || 'null');
-    return acc && acc.verified === true ? String(acc.email || '') : '';
-  } catch { return ''; }
+  const acc = readLS(EMAIL_ACCOUNT_KEY, null);
+  return acc && typeof acc === 'object' && !Array.isArray(acc) && acc.verified === true ? String(acc.email || '') : '';
 }
 export function isSuperAdminEmail() { return false; }
 let refreshInflight = null;
@@ -27,11 +23,14 @@ export async function refreshAuthSession() {
   const key = getSupabaseAnonKey();
   if (!session?.refresh_token || !base || !key) return null;
   refreshInflight = (async () => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 12000);
     try {
       const res = await fetch(`${base}/auth/v1/token?grant_type=refresh_token`, {
         method: 'POST',
         headers: { apikey: key, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refresh_token: session.refresh_token })
+        body: JSON.stringify({ refresh_token: session.refresh_token }),
+        signal: ctrl.signal
       });
       if (!res.ok) return null;
       const data = await res.json();
@@ -42,11 +41,14 @@ export async function refreshAuthSession() {
         expires_at: data.expires_at || Math.floor(Date.now() / 1000) + 3600,
         user: data.user || session.user || null
       };
-      try { localStorage.setItem(SESSION_KEY, JSON.stringify(next)); } catch {}
+      writeLS(SESSION_KEY, next);
       return next;
     } catch {
       return null;
-    } finally { refreshInflight = null; }
+    } finally {
+      clearTimeout(timer);
+      refreshInflight = null;
+    }
   })();
   return refreshInflight;
 }
@@ -70,10 +72,18 @@ async function request(path, options = {}, retried = false) {
   const base = getSupabaseUrl();
   if (!base) throw new Error('Supabase 未配置');
   const session = await ensureFreshSession();
-  const res = await fetch(`${base}${path}`, {
-    ...options,
-    headers: { ...buildAuthHeaders(session), ...(options.headers || {}) }
-  });
+  const ctrl = options.signal ? null : new AbortController();
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), 15000) : null;
+  let res;
+  try {
+    res = await fetch(`${base}${path}`, {
+      ...options,
+      signal: options.signal || ctrl.signal,
+      headers: { ...buildAuthHeaders(session), ...(options.headers || {}) }
+    });
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
   if (res.status === 401 && !retried && session.refresh_token) {
     const refreshed = await refreshAuthSession();
     if (refreshed?.access_token) { return request(path, options, true); }

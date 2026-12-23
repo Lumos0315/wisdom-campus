@@ -5,7 +5,7 @@ import { describeGradeBadge, normalizeGrade } from '../lib/grading.js';
 import { iconSvg } from '../lib/icons.js';
 import { getVerificationInfo, isCloudSyncEnabled, submitVerification } from '../lib/supabase-extra.js';
 import { describeSourceLink, describeSourceUnit, extractDomain, renderHighlightText, smartExcerpt } from './annotation-ui.js';
-import { showToast } from './feedback.js';
+import { copyTextWithToast, showToast } from './feedback.js';
 import { openEvidenceInspector } from './inspector-opener.js';
 import { renderLifespanNote, renderTrafficLight } from './traffic-light.js';
 export function renderEvidenceCardHtml(row, opts = {}) {
@@ -62,8 +62,10 @@ function wireCardEvents(scope, byId, compact = false) {
     btn.addEventListener('click', async () => {
       const row = byId.get(btn.getAttribute('data-open-trace'));
       if (!row) return;
-      const { openEvidenceTraceModal } = await import('./evidence-animation.js');
-      openEvidenceTraceModal(row);
+      try {
+        const { openEvidenceTraceModal } = await import('./evidence-animation.js');
+        openEvidenceTraceModal(row);
+      } catch { showToast('溯源动画模块加载失败（可能处于离线状态）', 'error'); }
     });
   });
   scope.querySelectorAll('[data-copy-cite]').forEach(btn => {
@@ -77,12 +79,7 @@ function wireCardEvents(scope, byId, compact = false) {
         leadText: smartExcerpt(row.answer, 240),
         evidenceList: [row]
       });
-      try {
-        await navigator.clipboard.writeText(md);
-        showToast('已复制带官网出处的 Markdown 引用', 'success', 2200);
-      } catch {
-        showToast('复制失败，请手动选中复制', 'error', 2200);
-      }
+      await copyTextWithToast(md, '已复制带官网出处的 Markdown 引用');
     });
   });
   scope.querySelectorAll('[data-bookmark-row]').forEach(btn => {
@@ -102,8 +99,10 @@ function wireCardEvents(scope, byId, compact = false) {
     btn.addEventListener('click', async () => {
       const row = byId.get(btn.getAttribute('data-open-corr'));
       if (!row) return;
-      const { openCorrectionDialog } = await import('./verify-crowd.js');
-      openCorrectionDialog(row);
+      try {
+        const { openCorrectionDialog } = await import('./verify-crowd.js');
+        openCorrectionDialog(row);
+      } catch { showToast('众包纠错模块加载失败（可能处于离线状态）', 'error'); }
     });
   });
   scope.querySelectorAll('[data-open-timeline]').forEach(btn => {
@@ -114,21 +113,28 @@ function wireCardEvents(scope, byId, compact = false) {
     });
   });
   const handleVote = async (btn, voteVal) => {
+    if (btn.disabled) return;
     const id = btn.getAttribute(voteVal === 1 ? 'data-vote-up' : 'data-vote-down');
     const row = byId.get(id);
     if (!row) return;
-    const res = await submitVerification(row, voteVal);
-    showToast(res.message, res.changed ? 'success' : 'info');
-    const cardEl = btn.closest('[data-ev-card]');
-    if (cardEl) {
-      const isCompact = cardEl.getAttribute('data-ev-compact') === '1' || compact;
-      const wrapper = document.createElement('div');
-      wrapper.innerHTML = renderEvidenceCardHtml(row, { compact: isCompact });
-      const freshCard = wrapper.firstElementChild;
-      if (freshCard) {
-        cardEl.replaceWith(freshCard);
-        wireCardEvents(freshCard, byId, isCompact);
+    btn.disabled = true;
+    try {
+      const res = await submitVerification(row, voteVal);
+      showToast(res.message, res.changed ? 'success' : 'info');
+      const cardEl = btn.closest('[data-ev-card]');
+      if (cardEl && cardEl.isConnected) {
+        const isCompact = cardEl.getAttribute('data-ev-compact') === '1' || compact;
+        const wrapper = document.createElement('div');
+        wrapper.innerHTML = renderEvidenceCardHtml(row, { compact: isCompact });
+        const freshCard = wrapper.firstElementChild;
+        if (freshCard) {
+          cardEl.replaceWith(freshCard);
+          wireCardEvents(freshCard, byId, isCompact);
+        }
       }
+    } catch {
+      showToast('提交核验状态失败，请稍后重试', 'error');
+      if (btn.isConnected) btn.disabled = false;
     }
   };
   scope.querySelectorAll('[data-vote-up]').forEach(btn => btn.addEventListener('click', () => handleVote(btn, 1)));

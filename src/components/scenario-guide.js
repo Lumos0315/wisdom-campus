@@ -6,7 +6,7 @@ import { iconSvg } from '../lib/icons.js';
 import { ROADMAP_STAGES, buildFourYearRoadmap } from '../lib/roadmap-engine.js';
 import { renderEvidenceCardHtml, wireEvidenceCards } from './evidence-card.js';
 import { showToast } from './feedback.js';
-import { openEvidenceInspector } from './inspector-drawer.js';
+import { openEvidenceInspector } from './inspector-opener.js';
 const ROADMAP_DONE_STORAGE_KEY = 'wc-roadmap-done-v16';
 function readRoadmapDoneMap() {
   const raw = readLS(ROADMAP_DONE_STORAGE_KEY, {});
@@ -23,6 +23,7 @@ export function mountScenarioSection(container) {
   let activeStepIdx = 0;
   let activeStageId = 'year1';
   let roadmapSeq = 0;
+  let runnerSeq = 0;
   let hasLoadedRoadmap = false;
   let roadmapIo = null;
   const completedSteps = new Set();
@@ -115,15 +116,20 @@ export function mountScenarioSection(container) {
     slot.querySelectorAll('[data-rm-kit]').forEach(b => b.addEventListener('click', async () => {
       const it = rm.items.find(x => x.id === b.getAttribute('data-rm-kit'));
       if (!it?.row) return;
-      const { openActionKitDialog } = await import('./action-kit.js');
-      openActionKitDialog({ school: rm.school, topicLabel: it.title, query: `${rm.school} ${it.query}`, leadText: it.row.answer || '', row: it.row });
+      try {
+        const { openActionKitDialog } = await import('./action-kit.js');
+        openActionKitDialog({ school: rm.school, topicLabel: it.title, query: `${rm.school} ${it.query}`, leadText: it.row.answer || '', row: it.row });
+      } catch { showToast('办事包模块加载失败（可能处于离线状态）', 'error'); }
     }));
     slot.querySelectorAll('[data-rm-sim]').forEach(b => b.addEventListener('click', async () => {
-      const { openPolicySimulatorDialog } = await import('./policy-simulator.js');
-      openPolicySimulatorDialog({ initialSchool: rm.school, initialScenario: b.getAttribute('data-rm-sim') });
+      try {
+        const { openPolicySimulatorDialog } = await import('./policy-simulator.js');
+        openPolicySimulatorDialog({ initialSchool: rm.school, initialScenario: b.getAttribute('data-rm-sim') });
+      } catch { showToast('资格决策沙盘模块加载失败（可能处于离线状态）', 'error'); }
     }));
   };
   const renderRunner = async () => {
+    const seq = ++runnerSeq;
     const runnerHost = container.querySelector('#scenarioRunnerHost');
     if (!runnerHost) return;
     const scenario = SCENARIOS.find(s => s.id === activeScenarioId);
@@ -163,6 +169,7 @@ export function mountScenarioSection(container) {
         matched = (fresh.length ? fresh : matched).slice(0, 2);
       }
     }
+    if (seq !== runnerSeq || !container.isConnected || !runnerHost.isConnected) return;
     const stepKey = `${scenario.id}:${activeStepIdx}`;
     const isDone = completedSteps.has(stepKey);
     runnerHost.innerHTML = `
@@ -239,8 +246,10 @@ export function mountScenarioSection(container) {
     </div>
   `;
   container.querySelector('#rmOpenCalendarBtn')?.addEventListener('click', async () => {
-    const { openPolicyCalendarDialog } = await import('./policy-calendar-modal.js');
-    openPolicyCalendarDialog({ initialSchool: appState.school || '湖南文理学院' });
+    try {
+      const { openPolicyCalendarDialog } = await import('./policy-calendar-modal.js');
+      openPolicyCalendarDialog({ initialSchool: appState.school || '湖南文理学院' });
+    } catch { showToast('学年政策日历模块加载失败（可能处于离线状态）', 'error'); }
   });
   container.querySelector('#scGoHandbookBtn')?.addEventListener('click', () => {
     bus.emit('navigate', { view: 'handbook' });
@@ -269,5 +278,5 @@ export function mountScenarioSection(container) {
     roadmapIo.observe(container);
   }
   const offSchool = bus.on('school:change', () => { if (hasLoadedRoadmap) renderRoadmap(); if (activeScenarioId) renderRunner(); });
-  return () => { roadmapSeq++; roadmapIo?.disconnect(); roadmapIo = null; offSchool(); };
+  return () => { roadmapSeq++; runnerSeq++; roadmapIo?.disconnect(); roadmapIo = null; offSchool(); };
 }

@@ -2,6 +2,7 @@ import { fmtCount, getMetrics } from './data/metrics.js';
 import { esc } from './lib/bus.js';
 import { downloadBlobFile, readLS } from './lib/format-utils.js';
 import { fetchLast7dQueryStats } from './lib/supabase-extra.js';
+import { maskSensitiveInput } from './lib/text-signals.js';
 import { mountSubpageChrome } from './subpage-shell.js';
 async function initTransparencyPage() {
   const metricsPromise = mountSubpageChrome({ active: 'transparency' });
@@ -14,9 +15,9 @@ async function initTransparencyPage() {
     const noteEl = document.getElementById('tpUsage7dNote');
     if (lineEl) {
       if (stat.source === 'cloud') {
-        lineEl.innerHTML = `最近 7 天共回答 <strong class="mono">${stat.totalQueries}</strong> 个提问，来自 <strong class="mono">${stat.distinctSchools}</strong> 所学校。`;
+        lineEl.innerHTML = `最近 7 天共回答 <strong class="mono">${Number(stat.totalQueries) || 0}</strong> 个提问，来自 <strong class="mono">${Number(stat.distinctSchools) || 0}</strong> 所学校。`;
       } else if (stat.totalQueries > 0) {
-        lineEl.innerHTML = `本机近 7 天共回答 <strong class="mono">${stat.totalQueries}</strong> 个提问，涉及 <strong class="mono">${stat.distinctSchools}</strong> 所学校。`;
+        lineEl.innerHTML = `本机近 7 天共回答 <strong class="mono">${Number(stat.totalQueries) || 0}</strong> 个提问，涉及 <strong class="mono">${Number(stat.distinctSchools) || 0}</strong> 所学校。`;
       } else { lineEl.textContent = '云端匿名统计尚未启用，此处暂无可展示的真实记录。'; }
     }
     if (noteEl) {
@@ -76,10 +77,12 @@ async function initTransparencyPage() {
   }
   const logsEl = document.getElementById('recentLogs');
   if (logsEl) {
-    const corrs = readLS('wc-v85-corrections', []);
-    const myVotes = readLS('wc-v85-my-votes', {});
+    const rawCorrs = readLS('wc-v85-corrections', []);
+    const corrs = Array.isArray(rawCorrs) ? rawCorrs : [];
+    const rawVotes = readLS('wc-v85-my-votes', {});
+    const myVotes = rawVotes && typeof rawVotes === 'object' && !Array.isArray(rawVotes) ? rawVotes : {};
     const bookmarks = readLS('wc-bookmarks-v12', []);
-    const voteKeys = Object.keys(myVotes || {});
+    const voteKeys = Object.keys(myVotes);
     const bmCount = Array.isArray(bookmarks) ? bookmarks.length : 0;
     const exportBarHtml = `<div class="row-between" style="margin-bottom:10px;"><span class="caption-4">本机审计概览：核验投票 <strong class="mono">${voteKeys.length}</strong> 次 · 纠错提交 <strong class="mono">${corrs.length}</strong> 条 · 校规笔记 <strong class="mono">${bmCount}</strong> 条</span><button type="button" class="btn ghost sm" id="tpExportAuditBtn">导出本机审计日志 JSON</button></div>`;
     if (!corrs.length && !voteKeys.length && !bmCount) {
@@ -119,8 +122,13 @@ async function initTransparencyPage() {
         </div>
       `;
       logsEl.querySelector('#tpExportAuditBtn')?.addEventListener('click', () => {
+        const safeCorrs = corrs.map(c => ({
+          ...c,
+          reason: maskSensitiveInput(String(c?.reason || '')),
+          suggestedAnswer: maskSensitiveInput(String(c?.suggestedAnswer || ''))
+        }));
         const bmSummary = bmList.map(b => ({ school: b.school || '', title: b.title || '', hasNote: Boolean(b.note), savedAt: b.savedAt || b.updatedAt || null }));
-        const payload = JSON.stringify({ exportedAt: new Date().toISOString(), corrections: corrs, votes: myVotes, bookmarkCount: bmCount, bookmarks: bmSummary }, null, 2);
+        const payload = JSON.stringify({ exportedAt: new Date().toISOString(), corrections: safeCorrs, votes: myVotes, bookmarkCount: bmCount, bookmarks: bmSummary }, null, 2);
         downloadBlobFile(`WisdomCampus-本机审计日志-${new Date().toISOString().slice(0, 10)}.json`, payload, 'application/json;charset=utf-8');
       });
     }

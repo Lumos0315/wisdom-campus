@@ -1,53 +1,51 @@
 import { esc } from '../lib/bus.js';
+import { readLSString } from '../lib/format-utils.js';
 import { scoreGradeBadgeClass, scoreToGrade } from '../lib/grading.js';
 import { getSchoolCompletenessList } from '../lib/handbook-db.js';
 import { iconSvg } from '../lib/icons.js';
 import { applySchoolAmbassador, getCurrentActor, getRealContributors, isCloudSyncEnabled, listAmbassadors, listCorrections, reviewCorrection, submitCorrection } from '../lib/supabase-extra.js';
-import { openSheetDialog, renderEmptyState, showToast } from './feedback.js';
+import { openSheetDialog, renderEmptyState, showToast, withBusyButton } from './feedback.js';
+import { renderDialogFooterHtml, renderFormFieldHtml } from './page-ui.js';
 export function openCorrectionDialog(row) {
   const actor = getCurrentActor();
   const bodyHtml = `
-    <div class="stack-sm"><div class="surface-paper stack-xs"><div class="caption-5">${esc(row.school || '学校规定')}</div><strong class="title-3">${esc(row.title || '')}</strong> </div><div><label class="caption-3" for="corrReason">哪里过期或有误？（必填）</label> <textarea id="corrReason" class="field mt-xs" rows="2" placeholder="说明哪一条规定已更新，以及新通知的发布时间"></textarea></div>
-      <div><label class="caption-3" for="corrSuggested">建议更新为（必填，建议附上官网链接）</label> <textarea id="corrSuggested" class="field mt-xs" rows="3" placeholder="写下最新准确规定、办理地点或官网公告网址"></textarea></div><div class="caption-4 text-danger" id="corrError" hidden></div><div class="caption-5">提交者：${esc(actor.name)} · ${isCloudSyncEnabled() ? '已开启云端同步' : '暂存在本机浏览器'}</div></div>
+    <div class="stack-sm"><div class="surface-paper stack-xs"><div class="caption-5">${esc(row.school || '学校规定')}</div><strong class="title-3">${esc(row.title || '')}</strong> </div>${renderFormFieldHtml({ id: 'corrReason', label: '哪里过期或有误？（必填）', type: 'textarea', rows: 2, placeholder: '说明哪一条规定已更新，以及新通知的发布时间' })}${renderFormFieldHtml({ id: 'corrSuggested', label: '建议更新为（必填，建议附上官网链接）', type: 'textarea', rows: 3, placeholder: '写下最新准确规定、办理地点或官网公告网址' })}<div class="caption-4 text-danger" id="corrError" hidden></div><div class="caption-5">提交者：${esc(actor.name)} · ${isCloudSyncEnabled() ? '已开启云端同步' : '暂存在本机浏览器'}</div></div>
   `;
   openSheetDialog({
     id: 'wcCorrectionDialog',
     title: '提交规定纠错',
     bodyHtml,
-    footerHtml: `
-      <form method="dialog"><button class="btn ghost sm" value="cancel">取消</button></form><button type="button" class="btn primary sm" id="corrSubmitBtn">${iconSvg('check-circle', 'sm')} 提交纠错</button>
-    `,
+    footerHtml: renderDialogFooterHtml({ submitId: 'corrSubmitBtn', submitLabel: '提交纠错', submitIcon: 'check-circle' }),
     onMount(dlg) {
       const reasonEl = dlg.querySelector('#corrReason');
       const sugEl = dlg.querySelector('#corrSuggested');
       const errEl = dlg.querySelector('#corrError');
-      dlg.querySelector('#corrSubmitBtn').addEventListener('click', async () => {
+      const submitBtn = dlg.querySelector('#corrSubmitBtn');
+      submitBtn?.addEventListener('click', () => withBusyButton(submitBtn, '提交中…', async () => {
         errEl.hidden = true;
         try {
           const res = await submitCorrection({ row, reason: reasonEl.value, suggestedAnswer: sugEl.value });
           showToast(res.synced ? '纠错已提交至审核队列' : '纠错已保存在本机队列', 'success');
           dlg.close();
         } catch (err) { errEl.textContent = err.message; errEl.hidden = false; }
-      });
+      }));
     }
   });
 }
 export function openAmbassadorApplyDialog(defaultSchool = '') {
   const actor = getCurrentActor();
   const bodyHtml = `
-    <div class="stack-sm"><p class="body-6 muted">每所学校开放招募在校同学担任「高校大使」，协助核对本校新学期通知与审核同学纠错。</p><div><label class="caption-3" for="ambSchool">认领学校</label> <input id="ambSchool" class="field mt-xs" value="${esc(defaultSchool)}" placeholder="例如：湖南文理学院"></div><div><label class="caption-3" for="ambName">届别与昵称</label>
-        <input id="ambName" class="field mt-xs" value="${esc(actor.name)}" placeholder="例如：2024级同学"></div><div><label class="caption-3" for="ambRole">负责范围</label> <input id="ambRole" class="field mt-xs" value="本校教务与生活规定核验" placeholder="例如：选课教务 / 宿舍后勤 / 保研升学"></div><div class="caption-4 text-danger" id="ambError" hidden></div></div>
+    <div class="stack-sm"><p class="body-6 muted">每所学校开放招募在校同学担任「高校大使」，协助核对本校新学期通知与审核同学纠错。</p>${renderFormFieldHtml({ id: 'ambSchool', label: '认领学校', value: defaultSchool, placeholder: '例如：湖南文理学院' })}${renderFormFieldHtml({ id: 'ambName', label: '届别与昵称', value: actor.name, placeholder: '例如：2024级同学' })}${renderFormFieldHtml({ id: 'ambRole', label: '负责范围', value: '本校教务与生活规定核验', placeholder: '例如：选课教务 / 宿舍后勤 / 保研升学' })}<div class="caption-4 text-danger" id="ambError" hidden></div></div>
   `;
   openSheetDialog({
     id: 'wcAmbassadorDialog',
     title: '认领本校高校大使',
     bodyHtml,
-    footerHtml: `
-      <form method="dialog"><button class="btn ghost sm" value="cancel">取消</button></form><button type="button" class="btn primary sm" id="ambSubmitBtn">${iconSvg('crown', 'sm')} 确认认领</button>
-    `,
+    footerHtml: renderDialogFooterHtml({ submitId: 'ambSubmitBtn', submitLabel: '确认认领', submitIcon: 'crown' }),
     onMount(dlg) {
       const errEl = dlg.querySelector('#ambError');
-      dlg.querySelector('#ambSubmitBtn').addEventListener('click', async () => {
+      const submitBtn = dlg.querySelector('#ambSubmitBtn');
+      submitBtn?.addEventListener('click', () => withBusyButton(submitBtn, '提交中…', async () => {
         errEl.hidden = true;
         try {
           const added = await applySchoolAmbassador({
@@ -58,17 +56,26 @@ export function openAmbassadorApplyDialog(defaultSchool = '') {
           showToast(`已提交 ${added.school} 学校大使申请，等待超级管理员审批`, 'success', 5000);
           dlg.close();
         } catch (err) { errEl.textContent = err.message; errEl.hidden = false; }
-      });
+      }));
     }
   });
 }
 export function renderCommunityEcosystemPanel(container) {
   if (!container) return;
+  let drawSeq = 0;
   const draw = async () => {
+    const mySeq = ++drawSeq;
     const contributors = getRealContributors();
-    const ambassadors = listAmbassadors();
-    const corrections = listCorrections();
-    const realSchools = await getSchoolCompletenessList();
+    const rawAmb = listAmbassadors();
+    const ambassadors = Array.isArray(rawAmb) ? rawAmb : [];
+    const rawCorr = listCorrections();
+    const corrections = Array.isArray(rawCorr) ? rawCorr : [];
+    let realSchools = [];
+    try {
+      const res = await getSchoolCompletenessList();
+      realSchools = Array.isArray(res) ? res : [];
+    } catch { realSchools = []; }
+    if (mySeq !== drawSeq || !container.isConnected) return;
     const cloudOn = isCloudSyncEnabled();
     container.innerHTML = `
       <div class="stack-md">
@@ -118,7 +125,7 @@ export function renderCommunityEcosystemPanel(container) {
               ` : `<p class="body-6 muted">还没有待审核的纠错。在任意条文卡片点击「纠错」提交修正，就会显示在这里。</p>`}
             </section></div></div></div>
     `;
-    container.querySelector('#applyAmbBtn')?.addEventListener('click', () => { openAmbassadorApplyDialog(localStorage.getItem('wc-v8-school') || ''); });
+    container.querySelector('#applyAmbBtn')?.addEventListener('click', () => { openAmbassadorApplyDialog(readLSString('wc-v8-school', '')); });
     container.querySelectorAll('[data-approve-corr]').forEach(btn => {
       btn.addEventListener('click', () => { reviewCorrection(btn.getAttribute('data-approve-corr'), 'approved'); draw(); });
     });

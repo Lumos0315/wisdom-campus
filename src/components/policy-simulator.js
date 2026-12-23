@@ -1,11 +1,14 @@
 import { appState, bus, esc } from '../lib/bus.js';
+import { downloadBlobFile, sanitizeFilename } from '../lib/format-utils.js';
 import { fetchTopicSliceFast, searchHandbookAnswers } from '../lib/handbook-db.js';
 import { iconSvg } from '../lib/icons.js';
-import { SIMULATOR_SCENARIOS, compareDualSchoolSimulation, computeCounterfactualHints, evaluateScenario, formatSimulatorMarkdownReport } from '../lib/simulator-engine.js';
+import { tryNativePrintHtml } from '../lib/native-bridge.js';
+import { SIMULATOR_SCENARIOS, compareDualSchoolSimulation, computeCounterfactualHints, evaluateScenario, formatDualSchoolSimulationMarkdown, formatSimulatorMarkdownReport, formatSimulatorPrintHtml } from '../lib/simulator-engine.js';
+import { maskSensitiveInput } from '../lib/text-signals.js';
 
-import { openSheetDialog, showToast } from './feedback.js';
-import { openEvidenceInspector } from './inspector-drawer.js';
-import { openSchoolSwitcherDialog } from './school-switcher.js';
+import { copyTextWithToast, openSheetDialog, showToast } from './feedback.js';
+import { openEvidenceInspector } from './inspector-opener.js';
+import { openSchoolSwitcherDialog } from './school-switcher-opener.js';
 export function openPolicySimulatorDialog({ initialSchool = '', initialSchoolB = '', initialScenario = 'transfer' } = {}) {
   let activeSchool = initialSchool || appState.school || '湖南文理学院';
   let activeSchoolB = initialSchoolB || (activeSchool === '清华大学' ? '北京大学' : '清华大学');
@@ -16,6 +19,7 @@ export function openPolicySimulatorDialog({ initialSchool = '', initialSchoolB =
   let cachedOfficialRowB = null;
   let cachedPeerRows = [];
   let loadSeq = 0;
+  let passportTimer = null;
   const initDefaults = (scenarioId) => {
     const sc = SIMULATOR_SCENARIOS.find(s => s.id === scenarioId) || SIMULATOR_SCENARIOS[0];
     const next = {};
@@ -47,7 +51,11 @@ export function openPolicySimulatorDialog({ initialSchool = '', initialSchoolB =
       const resultHost = dlg.querySelector('#simResultHost');
       const syncModeUi = () => {
         if (schoolBBtn) schoolBBtn.hidden = !pkMode;
-        dlg.querySelectorAll('[data-sim-mode]').forEach(b => b.classList.toggle('on', (b.getAttribute('data-sim-mode') === 'pk') === pkMode));
+        dlg.querySelectorAll('[data-sim-mode]').forEach(b => {
+          const isOn = (b.getAttribute('data-sim-mode') === 'pk') === pkMode;
+          b.classList.toggle('on', isOn);
+          b.setAttribute('aria-selected', isOn ? 'true' : 'false');
+        });
       };
       const syncControls = () => {
         const sc = SIMULATOR_SCENARIOS.find(s => s.id === activeScenarioId) || SIMULATOR_SCENARIOS[0];
@@ -92,7 +100,7 @@ export function openPolicySimulatorDialog({ initialSchool = '', initialSchoolB =
               <ul class="sim-checks-list">
                 ${res.checks.map(c => `<li class="sim-check-row is-${esc(c.status)}"><div class="row-between"><strong class="caption-4 text-primary">${esc(c.label)}</strong><span class="sim-pill is-${esc(c.status)}">${c.status === 'pass' ? '通过' : (c.status === 'blocker' ? '硬红线' : '需确认')}</span></div><p class="caption-5 muted">${esc(c.reason)}</p></li>`).join('')}
               </ul>
-              ${res.officialMeta?.sourceUrl ? `<a class="btn link caption-5 mt-xs" href="${esc(res.officialMeta.sourceUrl)}" target="_blank" rel="noopener noreferrer">官网原文 ${iconSvg('arrow-up-right', 'xs')}</a>` : ''}
+              ${/^https?:\/\//i.test(String(res.officialMeta?.sourceUrl || '').trim()) ? `<a class="btn link caption-5 mt-xs" href="${esc(res.officialMeta.sourceUrl)}" target="_blank" rel="noopener noreferrer">官网原文 ${iconSvg('arrow-up-right', 'xs')}</a>` : ''}
             </article>`;
           };
           resultHost.innerHTML = `
@@ -102,17 +110,46 @@ export function openPolicySimulatorDialog({ initialSchool = '', initialSchoolB =
             </div>
             <div class="sim-pk-grid">${sideHtml(pk.resA, pk.advantageSchool === activeSchool)}${sideHtml(pk.resB, pk.advantageSchool === activeSchoolB)}</div>
             <div class="row-wrap pt-sm border-t">
+              <button type="button" class="btn ghost sm" id="simPkSwapBtn">${iconSvg('sliders', 'sm')} 互换两校</button>
+              <button type="button" class="btn ghost sm" id="simPkCopyBtn">${iconSvg('copy', 'sm')} 复制 PK 结论</button>
+              <button type="button" class="btn ghost sm" id="simPkPrintBtn">${iconSvg('file-text', 'sm')} 打印 PK 报告</button>
               <button type="button" class="btn ghost sm" id="simPkExportCardBtn">${iconSvg('download', 'sm')} 生成双校 PK 沙盘图</button>
               <button type="button" class="btn ghost sm" id="simPkRadarBtn">${iconSvg('sparkles', 'sm')} 六维雷达对比</button>
               <button type="button" class="btn primary sm" id="simPkPassportBtn">${iconSvg('shield-check', 'sm')} 升级 8 维护照 PK</button>
             </div>
           `;
+          const printSimReport = (payload, filename) => {
+            if (!dlg.isConnected) return;
+            const html = formatSimulatorPrintHtml(payload);
+            if (tryNativePrintHtml({ title: filename, html })) return;
+            try {
+              const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+              const url = URL.createObjectURL(blob);
+              const w = window.open(url, '_blank', 'noopener,noreferrer');
+              if (!w) downloadBlobFile(`${sanitizeFilename(filename, 'simulator-report')}.html`, html, 'text/html;charset=utf-8');
+              setTimeout(() => { try { URL.revokeObjectURL(url); } catch {} }, 15000);
+            } catch { downloadBlobFile(`${sanitizeFilename(filename, 'simulator-report')}.html`, html, 'text/html;charset=utf-8'); }
+          };
+          resultHost.querySelector('#simPkSwapBtn')?.addEventListener('click', () => {
+            [activeSchool, activeSchoolB] = [activeSchoolB, activeSchool];
+            [cachedOfficialRow, cachedOfficialRowB] = [cachedOfficialRowB, cachedOfficialRow];
+            if (schoolLabelEl) schoolLabelEl.textContent = activeSchool;
+            if (schoolBLabelEl) schoolBLabelEl.textContent = activeSchoolB;
+            renderEvaluation();
+          });
+          resultHost.querySelector('#simPkCopyBtn')?.addEventListener('click', () => copyTextWithToast(formatDualSchoolSimulationMarkdown(pk), '双校 PK 推演结论已复制'));
+          resultHost.querySelector('#simPkPrintBtn')?.addEventListener('click', () => printSimReport(pk, `${maskSensitiveInput(activeSchool)}-VS-${maskSensitiveInput(activeSchoolB)}-${pk.resA.scenario.label}`));
           resultHost.querySelector('#simPkExportCardBtn')?.addEventListener('click', async () => {
-            const { exportAnnotationShareCard } = await import('../lib/share-card.js');
-            exportAnnotationShareCard({ mode: 'simulator', pk, school: activeSchool, filenameTag: `${activeSchool}-VS-${activeSchoolB}-${pk.resA.scenario.label}`, title: `${activeSchool} vs ${activeSchoolB} ${pk.resA.scenario.label}推演 PK` });
+            try {
+              const { exportAnnotationShareCard } = await import('../lib/share-card.js');
+              if (!dlg.isConnected) return;
+              const safeA = maskSensitiveInput(activeSchool);
+              const safeB = maskSensitiveInput(activeSchoolB);
+              exportAnnotationShareCard({ mode: 'simulator', pk, school: safeA, filenameTag: `${safeA}-VS-${safeB}-${pk.resA.scenario.label}`, title: `${safeA} vs ${safeB} ${pk.resA.scenario.label}推演 PK` });
+            } catch { if (dlg.isConnected) showToast('分享图模块加载失败，请稍后重试', 'error'); }
           });
           resultHost.querySelector('#simPkRadarBtn')?.addEventListener('click', () => { dlg.close(); bus.emit('navigate', { view: 'discover', tab: 'radar', schoolA: activeSchool, schoolB: activeSchoolB }); });
-          resultHost.querySelector('#simPkPassportBtn')?.addEventListener('click', () => { dlg.close(); bus.emit('navigate', 'home'); setTimeout(() => bus.emit('passport:open-pk', { schoolA: activeSchool, schoolB: activeSchoolB }), 120); });
+          resultHost.querySelector('#simPkPassportBtn')?.addEventListener('click', () => { if (passportTimer) clearTimeout(passportTimer); dlg.close(); bus.emit('navigate', { view: 'ask' }); passportTimer = setTimeout(() => { passportTimer = null; bus.emit('passport:open-pk', { schoolA: activeSchool, schoolB: activeSchoolB }); }, 120); });
           return;
         }
         const res = evaluateScenario({
@@ -126,7 +163,7 @@ export function openPolicySimulatorDialog({ initialSchool = '', initialSchoolB =
         const verdictCls = res.verdict === 'eligible' ? 'is-safe' : (res.verdict === 'blocked' ? 'is-danger' : 'is-warn');
         resultHost.innerHTML = `
           <div class="sim-verdict-banner surface-paper ${verdictCls} stack-xs"><div class="row-between"><strong class="title-3">${esc(res.verdictTitle)}</strong>
-              ${res.officialMeta?.sourceUrl ? `<a class="btn link caption-4 shrink-0" href="${esc(res.officialMeta.sourceUrl)}" target="_blank" rel="noopener noreferrer">核对官网原文 ${iconSvg('arrow-up-right', 'xs')}</a>` : ''}
+              ${/^https?:\/\//i.test(String(res.officialMeta?.sourceUrl || '').trim()) ? `<a class="btn link caption-4 shrink-0" href="${esc(res.officialMeta.sourceUrl)}" target="_blank" rel="noopener noreferrer">核对官网原文 ${iconSvg('arrow-up-right', 'xs')}</a>` : ''}
             </div><p class="body-6">${esc(res.verdictSummary)}</p>
             ${whatIfs.length ? `<div class="stack-xs pt-xs border-t" id="simWhatIfBar"><span class="caption-5 text-accent"><strong>${iconSvg('sparkles', 'xs')} 一键模拟破局路径（点击立即试算）：</strong></span><div class="row-wrap">${whatIfs.map(h => `<button type="button" class="wc-filter-chip" data-sim-whatif-key="${esc(h.fieldKey)}" data-sim-whatif-val="${esc(h.toVal)}">${esc(h.fieldLabel)}${esc(h.summary)}</button>`).join('')}</div></div>` : ''}
           </div>
@@ -145,7 +182,7 @@ export function openPolicySimulatorDialog({ initialSchool = '', initialSchoolB =
           ` : ''}
           <div class="row-between pt-sm border-t">
             <span class="caption-5">${res.officialMeta ? `依据：${esc(res.officialMeta.domain)} · ${esc(res.officialMeta.sourceDate)}` : '诚实边界：未收录条款不套用外校规定'}</span>
-            <div class="row-wrap"><button type="button" class="btn ghost sm" id="simRadarBtn">${iconSvg('sparkles', 'sm')} 六维对比他校</button><button type="button" class="btn ghost sm" id="simCopyBtn">${iconSvg('copy', 'sm')} 复制推演结论</button><button type="button" class="btn ghost sm" id="simExportCardBtn">${iconSvg('download', 'sm')} 生成沙盘体检图</button>
+            <div class="row-wrap"><button type="button" class="btn ghost sm" id="simRadarBtn">${iconSvg('sparkles', 'sm')} 六维对比他校</button><button type="button" class="btn ghost sm" id="simCopyBtn">${iconSvg('copy', 'sm')} 复制推演结论</button><button type="button" class="btn ghost sm" id="simPrintBtn">${iconSvg('file-text', 'sm')} 打印推演报告</button><button type="button" class="btn ghost sm" id="simExportCardBtn">${iconSvg('download', 'sm')} 生成沙盘体检图</button>
               ${res.officialMeta?.row ? `<button type="button" class="btn ghost sm" id="simInspectBtn">看条文全文</button>` : ''}
               <button type="button" class="btn primary sm" id="simActionKitBtn">${iconSvg('check-circle', 'sm')} 按推演结果生成办事包</button> </div></div>
         `;
@@ -157,18 +194,37 @@ export function openPolicySimulatorDialog({ initialSchool = '', initialSchoolB =
         }));
         const onResClick = (id, fn) => resultHost.querySelector(`#${id}`)?.addEventListener('click', fn);
         onResClick('simRadarBtn', () => { dlg.close(); bus.emit('navigate', { view: 'discover', tab: 'radar', schoolA: activeSchool }); });
-        onResClick('simCopyBtn', async () => {
-          try { await navigator.clipboard.writeText(formatSimulatorMarkdownReport(res)); showToast('推演结论已复制，可直接发群核对', 'success'); } catch { showToast('复制失败，请手动选中复制', 'error'); }
+        onResClick('simCopyBtn', () => copyTextWithToast(formatSimulatorMarkdownReport(res), '推演结论已复制，可直接发群核对'));
+        onResClick('simPrintBtn', () => {
+          if (!dlg.isConnected) return;
+          const safeSchool = maskSensitiveInput(activeSchool);
+          const filename = `${safeSchool}-${res.scenario.label}-沙盘推演`;
+          const html = formatSimulatorPrintHtml(res);
+          if (tryNativePrintHtml({ title: filename, html })) return;
+          try {
+            const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const w = window.open(url, '_blank', 'noopener,noreferrer');
+            if (!w) downloadBlobFile(`${sanitizeFilename(filename, 'simulator-report')}.html`, html, 'text/html;charset=utf-8');
+            setTimeout(() => { try { URL.revokeObjectURL(url); } catch {} }, 15000);
+          } catch { downloadBlobFile(`${sanitizeFilename(filename, 'simulator-report')}.html`, html, 'text/html;charset=utf-8'); }
         });
         onResClick('simExportCardBtn', async () => {
-          const { exportAnnotationShareCard } = await import('../lib/share-card.js');
-          exportAnnotationShareCard({ mode: 'simulator', result: res, school: activeSchool, filenameTag: `${activeSchool}-${res.scenario.label}`, title: `${activeSchool} ${res.scenario.label}资格决策推演` });
+          try {
+            const { exportAnnotationShareCard } = await import('../lib/share-card.js');
+            if (!dlg.isConnected) return;
+            const safeSchool = maskSensitiveInput(activeSchool);
+            exportAnnotationShareCard({ mode: 'simulator', result: res, school: safeSchool, filenameTag: `${safeSchool}-${res.scenario.label}`, title: `${safeSchool} ${res.scenario.label}资格决策推演` });
+          } catch { if (dlg.isConnected) showToast('分享图模块加载失败，请稍后重试', 'error'); }
         });
         onResClick('simInspectBtn', () => { if (res.officialMeta?.row) openEvidenceInspector(res.officialMeta.row); });
         onResClick('simActionKitBtn', async () => {
-          dlg.close();
-          const { openActionKitDialog } = await import('./action-kit.js');
-          openActionKitDialog({ school: activeSchool, topicLabel: res.scenario.label, query: `${activeSchool} ${res.scenario.topicQuery}`, leadText: res.verdictSummary, steps: res.actionPath.map((p, i) => ({ title: `建议步骤 ${i + 1}`, detail: p })), row: res.officialMeta?.row || null });
+          try {
+            const { openActionKitDialog } = await import('./action-kit.js');
+            if (!dlg.isConnected) return;
+            dlg.close();
+            openActionKitDialog({ school: activeSchool, topicLabel: res.scenario.label, query: `${activeSchool} ${res.scenario.topicQuery}`, leadText: res.verdictSummary, steps: res.actionPath.map((p, i) => ({ title: `建议步骤 ${i + 1}`, detail: p })), row: res.officialMeta?.row || null });
+          } catch { if (dlg.isConnected) showToast('办事包模块加载失败，请稍后重试', 'error'); }
         });
       };
       const fetchAndEvaluate = async () => {
@@ -194,12 +250,13 @@ export function openPolicySimulatorDialog({ initialSchool = '', initialSchoolB =
         }
         const [schoolHits, peerRows, schoolBHits = []] = await Promise.all(reqs);
         if (seq !== loadSeq || !dlg.isConnected) return;
-        cachedPeerRows = Array.isArray(peerRows) ? peerRows : [];
-        cachedOfficialRow = (Array.isArray(schoolHits) && schoolHits[0])
+        const isActiveRow = (r) => Boolean(r && !r.superseded_by && String(r.trust?.grade || r.effectiveGrade || r.grade || '').toUpperCase() !== 'D');
+        cachedPeerRows = (Array.isArray(peerRows) ? peerRows : []).filter(isActiveRow);
+        cachedOfficialRow = (Array.isArray(schoolHits) ? schoolHits.find(isActiveRow) : null)
           || cachedPeerRows.find(r => r.school === activeSchool)
           || null;
         cachedOfficialRowB = pkMode
-          ? ((Array.isArray(schoolBHits) && schoolBHits[0]) || cachedPeerRows.find(r => r.school === activeSchoolB) || null)
+          ? ((Array.isArray(schoolBHits) ? schoolBHits.find(isActiveRow) : null) || cachedPeerRows.find(r => r.school === activeSchoolB) || null)
           : null;
         renderEvaluation();
       };
@@ -210,20 +267,20 @@ export function openPolicySimulatorDialog({ initialSchool = '', initialSchoolB =
       }));
       dlg.querySelector('#simSchoolBBtn')?.addEventListener('click', () => {
         openSchoolSwitcherDialog((picked) => {
-          if (picked) {
-            activeSchoolB = picked;
-            if (schoolBLabelEl) schoolBLabelEl.textContent = activeSchoolB;
-            fetchAndEvaluate();
-          }
+          if (!picked) return;
+          if (pkMode && picked === activeSchool) { showToast(`「${picked}」已是左侧对比高校，请选择另一所`, 'info'); return; }
+          activeSchoolB = picked;
+          if (schoolBLabelEl) schoolBLabelEl.textContent = activeSchoolB;
+          fetchAndEvaluate();
         });
       });
       dlg.querySelector('#simSchoolBtn')?.addEventListener('click', () => {
         openSchoolSwitcherDialog((picked) => {
-          if (picked) {
-            activeSchool = picked;
-            if (schoolLabelEl) schoolLabelEl.textContent = activeSchool;
-            fetchAndEvaluate();
-          }
+          if (!picked) return;
+          if (pkMode && picked === activeSchoolB) { showToast(`「${picked}」已是右侧对比高校，请选择另一所`, 'info'); return; }
+          activeSchool = picked;
+          if (schoolLabelEl) schoolLabelEl.textContent = activeSchool;
+          fetchAndEvaluate();
         });
       });
       dlg.querySelectorAll('[data-sim-sc]').forEach(btn => {
@@ -235,6 +292,8 @@ export function openPolicySimulatorDialog({ initialSchool = '', initialSchoolB =
           fetchAndEvaluate();
         });
       });
+      dlg.addEventListener('close', () => { loadSeq += 1; }, { once: true });
+      dlg.addEventListener('close', () => { if (passportTimer) { clearTimeout(passportTimer); passportTimer = null; } }, { once: true });
       syncModeUi();
       syncControls();
       fetchAndEvaluate();

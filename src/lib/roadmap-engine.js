@@ -1,4 +1,5 @@
 import { extractDomain } from './format-utils.js';
+import { normalizeGrade } from './grading.js';
 export const ROADMAP_STAGES = [
   {
     id: 'year1',
@@ -50,9 +51,14 @@ export function buildFourYearRoadmap({ school = '湖南文理学院', stageId = 
   const stage = ROADMAP_STAGES.find(s => s.id === stageId) || ROADMAP_STAGES[0];
   let covered = 0;
   let strictCount = 0;
+  const targetSchool = String(school || '').trim();
   const items = stage.milestones.map((m) => {
-    const row = rowsByMilestone?.[m.id] || null;
-    if (!row || !row.answer) {
+    const candidate = rowsByMilestone?.[m.id] || null;
+    const rowSchool = String(candidate?.school || '').trim();
+    const isCrossSchool = Boolean(targetSchool && rowSchool && rowSchool !== targetSchool);
+    const isDGrade = normalizeGrade(candidate?.effectiveGrade || candidate?.grade) === 'D';
+    const row = (candidate && candidate.answer && !candidate.superseded_by && !isCrossSchool && !isDGrade) ? candidate : null;
+    if (!row) {
       return {
         ...m,
         row: null,
@@ -67,12 +73,13 @@ export function buildFourYearRoadmap({ school = '湖南文理学院', stageId = 
     const hasStrictRedline = STRICT_HINT_RE.test(row.answer);
     if (hasStrictRedline) strictCount += 1;
     const clean = String(row.answer).replace(/\s+/g, ' ').trim();
+    const rawUrl = String(row.source_url || '').trim();
     return {
       ...m,
       row,
       covered: true,
       hasStrictRedline,
-      domain: extractDomain(row.source_url || ''),
+      domain: /^https?:\/\//i.test(rawUrl) ? extractDomain(rawUrl) : '',
       sourceDate: row.source_date ? String(row.source_date).slice(0, 10) : '',
       summary: clean.slice(0, 118) + (clean.length > 118 ? '…' : '')
     };

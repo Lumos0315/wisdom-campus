@@ -2,6 +2,7 @@ import { getMetrics } from '../data/metrics.js';
 import { appState, bus, esc } from '../lib/bus.js';
 import { iconSvg } from '../lib/icons.js';
 import { toggleThemeWithTransition } from '../lib/master-ux.js';
+import { showToast } from './feedback.js';
 import { openSchoolSwitcherDialog } from './school-switcher-opener.js';
 const CMD_KEY = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(
   (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent || ''
@@ -127,7 +128,7 @@ export function mountNavigation(navHost, tabbarHost, drawerHost) {
   });
   navHost.querySelector('#navShowcaseBtn')?.addEventListener('click', () => bus.emit('showcase:start', { step: 0 }));
   navHost.querySelector('#navSchoolBtn')?.addEventListener('click', () => { openSchoolSwitcherDialog(() => syncSchoolLabel()); });
-  navHost.querySelector('#navCmdBtn')?.addEventListener('click', () => { import('./command-palette.js').then(m => m.openCommandPalette()).catch(() => {}); });
+  navHost.querySelector('#navCmdBtn')?.addEventListener('click', () => { import('./command-palette.js').then(m => m.openCommandPalette()).catch(() => showToast('快捷指令面板加载失败（可能处于离线状态）', 'error')); });
   navHost.querySelector('#navThemeBtn')?.addEventListener('click', () => { toggleThemeWithTransition(); syncThemeLabel(); });
   const progressEl = navHost.querySelector('#wcScrollProgress');
   if (progressEl && typeof window !== 'undefined') {
@@ -145,7 +146,7 @@ export function mountNavigation(navHost, tabbarHost, drawerHost) {
   drawerHost.querySelector('#drawerCmdBtn')?.addEventListener('click', () => {
     drawerOpen = false;
     syncDrawer();
-    import('./command-palette.js').then(m => m.openCommandPalette()).catch(() => {});
+    import('./command-palette.js').then(m => m.openCommandPalette()).catch(() => showToast('快捷指令面板加载失败（可能处于离线状态）', 'error'));
   });
   drawerHost.querySelector('#drawerThemeBtn')?.addEventListener('click', () => { toggleThemeWithTransition(); syncThemeLabel(); });
   drawerHost.querySelector('#drawerCloseBtn')?.addEventListener('click', () => { drawerOpen = false; syncDrawer(); });

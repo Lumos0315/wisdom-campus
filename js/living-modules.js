@@ -24,7 +24,19 @@
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
-  function readJson(k, fb) { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? fb : v; } catch { return fb; } }
+  function safeHttpUrl(u) {
+    const s = String(u || '').trim();
+    return /^https?:\/\//i.test(s) ? s : '';
+  }
+  function readJson(k, fb) {
+    try {
+      const v = JSON.parse(localStorage.getItem(k) || 'null');
+      if (v == null) return fb;
+      if (Array.isArray(fb)) return Array.isArray(v) ? v : fb;
+      if (fb && typeof fb === 'object') return (typeof v === 'object' && !Array.isArray(v)) ? v : fb;
+      return v;
+    } catch { return fb; }
+  }
   function writeJson(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
 
   /* ==================== WP4：通用校历引擎 ==================== */
@@ -130,7 +142,7 @@
           grade: String(r.grade || r.effectiveGrade || 'B').toUpperCase(),
           trustScore: Number(r.trustScore || 0) || null,
           source_type: String(r.source_type || ''),
-          source_url: String(r.source_url || ''),
+          source_url: safeHttpUrl(r.source_url),
           source_date: String(r.source_date || ''),
           answer: String(r.answer || '').slice(0, 420),
           caveat: String(r.caveat || '').slice(0, 200)
@@ -211,11 +223,21 @@
     const byId = new Map(current.map(x => [String(x.id), x]));
     let added = 0;
     incoming.forEach(item => {
-      if (!item || typeof item !== 'object' || !String(item.q || '').trim()) return;
+      if (!item || typeof item !== 'object' || Array.isArray(item) || !String(item.q || '').trim()) return;
       const id = String(item.id || `pa-imp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`);
       if (!byId.has(id)) added += 1;
+      const cleanItem = {};
+      for (const [k, v] of Object.entries(item)) {
+        if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+        cleanItem[k] = v;
+      }
+      if (Array.isArray(cleanItem.evidence)) {
+        cleanItem.evidence = cleanItem.evidence.slice(0, 6).map(ev => (ev && typeof ev === 'object' && !Array.isArray(ev)
+          ? { ...ev, source_url: safeHttpUrl(ev.source_url) }
+          : null)).filter(Boolean);
+      }
       byId.set(id, {
-        ...item,
+        ...cleanItem,
         id,
         q: String(item.q).slice(0, 120),
         createdAt: Number(item.createdAt) || Date.now(),
@@ -320,17 +342,18 @@
   }
 
   function claimGradLetter(id, claimerName) {
-    const custom = readJson(GRAD_KEY, []);
-    let target = (Array.isArray(custom) ? custom : []).find(x => x.id === id);
+    const rawCustom = readJson(GRAD_KEY, []);
+    const list = Array.isArray(rawCustom) ? rawCustom : [];
+    let target = list.find(x => x && x.id === id);
     if (!target) {
       const seed = SEED_GRAD_LETTERS.find(x => x.id === id);
       if (!seed) throw new Error('未找到该交接信');
       target = { ...seed };
-      custom.unshift(target);
+      list.unshift(target);
     }
     target.claimed_by_name = String(claimerName || '新一代传承同学').slice(0, 24);
     target.claimed_at = new Date().toISOString();
-    writeJson(GRAD_KEY, custom);
+    writeJson(GRAD_KEY, list);
     return target;
   }
 
@@ -481,6 +504,7 @@
       btn.disabled = true; btn.textContent = '清洗并提炼中…';
       try {
         const out = await salvageChatText(raw);
+        if (!dialog.isConnected) return;
         resBox.hidden = false;
         const decayLabels = { permanent: '永久层', annual: '年度层', operational: '运营层', cohort: '届别层' };
         resBox.innerHTML = `<div class="sv-privacy-banner">
@@ -490,7 +514,7 @@
           <div class="sv-card" data-sv-idx="${i}">
             <div class="sv-card-top">
               <span class="ev-grade grade-c">C 级待核验</span>
-              <span class="meta-decay-tag decay-${c.decay_type}">${decayLabels[c.decay_type] || '年度层'}</span>
+              <span class="meta-decay-tag decay-${String(c.decay_type || 'annual').replace(/[^a-z0-9_-]/gi, '')}">${decayLabels[c.decay_type] || '年度层'}</span>
               ${c.timeCues.length ? `<span class="sv-cue">疑似时间敏感：${esc(c.timeCues.join(' / '))}</span>` : ''}
             </div>
             <input class="field sv-title" value="${esc(c.title)}" maxlength="80">
@@ -523,22 +547,23 @@
               trust_grade: 'C',
               is_anonymous: true
             });
+            if (!dialog.isConnected) return;
             pBtn.textContent = '✓ 已入库待核验';
             if (root.toast) root.toast('已打捞入库（默认 C 级待本校核验）');
             if (typeof onPublished === 'function') onPublished(created);
           } catch (err) {
             if (root.toast) root.toast('入库失败：' + ((err && err.message) || err));
-            pBtn.disabled = false; pBtn.textContent = '发布入库（C 级）';
+            if (dialog.isConnected) { pBtn.disabled = false; pBtn.textContent = '发布入库（C 级）'; }
           }
         }));
       } catch (err) {
         if (root.toast) root.toast((err && err.message) || '提炼失败');
       } finally {
-        btn.disabled = false; btn.textContent = '清洗隐私并提炼经验卡';
+        if (dialog.isConnected) { btn.disabled = false; btn.textContent = '清洗隐私并提炼经验卡'; }
       }
     });
 
-    if (typeof dialog.showModal === 'function') dialog.showModal();
+    if (typeof dialog.showModal === 'function') { try { dialog.showModal(); } catch { dialog.setAttribute('open', ''); } }
     else dialog.setAttribute('open', '');
   }
 

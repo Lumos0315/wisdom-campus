@@ -1,4 +1,14 @@
-import { extractDomainSafe } from './action-kit-engine.js';
+import { esc } from './bus.js';
+import { extractDomain } from './format-utils.js';
+import { maskSensitiveInput } from './text-signals.js';
+
+function gradeOfRow(r) {
+  return String(r?.trust?.grade || r?.effectiveGrade || r?.grade || '').toUpperCase();
+}
+function safeHttpUrl(url) {
+  const s = String(url || '').trim();
+  return /^https?:\/\//i.test(s) ? s : '';
+}
 export const SIMULATOR_SCENARIOS = [
   {
     id: 'transfer',
@@ -74,7 +84,9 @@ function extractSentenceSnippet(text = '', pattern) {
 }
 export function extractPolicyThresholds(clauseText = '') {
   const txt = String(clauseText || '');
+  const kwMatch = txt.match(/(\d+(?:\.\d+)?)\s*(?:[kK][wW]|千瓦)/);
   const wattMatch = txt.match(/(\d{3,4})\s*[Ww瓦]/);
+  const maxWatts = kwMatch ? Math.round(Number(kwMatch[1]) * 1000) : (wattMatch ? Number(wattMatch[1]) : null);
   const rankMatch = txt.match(/前\s*(\d{1,2})\s*%/);
   return {
     blocksFreshmanCet: /(?:大一(?:上学期|第一学期|上)?(?:不|禁止|严禁|暂不|限报)|二年级起|大二起|大二方可)/.test(txt),
@@ -91,7 +103,7 @@ export function extractPolicyThresholds(clauseText = '') {
     requiresCet6: /(?:六级|CET-?6).{0,10}(?:425|通过|合格|成绩)/.test(txt),
     requiresNoRetake: /(?:不得有不及格|无补考|无重修|首次考核|一票否决)/.test(txt),
     allowsMedicalExempt: /(?:免测|免予执行|残疾|疾病|医院证明)/.test(txt),
-    maxWatts: wattMatch ? Number(wattMatch[1]) : null,
+    maxWatts: Number.isFinite(maxWatts) && maxWatts > 0 ? maxWatts : null,
     rankPct: rankMatch ? Number(rankMatch[1]) : null
   };
 }
@@ -105,7 +117,7 @@ const BENCHMARK_STRICT_RULES = {
   pe: (t) => Boolean(t.requiresPePass || t.requiresHospitalProof)
 };
 export function computeNationalBenchmark(scenarioId, peerRows = []) {
-  const rows = Array.isArray(peerRows) ? peerRows : [];
+  const rows = (Array.isArray(peerRows) ? peerRows : []).filter(r => r && !r.superseded_by && gradeOfRow(r) !== 'D');
   if (!rows.length) return { totalPeers: 0, strictCount: 0, flexibleCount: 0, strictPct: 0, flexiblePct: 0, insight: '暂未拉取到全国同题对比切片' };
   const isStrict = BENCHMARK_STRICT_RULES[scenarioId];
   const strictCount = isStrict ? rows.filter(r => isStrict(extractPolicyThresholds(`${r.title || ''} ${r.answer || ''}`))).length : 0;
@@ -125,10 +137,20 @@ export function computeNationalBenchmark(scenarioId, peerRows = []) {
 }
 export function evaluateScenario({ scenarioId, school = '', userInputs = {}, officialRow = null, peerRows = [] } = {}) {
   const scenario = SIMULATOR_SCENARIOS.find(s => s.id === scenarioId) || SIMULATOR_SCENARIOS[0];
+  const rawInputs = (userInputs && typeof userInputs === 'object') ? userInputs : {};
+  const resolvedInputs = {};
+  for (const f of scenario.fields || []) {
+    const v = rawInputs[f.key];
+    resolvedInputs[f.key] = (typeof v === 'string' && v.trim()) ? v : f.defaultVal;
+  }
+  userInputs = resolvedInputs;
   const benchmark = computeNationalBenchmark(scenario.id, peerRows);
-  const domain = extractDomainSafe(officialRow?.source_url || '');
+  const rowGrade = gradeOfRow(officialRow);
+  const crossSchool = Boolean(school && officialRow?.school && officialRow.school !== school);
+  const safeOfficialUrl = safeHttpUrl(officialRow?.source_url);
+  const domain = safeOfficialUrl ? extractDomain(safeOfficialUrl) : '';
   const sourceDate = officialRow?.source_date ? String(officialRow.source_date).slice(0, 10) : '';
-  if (!officialRow) {
+  if (!officialRow || officialRow.superseded_by || rowGrade === 'D' || crossSchool) {
     return {
       scenario,
       school: school || '未指定学校',
@@ -191,6 +213,8 @@ export function evaluateScenario({ scenarioId, school = '', userInputs = {}, off
     }
     if (userInputs.proof !== '校医院/二乙以上病历' && userInputs.reason === '突发疾病住院/急诊') {
       addCheck('证明材料红线', 'blocker', '药店小票或口头请假无法通过教务处审核，必须提供校医院或二级甲等及以上医院诊断证明与病历。', /(?:医院|诊断|病历|证明)/);
+    } else if (userInputs.proof !== '校医院/二乙以上病历' && userInputs.reason === '重大竞赛/考试冲突') {
+      addCheck('证明材料确认', 'warn', '竞赛或考试时间冲突须提交官方参赛通知、盖章证明或教务冲突课表截图，切勿无凭证空手申请。', /(?:证明|通知|冲突|教务)/);
     } else { addCheck('证明材料', 'pass', '证明材料方向符合教务处核验要求，务必保留原件并拍照留底。', /(?:医院|诊断|病历|证明)/); }
     if (userInputs.timing === '已考完补办') {
       addCheck('提交时机红线', 'blocker', '绝大多数高校要求考试前办理缓考；考后补办极易被认定为旷考并取消正常补考资格，需立即联系学院教务办走特批说明。', /(?:考前|考试前|提前|旷考)/);
@@ -202,8 +226,10 @@ export function evaluateScenario({ scenarioId, school = '', userInputs = {}, off
       addCheck('使用区域', 'pass', '在宿舍楼公共吹风区合规使用吹风机，通常不触发寝室违禁红线。', /(?:公共|吹风|宿舍)/);
     } else if (userInputs.appliance === '电煮锅/小太阳/卷发棒') {
       addCheck('电器品类红线', 'blocker', '纯发热类违章电器在绝大多数高校均属严禁品，一经查获面临暂扣与纪律通报风险。', /(?:严禁|禁止|违章|大功率|热得快)/);
-    } else if (userInputs.wattage === '> 1000W' && (t.bansHighPower || (t.maxWatts && t.maxWatts < 1000))) {
+    } else if (userInputs.wattage === '> 1000W' && (t.bansHighPower || (t.maxWatts && t.maxWatts <= 1000))) {
       addCheck('功率阈值红线', 'blocker', `标称功率超过 1000W，极易触发寝室智能限电跳闸${t.maxWatts ? `（官网提及阈值约 ${t.maxWatts}W）` : ''}。`, /(?:\d{3,4}\s*[Ww瓦]|限电|大功率|跳闸)/);
+    } else if (userInputs.wattage === '> 1000W') {
+      addCheck('高功率负载风险', 'warn', `标称功率超过 1000W，虽条文未明示具体瓦数上限，仍存在触发寝室限电跳闸或宿管抽查风险，建议优先改用低功率款或公共区。`, /(?:\d{3,4}\s*[Ww瓦]|限电|功率|宿舍)/);
     } else if (userInputs.wattage === '500W - 1000W') {
       addCheck('功率风险提示', 'warn', `该功率段处于多校限电临界区${t.maxWatts ? `（本校条文提及 ${t.maxWatts}W）` : ''}，建议优先在公共区使用或换低功率款。`, /(?:\d{3,4}\s*[Ww瓦]|吹风机|限电)/);
     } else { addCheck('功率与合规性', 'pass', '低功率常规电器风险较低，注意人走断电、不使用无 3C 认证插线板。', /(?:安全|插线板|断电|功率)/); }
@@ -249,16 +275,23 @@ export function evaluateScenario({ scenarioId, school = '', userInputs = {}, off
       addCheck('综合排名比例', 'pass', `前三年排名「${userInputs.rank}」具备较强竞争优势，注意核对科创加分认定截止日。`, /(?:排名|推免|名额|加分)/);
     }
   } else if (scenario.id === 'pe') {
-    if (userInputs.health === '有二级甲等医院免测证明' && userInputs.timing === '测试前已提交审批') {
-      addCheck('免测审批通道', 'pass', '符合国家《国家学生体质健康标准》免予执行流程，保留医院原件与教务/体育部批件即可。', /(?:免测|免予|医院|体育部|审批)/);
-    } else if (userInputs.score === '< 50 分不达标' && userInputs.health !== '有二级甲等医院免测证明') {
-      addCheck('毕业达标红线', 'blocker', '普通本科生毕业时体测总评低于 50 分按结业或肄业处理，须立即确认补测/缓测安排。', /(?:50|结业|毕业|补测|不及格)/);
-    } else if (userInputs.health === '仅口头请假') {
-      addCheck('请假证明效力', 'blocker', '口头请假不具备免测效力，须补开校医院或二级甲等及以上医院诊断证明并走线上审批。', /(?:医院|证明|免测|口头|申请)/);
-    } else if (userInputs.timing === '测试结束后补办' && userInputs.health === '有二级甲等医院免测证明') {
-      addCheck('补办时机风险', 'warn', '免测材料一般须在测试前或规定窗口内提交，考后补办需立即联系体育部确认能否补录。', /(?:提前|补办|审批|体育部|截止)/);
+    if (userInputs.health === '有二级甲等医院免测证明') {
+      if (userInputs.timing === '测试前已提交审批') {
+        addCheck('免测审批通道', 'pass', '符合《国家学生体质健康标准》免予执行流程，保留医院原件与教务/体育部批件即可。', /(?:免测|免予|医院|体育部|审批)/);
+      } else {
+        addCheck('补办时机风险', 'warn', '免测材料一般须在测试前或规定窗口内提交，考后补办需立即联系体育部确认能否补录。', /(?:提前|补办|审批|体育部|截止)/);
+      }
     } else {
-      addCheck('体测状态核验', 'pass', '当前状态无毕业体测硬性红线，记得保留每学年成绩截图。', /(?:体测|成绩|毕业|达标)/);
+      if (userInputs.score === '< 50 分不达标') {
+        addCheck('毕业达标红线', 'blocker', '普通本科生毕业时体测总评低于 50 分按结业或肄业处理，须立即确认补测/缓测安排。', /(?:50|结业|毕业|补测|不及格)/);
+      } else if (userInputs.score === '尚未参加') {
+        addCheck('未参测风险', userInputs.timing === '测试结束后补办' ? 'blocker' : 'warn', userInputs.timing === '测试结束后补办' ? '未参加体测且无医院免测证明、测试已结束，极易按缺考/0分计入并触发毕业红线，须立即联系体育部确认补测窗口。' : '尚未参加本学年体测，请按学校安排完成测试或考前提交合规缓测/免测申请。', /(?:体测|补测|缓测|免测|毕业)/);
+      } else {
+        addCheck('体测成绩达标', 'pass', '当前体测成绩已达毕业 50 分底线，记得保留每学年成绩截图。', /(?:体测|成绩|毕业|达标)/);
+      }
+      if (userInputs.health === '仅口头请假') {
+        addCheck('请假证明效力', 'blocker', '口头请假不具备免测效力，须补开校医院或二级甲等及以上医院诊断证明并走线上审批。', /(?:医院|证明|免测|口头|申请)/);
+      }
     }
   }
   const blockers = checks.filter(c => c.status === 'blocker');
@@ -295,7 +328,7 @@ export function evaluateScenario({ scenarioId, school = '', userInputs = {}, off
     officialMeta: {
       title: officialRow.title || scenario.label,
       domain: domain || officialRow.source_type || '学校官网',
-      sourceUrl: officialRow.source_url || '',
+      sourceUrl: /^https?:\/\//i.test(String(officialRow.source_url || '').trim()) ? String(officialRow.source_url).trim() : '',
       sourceDate: sourceDate || '近期核验',
       row: officialRow
     }
@@ -304,22 +337,23 @@ export function evaluateScenario({ scenarioId, school = '', userInputs = {}, off
 export function formatSimulatorMarkdownReport(res) {
   if (!res) return '';
   const lines = [
-    `【WisdomCampus 资格决策沙盘 · ${res.school || '目标高校'} · ${res.scenario?.label || '校规推演'}】`,
-    `综合结论：${res.verdictTitle}`,
-    res.verdictSummary || ''
+    `【WisdomCampus 资格决策沙盘 · ${maskSensitiveInput(res.school || '目标高校')} · ${maskSensitiveInput(res.scenario?.label || '校规推演')}】`,
+    `综合结论：${maskSensitiveInput(res.verdictTitle || '')}`,
+    maskSensitiveInput(res.verdictSummary || '')
   ];
   if (Array.isArray(res.checks) && res.checks.length) {
-    lines.push('', ...res.checks.map((c, i) => `${i + 1}. [${c.status === 'pass' ? '通过' : (c.status === 'blocker' ? '红线' : '待确认')}] ${c.label}：${c.reason}`));
+    lines.push('', ...res.checks.map((c, i) => `${i + 1}. [${c.status === 'pass' ? '通过' : (c.status === 'blocker' ? '红线' : '待确认')}] ${maskSensitiveInput(c.label)}：${maskSensitiveInput(c.reason)}`));
   }
-  if (res.officialMeta?.sourceUrl) lines.push('', `官网依据：${res.officialMeta.sourceUrl}`);
-  return lines.filter(Boolean).join('\n');
+  const safeUrl = safeHttpUrl(res.officialMeta?.sourceUrl);
+  if (safeUrl) lines.push('', `官网依据：${safeUrl}`);
+  return maskSensitiveInput(lines.filter(Boolean).join('\n'));
 }
 const VERDICT_RANK = { unknown: 0, blocked: 1, conditional: 2, eligible: 3 };
 export function computeCounterfactualHints({ scenarioId, school, userInputs = {}, officialRow = null, peerRows = [] }) {
-  if (!officialRow || !officialRow.answer) return [];
+  if (!officialRow || !officialRow.answer || officialRow.superseded_by || gradeOfRow(officialRow) === 'D') return [];
   const base = evaluateScenario({ scenarioId, school, userInputs, officialRow, peerRows });
   const baseRank = VERDICT_RANK[base.verdict] || 0;
-  if (baseRank >= VERDICT_RANK.eligible) return [];
+  if (baseRank === 0 || baseRank >= VERDICT_RANK.eligible) return [];
   const baseBlockers = base.checks.filter(c => c.status === 'blocker').length;
   const hints = [];
   for (const field of base.scenario.fields || []) {
@@ -357,6 +391,10 @@ export function compareDualSchoolSimulation({ scenarioId, schoolA = '', schoolB 
   let summary = '';
   if (rankA === 0 && rankB === 0) {
     summary = '两校均暂未收录此场景官网细则，如实留白不猜测。';
+  } else if (rankA === 0 || rankB === 0) {
+    const missing = rankA === 0 ? schoolA : schoolB;
+    const known = rankA === 0 ? schoolB : schoolA;
+    summary = `「${missing}」暂未收录此场景官网细则（诚实拒判），暂不做两校优劣排名，以下仅展示「${known}」核验结果。`;
   } else if (rankA === rankB && blockersA === blockersB) {
     summary = `相同个人条件下，${schoolA} 与 ${schoolB} 判定一致（均触发 ${blockersA} 项硬红线）。`;
   } else if (rankA > rankB || (rankA === rankB && blockersA < blockersB)) {
@@ -367,4 +405,49 @@ export function compareDualSchoolSimulation({ scenarioId, schoolA = '', schoolB 
     summary = `相同个人条件下，${schoolB} 相对更有利（红线 ${blockersB} vs ${blockersA}）。`;
   }
   return { resA, resB, blockersA, blockersB, advantageSchool, summary };
+}
+
+export function formatDualSchoolSimulationMarkdown(pk) {
+  if (!pk || !pk.resA || !pk.resB) return '';
+  const label = maskSensitiveInput(pk.resA.scenario?.label || '校规推演');
+  const fmtSide = (res) => {
+    const lines = [`### ${maskSensitiveInput(res.school || '目标高校')}：${maskSensitiveInput(res.verdictTitle || '')}`, maskSensitiveInput(res.verdictSummary || '')];
+    if (Array.isArray(res.checks) && res.checks.length) {
+      lines.push(...res.checks.map((c, i) => `${i + 1}. [${c.status === 'pass' ? '通过' : (c.status === 'blocker' ? '红线' : '待确认')}] ${maskSensitiveInput(c.label)}：${maskSensitiveInput(c.reason)}`));
+    }
+    const safeUrl = safeHttpUrl(res.officialMeta?.sourceUrl);
+    if (safeUrl) lines.push(`官网依据：${safeUrl}`);
+    return lines.filter(Boolean).join('\n');
+  };
+  return maskSensitiveInput([
+    `【WisdomCampus 双校资格决策 PK · ${maskSensitiveInput(pk.resA.school)} vs ${maskSensitiveInput(pk.resB.school)} · ${label}】`,
+    `综合裁决：${maskSensitiveInput(pk.summary || '')}`,
+    '',
+    fmtSide(pk.resA),
+    '',
+    fmtSide(pk.resB)
+  ].join('\n'));
+}
+
+export function formatSimulatorPrintHtml(data) {
+  const isPk = Boolean(data && data.resA && data.resB);
+  const renderSide = (res, prefix = '') => {
+    const school = esc(maskSensitiveInput(res?.school || '目标高校'));
+    const label = esc(maskSensitiveInput(res?.scenario?.label || '校规推演'));
+    const verdictTitle = esc(maskSensitiveInput(res?.verdictTitle || ''));
+    const verdictSummary = esc(maskSensitiveInput(res?.verdictSummary || ''));
+    const safeUrl = safeHttpUrl(res?.officialMeta?.sourceUrl);
+    const checksHtml = (Array.isArray(res?.checks) ? res.checks : []).map((c) => {
+      const color = c.status === 'pass' ? '#1F6E43' : (c.status === 'blocker' ? '#C23B22' : '#A6631B');
+      const tag = c.status === 'pass' ? '通过' : (c.status === 'blocker' ? '硬性红线' : '需确认');
+      return `<tr><td>${esc(maskSensitiveInput(c.label))}</td><td><strong style="color:${color}">${tag}</strong></td><td>${esc(maskSensitiveInput(c.reason))}${c.officialQuote ? `<div class="q">原文：「${esc(maskSensitiveInput(c.officialQuote))}」</div>` : ''}</td></tr>`;
+    }).join('');
+    const actionHtml = (Array.isArray(res?.actionPath) ? res.actionPath : []).map(a => `<li>${esc(maskSensitiveInput(a))}</li>`).join('');
+    const benchHtml = res?.benchmark?.totalPeers > 0 ? `<p class="bench">全国同题分位（${Number(res.benchmark.totalPeers)} 校）：较严格 ${Number(res.benchmark.strictPct)}% · ${esc(maskSensitiveInput(res.benchmark.insight || ''))}</p>` : '';
+    return `<section class="panel"><h2>${prefix ? `${esc(prefix)} · ` : ''}${school}（${label}）</h2><div class="verdict"><strong>${verdictTitle}</strong><p>${verdictSummary}</p></div>${checksHtml ? `<table><thead><tr><th>核查项</th><th>判定</th><th>条款说明</th></tr></thead><tbody>${checksHtml}</tbody></table>` : ''}${actionHtml ? `<ol class="actions">${actionHtml}</ol>` : ''}${benchHtml}${safeUrl ? `<p class="src">官网依据：<a href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer">${esc(safeUrl)}</a></p>` : '<p class="src">官网依据：本校暂未收录公开链接</p>'}</section>`;
+  };
+  const bodyHtml = isPk
+    ? `<div class="pk-summary"><strong>双校 PK 裁决：</strong>${esc(maskSensitiveInput(data.summary || ''))}</div>${renderSide(data.resA, '高校 A')}${renderSide(data.resB, '高校 B')}`
+    : renderSide(data);
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"/><title>WisdomCampus · 资格决策沙盘批注单</title><style>@page{size:A4;margin:16mm;}body{font-family:"Noto Serif SC","Songti SC","PingFang SC",serif;background:#F7F6F2;color:#1A1A18;margin:0;padding:22px;line-height:1.65;}.sheet{max-width:780px;margin:0 auto;background:#FFFDF9;border:1px solid #E2DDD2;border-top:4px solid #C23B22;padding:26px 30px;}h1{margin:0 0 12px;font-size:21px;color:#1A1A18;}h2{font-size:15px;border-left:3px solid #C23B22;padding-left:10px;margin:18px 0 8px;}.pk-summary,.verdict{background:#F7F6F2;border-left:3px solid #C23B22;padding:10px 12px;margin:10px 0;font-size:13.5px;}table{width:100%;border-collapse:collapse;font-size:13px;margin:10px 0;}th,td{border:1px solid #E2DDD2;padding:7px 9px;text-align:left;vertical-align:top;}th{background:#F7F6F2;}.q{margin-top:4px;font-size:12px;color:#5A574F;}.actions{font-size:13px;padding-left:20px;}.bench,.src{font-size:12px;color:#5A574F;word-break:break-all;}.src a{color:#8F2A18;}@media print{body{background:#fff;padding:0;}.sheet{border:none;border-top:4px solid #C23B22;padding:0;}}</style></head><body><main class="sheet"><h1>WisdomCampus · 资格与流程决策沙盘 A4 批注单</h1>${bodyHtml}</main></body></html>`;
 }

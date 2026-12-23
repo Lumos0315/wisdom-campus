@@ -16,7 +16,7 @@ function normalizeBookmarkEntry(row = {}, existing = null) {
     category: String(row.category || existing?.category || '').trim(),
     answer: String(row.answer || existing?.answer || '').slice(0, 1200),
     caveat: String(row.caveat || existing?.caveat || '').slice(0, 400),
-    source_url: String(row.source_url || existing?.source_url || '').trim(),
+    source_url: ((u) => (/^https?:\/\//i.test(u) ? u : ''))(String(row.source_url || existing?.source_url || '').trim()),
     source_type: String(row.source_type || existing?.source_type || '').trim(),
     source_date: String(row.source_date || existing?.source_date || '').trim(),
     effectiveGrade: String(row.effectiveGrade || row.grade || existing?.effectiveGrade || '').trim(),
@@ -109,11 +109,13 @@ export function formatBookmarksMarkdown(list = []) {
     ''
   ];
   arr.forEach((it, idx) => {
-    const dom = extractDomain(it.source_url) || it.source_type || '公开渠道';
+    const safeUrl = (it.source_url && /^https?:\/\//i.test(String(it.source_url).trim())) ? String(it.source_url).trim() : '';
+    const dom = extractDomain(safeUrl) || it.source_type || '公开渠道';
+    const safeNote = it.note ? maskSensitiveInput(String(it.note).trim()) : '';
     lines.push(`## ${idx + 1}. ${it.school || '高校'} · ${it.title || '公开条文'}`);
     lines.push(`- 出处：${dom}${it.source_date ? ` ｜ 核验日期：${it.source_date}` : ''}${it.effectiveGrade ? ` ｜ 来源等级：${it.effectiveGrade}` : ''}`);
-    if (it.source_url) lines.push(`- 官网原文：${it.source_url}`);
-    if (it.note) lines.push('', `> **我的批注**：${it.note}`);
+    if (safeUrl) lines.push(`- 官网原文：${safeUrl}`);
+    if (safeNote) lines.push('', `> **我的批注**：${safeNote}`);
     if (it.answer) lines.push('', it.answer.slice(0, 320) + (it.answer.length > 320 ? '…' : ''));
     lines.push('');
   });

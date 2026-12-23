@@ -1,6 +1,7 @@
 import { esc } from './bus.js';
 import { extractDomain } from './format-utils.js';
 import { normalizeGrade } from './grading.js';
+import { maskSensitiveInput } from './text-signals.js';
 
 export const REPORT_DIMENSIONS = [
   { id: 'transfer', label: '转专业门槛', topicRe: /转专业/, query: '转专业' },
@@ -30,11 +31,13 @@ function extractKeyAlert(text = '') {
   return raw.length > 76 ? `${raw.slice(0, 76)}…` : raw;
 }
 
-function pickBestRowForDim(rows = [], topicRe) {
+function pickBestRowForDim(rows = [], topicRe, school = '') {
   let best = null;
   let bestRank = -1;
+  const targetSchool = String(school || '').trim();
   for (const r of (Array.isArray(rows) ? rows : [])) {
-    if (!r || !r.answer) continue;
+    if (!r || !r.answer || r.superseded_by) continue;
+    if (targetSchool && r.school && String(r.school).trim() !== targetSchool) continue;
     const grade = normalizeGrade(r.effectiveGrade || r.grade);
     if (grade === 'D') continue;
     const title = String(r.title || '');
@@ -70,7 +73,8 @@ function evaluateCell(school, row) {
   const strictHits = (rawText.match(STRICT_RE) || []).length;
   const flexHits = (rawText.match(FLEX_RE) || []).length;
   const grade = normalizeGrade(row.effectiveGrade || row.grade);
-  const domain = extractDomain(row.source_url || '');
+  const safeSourceUrl = (row.source_url && /^https?:\/\//i.test(String(row.source_url).trim())) ? String(row.source_url).trim() : '';
+  const domain = extractDomain(safeSourceUrl);
   const sourceDate = row.source_date ? String(row.source_date).slice(0, 10) : '';
   const score = Math.max(30, Math.min(95, 65 + flexHits * 7 - strictHits * 6 + (grade === 'A' ? 6 : 0) + (domain ? 4 : 0)));
   const severity = (strictHits >= 2 || score <= 54) ? 'danger' : ((strictHits >= 1 || score <= 70) ? 'warn' : 'safe');
@@ -84,7 +88,7 @@ function evaluateCell(school, row) {
     severityLabel,
     alertText: extractKeyAlert(row.answer),
     domain,
-    sourceUrl: row.source_url || '',
+    sourceUrl: safeSourceUrl,
     sourceDate,
     row
   };
@@ -106,7 +110,7 @@ export function buildMultiSchoolResearchReport({
     let dangerCount = 0;
     let scoreSum = 0;
     for (const dim of REPORT_DIMENSIONS) {
-      const matched = pickBestRowForDim(rows, dim.topicRe);
+      const matched = pickBestRowForDim(rows, dim.topicRe, school);
       const cell = evaluateCell(school, matched);
       cellGrid.set(`${school}::${dim.id}`, cell);
       if (cell.covered) {
@@ -149,7 +153,7 @@ export function buildMultiSchoolResearchReport({
       coveredSchools: valid.length,
       scoreSpread,
       leaderSchool: sorted[0]?.school || '',
-      strictestSchool: sorted.length >= 2 ? sorted[sorted.length - 1].school : '',
+      strictestSchool: scoreSpread > 0 ? sorted[sorted.length - 1].school : '',
       isKeyBattleground: scoreSpread >= 12
     };
   });
@@ -166,8 +170,8 @@ export function buildMultiSchoolResearchReport({
       id: bm.id,
       school: bm.school,
       title: bm.title,
-      note: bm.note || '',
-      sourceUrl: bm.source_url || '',
+      note: bm.note ? maskSensitiveInput(String(bm.note)) : '',
+      sourceUrl: (bm.source_url && /^https?:\/\//i.test(String(bm.source_url).trim())) ? String(bm.source_url).trim() : '',
       sourceDate: bm.source_date || ''
     }));
 
@@ -226,7 +230,8 @@ export function formatResearchReportMarkdown(report) {
     const tag = d.isKeyBattleground ? `（核心分歧 · 分差 ${d.scoreSpread}）` : (d.scoreSpread > 0 ? `（分差 ${d.scoreSpread}）` : '');
     lines.push('', `### ${idx + 1}. ${d.label}${tag}`);
     d.cells.forEach(c => {
-      lines.push(`- **${c.school}** [${c.severityLabel}${c.score ? ` · ${c.score}分` : ''}]：${c.alertText}${c.sourceUrl ? ` ([官网原文](${c.sourceUrl}))` : ''}`);
+      const safeUrl = /^https?:\/\//i.test(String(c.sourceUrl || '').trim()) ? String(c.sourceUrl).trim() : '';
+      lines.push(`- **${c.school}** [${c.severityLabel}${c.score ? ` · ${c.score}分` : ''}]：${c.alertText}${safeUrl ? ` ([官网原文](${safeUrl}))` : ''}`);
     });
   });
   if (report.redlineAlerts?.length) {

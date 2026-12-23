@@ -6,6 +6,7 @@ import { iconSvg } from './icons.js';
 import { tryNativeSaveFile } from './native-bridge.js';
 const FONT = "'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif";
 const SERIF = "'Noto Serif SC','Songti SC',Georgia,serif";
+const safeDomain = (u) => (/^https?:\/\//i.test(String(u || '').trim()) ? domainFromUrl(u) : '');
 function cardFrame(width, badgeText, subtitle, innerHtml, footerLeft) {
   return `
     <div style="width:${width}px;box-sizing:border-box;background:#F7F6F2;color:#1A1A18;font-family:${FONT};padding:34px 38px 28px;border:1px solid #DFDDD5;border-top:5px solid #C23B22;"><div style="display:flex;align-items:center;justify-content:space-between;padding-bottom:16px;border-bottom:1px solid #E5E2DA;margin-bottom:20px;">
@@ -17,7 +18,7 @@ function cardFrame(width, badgeText, subtitle, innerHtml, footerLeft) {
 }
 function buildSingleCard({ title, school, lead, steps = [], row = null }) {
   const grade = normalizeGrade(row?.effectiveGrade || row?.grade);
-  const domain = domainFromUrl(row?.source_url || '') || row?.source_type || '高校公开信息';
+  const domain = safeDomain(row?.source_url) || row?.source_type || '高校公开信息';
   const dateStr = row?.source_date ? String(row.source_date).slice(0, 10) : '近期核验';
   const sealSub = row?.source_date ? String(row.source_date).slice(0, 7) : '官网原文';
   const shown = (steps || []).slice(0, 4);
@@ -39,7 +40,7 @@ function buildCompareCard({ title, topicLabel, items = [] }) {
       ${cols.map((it, idx) => {
         const r = it.row;
         const g = r ? normalizeGrade(r.effectiveGrade || r.grade) : '';
-        const d = r ? (domainFromUrl(r.source_url || '') || r.source_type || '官网公开') : '未收录';
+        const d = r ? (safeDomain(r.source_url) || r.source_type || '官网公开') : '未收录';
         const dt = r?.source_date ? String(r.source_date).slice(0, 10) : '';
         return `<div style="background:#FFF;border:1px solid #E5E2DA;border-radius:10px;padding:15px;display:flex;flex-direction:column;justify-content:space-between;gap:10px;">
           <div><div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:9px;padding-bottom:8px;border-bottom:1px solid #EFECE5;"><strong style="font-size:15px;">${idx + 1}. ${esc(it.school)}</strong>
@@ -190,7 +191,7 @@ function buildPassportPkCard({ pk }) {
 function buildNoticeAuditCard({ parsed, audit, matchedRow = null }) {
   if (!parsed) return '';
   const col = audit?.status === 'verified' ? '#1D6B45' : (audit?.status === 'needs_attention' ? '#C23B22' : '#B4690E');
-  const domain = matchedRow?.source_url ? domainFromUrl(matchedRow.source_url) : '';
+  const domain = matchedRow?.source_url ? safeDomain(matchedRow.source_url) : '';
   const inner = `
     <div style="background:#FFF;border:1px solid #E5E2DA;border-left:4px solid ${col};border-radius:10px;padding:15px 18px;margin-bottom:14px;">
       <div style="font-size:11.5px;font-weight:700;color:${col};">${esc(audit?.badge || '校园通知核验')}</div>
@@ -218,6 +219,7 @@ export async function exportAnnotationShareCard(payload = {}) {
   stage.innerHTML = (builders[mode] || buildSingleCard)(payload);
   document.body.appendChild(stage);
   try {
+    if (!stage.firstElementChild) return { ok: false, error: '卡片内容为空' };
     const mod = await import('html2canvas');
     const html2canvas = mod.default || mod;
     const canvas = await html2canvas(stage.firstElementChild, { scale: 2, backgroundColor: '#F7F6F2', useCORS: true, logging: false });
@@ -259,6 +261,9 @@ export async function exportAnnotationShareCard(payload = {}) {
           document.body.appendChild(a); a.click(); a.remove();
           showToast(`已保存 ${filename}`, 'success');
         });
+        dlg.addEventListener('close', () => {
+          try { canvas.width = 0; canvas.height = 0; } catch {}
+        }, { once: true });
       }
     });
     return { ok: true, filename, dataUrl };

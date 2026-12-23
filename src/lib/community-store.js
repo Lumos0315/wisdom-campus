@@ -1,4 +1,4 @@
-import { maskSensitiveInput } from './action-kit-engine.js';
+import { maskSensitiveInput } from './text-signals.js';
 import { readLS, writeLS } from './format-utils.js';
 import { getSupabaseAnonKey, getSupabaseHeaders, getSupabaseUrl, isSupabaseFeatureEnabled } from './supabase-config.js';
 import { getVoterKey } from './supabase-extra.js';
@@ -88,9 +88,9 @@ export function normalizePost(raw, channel = 'forum') {
     sourceNote: String(raw?.source_note || raw?.sourceNote || '').trim(),
     yearLabel: String(raw?.year_label || raw?.yearLabel || dateStr.slice(0, 4) || new Date().getFullYear()),
     isDemo: Boolean(raw?.is_demo || raw?.isDemo),
-    verified: Number(raw?.verified_count ?? raw?.verified ?? 0),
-    likes: Number(raw?.likes ?? 0),
-    replyCount: Number(raw?.reply_count ?? raw?.replyCount ?? replies.length),
+    verified: Math.max(0, Number(raw?.verified_count ?? raw?.verified ?? 0) || 0),
+    likes: Math.max(0, Number(raw?.likes ?? 0) || 0),
+    replyCount: Math.max(0, Number(raw?.reply_count ?? raw?.replyCount ?? replies.length) || 0),
     replies,
     ownerKey: String(raw?.owner_key || raw?.ownerKey || '').trim(),
     date: dateStr,
@@ -157,7 +157,7 @@ export async function createCommunityPost(channel, payload) {
   const postType = String(payload?.postType || payload?.kind || (ch === 'plaza' ? 'chitchat' : 'guide'));
   const author = String(payload?.author || '匿名同学').trim() || '匿名同学';
   const authorBadge = String(payload?.authorBadge || '').trim();
-  const sourceNote = String(payload?.sourceNote || '').trim();
+  const sourceNote = maskSafe(String(payload?.sourceNote || '').trim());
   if (isCommunityCloudConfigured()) {
     try {
       const newId = (typeof crypto !== 'undefined' && crypto.randomUUID)
@@ -186,7 +186,8 @@ export async function createCommunityPost(channel, payload) {
     } catch {}
   }
   const key = lsKeyFor(ch);
-  const list = readLS(key, []);
+  const rawList = readLS(key, []);
+  const list = Array.isArray(rawList) ? rawList : [];
   const row = {
     id: `${ch === 'plaza' ? 'pl' : 'fp'}-${Date.now().toString(36)}`,
     channel: ch, postType, kind: postType, school, title: safeTitle, body: safeBody,
@@ -195,7 +196,7 @@ export async function createCommunityPost(channel, payload) {
     date: new Date().toISOString().slice(0, 10), synced: false
   };
   list.unshift(row);
-  if (!writeLS(key, Array.isArray(list) ? list : [row])) {
+  if (!writeLS(key, list)) {
     return { mode: 'failed', error: '浏览器存储不可用，请检查隐私模式或存储权限后重试' };
   }
   rememberMyPost(row.id);
@@ -226,7 +227,7 @@ export async function reportCommunityPost({ post, reason = '其他', detail = ''
     post_title: String(post?.title || '').slice(0, 120),
     post_school: String(post?.school || '').slice(0, 60),
     reason: String(reason || '其他').trim().slice(0, 40) || '其他',
-    detail: String(detail || '').trim().slice(0, 500),
+    detail: maskSafe(String(detail || '').trim()).slice(0, 500),
     reporter_key: getVoterKey()
   };
   if (isCommunityCloudConfigured()) {

@@ -2,6 +2,7 @@ import { bus, esc } from '../lib/bus.js';
 import { iconSvg } from '../lib/icons.js';
 import { prefersReducedMotion } from '../lib/motion.js';
 import { renderSeal } from './annotation-ui.js';
+import { showToast } from './feedback.js';
 
 const DEMO_MODES = [
   {
@@ -337,11 +338,15 @@ export function mountHeroDemo(container) {
   container.querySelector('#demoTryLiveBtn')?.addEventListener('click', async () => {
     const mode = curMode();
     if (mode.id === 'factcheck') {
-      const { openFactCheckArenaDialog } = await import('./factcheck-arena.js');
-      openFactCheckArenaDialog({
-        initialSchool: '复旦大学',
-        initialText: '听说复旦大学宿舍允许使用 2000W 大功率吹风机，而且被查到只是口头提醒不会登记也不会处分。'
-      });
+      try {
+        const { openFactCheckArenaDialog } = await import('./factcheck-arena.js');
+        openFactCheckArenaDialog({
+          initialSchool: '复旦大学',
+          initialText: '听说复旦大学宿舍允许使用 2000W 大功率吹风机，而且被查到只是口头提醒不会登记也不会处分。'
+        });
+      } catch {
+        showToast('谣言照妖镜模块加载失败，请检查网络后重试', 'error');
+      }
     } else {
       bus.emit('home:trigger-ask', mode.question);
     }

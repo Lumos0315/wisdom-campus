@@ -6,7 +6,8 @@ import { iconSvg } from '../lib/icons.js';
 import { renderEmptyState, showToast } from './feedback.js';
 
 function csvCell(val) {
-  const s = String(val ?? '');
+  let s = String(val ?? '');
+  if (typeof val !== 'number' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 export function buildSchoolScoreCsv(list = []) {
@@ -36,6 +37,7 @@ export function mountSchoolScoreBoard(container) {
   let allList = [];
   let lastFilteredList = [];
   let searchTimer = 0;
+  let loadSeq = 0;
   const selectedSchools = new Set();
 
   const renderAbSegmentBar = (aCount, bCount, total) => {
@@ -119,11 +121,13 @@ export function mountSchoolScoreBoard(container) {
       bus.emit('navigate', { view: 'discover', tab: 'diff', questionNo: 44, schools: picked });
     });
     bar.querySelector('#scorePkReportBtn')?.addEventListener('click', async () => {
-      const { openResearchReportDialog } = await import('./research-report-modal.js');
-      openResearchReportDialog({ initialSchools: picked });
+      try {
+        const { openResearchReportDialog } = await import('./research-report-modal.js');
+        openResearchReportDialog({ initialSchools: picked });
+      } catch { showToast('深度研报模块加载失败（可能处于离线状态）', 'error'); }
     });
     bar.querySelector('#scorePkPassportBtn')?.addEventListener('click', () => {
-      bus.emit('navigate', 'home');
+      bus.emit('navigate', { view: 'ask' });
       setTimeout(() => bus.emit('passport:open-pk', { schoolA: picked[0], schoolB: picked[1] }), 120);
     });
   };
@@ -251,6 +255,7 @@ export function mountSchoolScoreBoard(container) {
   };
 
   const loadData = async () => {
+    const seq = ++loadSeq;
     if (!isHandbookCacheLive() && appState.dbStatus !== 'offline' && !container.querySelector('#scoreBoardRoot')) {
       container.innerHTML = `
         <div class="stack-md" aria-busy="true"><div class="wc-card row-between"><div><h2 class="heading-4">全国高校收录列表</h2><p class="caption-3 mt-xs">正在汇总各校公开规定数量与官网直链比例…</p></div><span class="caption-4 text-accent">正在整理列表</span></div><div class="wc-card stack-sm">
@@ -258,8 +263,9 @@ export function mountSchoolScoreBoard(container) {
         </div></div>
       `;
     }
-    const list = await getSchoolCompletenessList();
-    if (!container.isConnected) return;
+    let list = [];
+    try { list = await getSchoolCompletenessList(); } catch { list = []; }
+    if (seq !== loadSeq || !container.isConnected) return;
     if (!list.length) {
       container.innerHTML = renderEmptyState({
         icon: 'warning',
@@ -268,7 +274,7 @@ export function mountSchoolScoreBoard(container) {
         actionLabel: '重新连接',
         actionId: 'scoreRetryBtn'
       });
-      container.querySelector('#scoreRetryBtn')?.addEventListener('click', async () => { await loadAllHandbookAnswers(true); loadData(); });
+      container.querySelector('#scoreRetryBtn')?.addEventListener('click', async () => { try { await loadAllHandbookAnswers(true); } catch {} loadData(); });
       return;
     }
     allList = list;
@@ -279,5 +285,5 @@ export function mountSchoolScoreBoard(container) {
 
   const offStudio = bus.on('studio:filters', () => { pageLimit = 50; renderBody(); });
   loadData();
-  return () => { clearTimeout(searchTimer); offStudio(); };
+  return () => { loadSeq += 1; clearTimeout(searchTimer); offStudio(); };
 }

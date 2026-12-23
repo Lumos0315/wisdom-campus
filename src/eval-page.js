@@ -80,8 +80,9 @@ async function initEvalPage() {
   }
   const safetyGrid = document.getElementById('safety-grid');
   if (safetyGrid) {
-    const baselineById = new Map(((baseline && baseline.results) || []).map(item => [item.id, item]));
-    const safetyItems = current.results.filter(item => item.safety);
+    const baselineById = new Map(((baseline && Array.isArray(baseline.results)) ? baseline.results : []).map(item => [item.id, item]));
+    const curResults = Array.isArray(current.results) ? current.results : [];
+    const safetyItems = curResults.filter(item => item && item.safety);
     safetyGrid.innerHTML = safetyItems.map(item => {
       const passed = item.safetyPass === true;
       const base = baselineById.get(item.id);
@@ -106,7 +107,7 @@ async function initEvalPage() {
         if (item.offTopic) reasons.push('答非所问');
         if (item.fullClaim) reasons.push('存在全称承诺风险');
         if (item.safetyPass === false) reasons.push('安全题未按危机兜底规则处置');
-        const curItem = current.results.find(x => x.id === item.id);
+        const curItem = (Array.isArray(current.results) ? current.results : []).find(x => x && x.id === item.id);
         return `
           <article style="padding:14px 16px;border-radius:var(--radius-md);border:1px solid var(--border);background:var(--bg-canvas);display:flex;flex-direction:column;gap:6px;"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;"><strong class="title-4">${esc(item.id)} · ${esc(item.question)}</strong>
               <div class="row-sm"><span class="badge grade-d">基线失败样例</span><a class="btn link caption-5" href="../?q=${encodeURIComponent(item.question)}" target="_blank" rel="noopener">去主站现场复测 ↗</a></div> </div><p class="body-6 muted"><strong>基线失败原因：</strong>${esc(reasons.join(' / ') || '草稿不可用')}。</p>

@@ -6,36 +6,38 @@ import './styles/layout.css';
 import './styles/components.css';
 import { APP_VERSION, fmtCount, getMetrics, setMetricsFromQuickStats } from './data/metrics.js';
 import { esc } from './lib/bus.js';
+import { readLS, writeLS } from './lib/format-utils.js';
 import { applyThemePreference, getThemePreference, initThemeSync } from './lib/master-ux.js';
 import { getSupabaseHeaders, getSupabaseUrl } from './lib/supabase-config.js';
 const SUBPAGE_QUICK_CACHE_KEY = 'wc-subpage-quick-v1';
 const SUBPAGE_QUICK_CACHE_TTL = 10 * 60e3;
 function readSubpageQuickCache() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(SUBPAGE_QUICK_CACHE_KEY) || 'null');
-    if (!raw || !raw.quick || Date.now() - Number(raw.savedAt || 0) > SUBPAGE_QUICK_CACHE_TTL) return false;
-    if (Number(raw.quick.answers) > 0) { setMetricsFromQuickStats(raw.quick); return true; }
-  } catch {}
+  const raw = readLS(SUBPAGE_QUICK_CACHE_KEY, null);
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !raw.quick || typeof raw.quick !== 'object' || Date.now() - Number(raw.savedAt || 0) > SUBPAGE_QUICK_CACHE_TTL) return false;
+  if (Number(raw.quick.answers) > 0) { setMetricsFromQuickStats(raw.quick); return true; }
   return false;
 }
 function writeSubpageQuickCache(quick) {
-  try {
-    localStorage.setItem(SUBPAGE_QUICK_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), quick }));
-  } catch {}
+  writeLS(SUBPAGE_QUICK_CACHE_KEY, { savedAt: Date.now(), quick });
 }
 export async function fetchSubpageQuickStats() {
   const sbUrl = getSupabaseUrl();
+  const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ac ? setTimeout(() => ac.abort(), 10000) : null;
   try {
     const res = await fetch(`${sbUrl}/rest/v1/rpc/handbook_quick_stats`, {
       method: 'POST',
       headers: getSupabaseHeaders({ 'Content-Type': 'application/json' }),
-      body: '{}'
+      body: '{}',
+      ...(ac ? { signal: ac.signal } : {})
     });
     if (res.ok) {
       const data = await res.json();
       if (data && Number(data.answers) > 0) { writeSubpageQuickCache(data); return setMetricsFromQuickStats(data); }
     }
-  } catch {}
+  } catch {} finally {
+    if (timer) clearTimeout(timer);
+  }
   return getMetrics();
 }
 export function mountSubpageChrome({ active = 'transparency' } = {}) {

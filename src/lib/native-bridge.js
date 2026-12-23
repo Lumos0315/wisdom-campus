@@ -212,6 +212,21 @@ export async function openNativeShortcut(route = 'ask') {
     mod.openFactCheckArenaDialog({ initialSchool: appState.school || '湖南文理学院' });
     return true;
   }
+  if (key === 'audit') {
+    const mod = await import('../components/graduation-audit-modal.js');
+    mod.openGraduationAuditDialog();
+    return true;
+  }
+  if (key === 'aid') {
+    const mod = await import('../components/scholarship-aid-modal.js');
+    mod.openScholarshipAidDialog();
+    return true;
+  }
+  if (key === 'appeal') {
+    const mod = await import('../components/campus-appeal-modal.js');
+    mod.openCampusAppealDialog();
+    return true;
+  }
   bus.emit('navigate', { view: 'ask' });
   return false;
 }

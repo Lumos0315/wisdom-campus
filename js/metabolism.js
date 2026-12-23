@@ -108,7 +108,9 @@
   function readJson(key, fallback) {
     try {
       const v = JSON.parse(localStorage.getItem(key) || 'null');
-      return v && typeof v === 'object' ? v : fallback;
+      if (!v || typeof v !== 'object') return fallback;
+      if (Array.isArray(fallback)) return Array.isArray(v) ? v : fallback;
+      return Array.isArray(v) ? fallback : v;
     } catch { return fallback; }
   }
   function writeJson(key, val) {
@@ -129,7 +131,9 @@
       lastVerifiedAt: null,
       recentEvents: []
     };
-    return Object.assign(base, readJson(METRICS_STORE_KEY, {}));
+    const merged = Object.assign(base, readJson(METRICS_STORE_KEY, {}));
+    merged.recentEvents = Array.isArray(merged.recentEvents) ? merged.recentEvents : [];
+    return merged;
   }
   function saveMetrics(m) { writeJson(METRICS_STORE_KEY, m); }
 
@@ -417,18 +421,28 @@
     };
   }
 
+  function escHtml(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
   /* 渲染紧凑的新鲜度角标条（无 SVG，纯 CSS 语义徽标） */
   function badgeHtml(item, opts = {}) {
     const st = getStatus(item);
     const tone = st.state === 'expired' ? 'meta-expired' : (st.state === 'stale' ? 'meta-stale' : (st.state === 'aging' ? 'meta-aging' : 'meta-fresh'));
-    const warn = st.staleReports > 0 ? ` · 待核验(${st.staleReports})` : (st.state === 'expired' ? ' · 建议复核' : '');
-    const ver = st.verifiedCount > 0 ? ` · ${st.verifiedCount}人核验` : '';
-    const cohort = st.verifierCohort ? ` · ${st.verifierCohort}` : '';
+    const warn = st.staleReports > 0 ? ` · 待核验(${Number(st.staleReports) || 0})` : (st.state === 'expired' ? ' · 建议复核' : '');
+    const ver = st.verifiedCount > 0 ? ` · ${Number(st.verifiedCount) || 0}人核验` : '';
+    const cohort = st.verifierCohort ? ` · ${escHtml(st.verifierCohort)}` : '';
     const showActions = !!opts.actions;
     const encKey = encodeURIComponent(st.key);
+    const safeDecayId = String(st.decayId || 'annual').replace(/[^a-z0-9_-]/gi, '');
     return `<div class="wc-meta-strip ${tone}" data-meta-key="${encKey}">
-      <span class="meta-decay-tag decay-${st.decayId}">${st.decayLabel}</span>
-      <span class="meta-age">${st.ageText}${ver}${cohort}${warn}</span>
+      <span class="meta-decay-tag decay-${safeDecayId}">${escHtml(st.decayLabel)}</span>
+      <span class="meta-age">${escHtml(st.ageText)}${ver}${cohort}${warn}</span>
       ${showActions ? `<span class="meta-actions">
         <button type="button" class="meta-act-btn verify" data-wc-verify="${encKey}">✓ 本届仍准确</button>
         <button type="button" class="meta-act-btn report" data-wc-stale="${encKey}">报告过期/有误</button>

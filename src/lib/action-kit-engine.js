@@ -2,9 +2,14 @@ import { extractDomain } from './format-utils.js';
 import { extractStructuredSignals, maskSensitiveInput } from './text-signals.js';
 export { extractStructuredSignals, maskSensitiveInput };
 export const extractDomainSafe = extractDomain;
+function sanitizeHttpUrl(url = '') {
+  const raw = String(url || '').trim();
+  return /^https?:\/\//i.test(raw) ? raw : '';
+}
 function extractRowSourceMeta(row) {
+  const safeUrl = sanitizeHttpUrl(row?.source_url || '');
   return {
-    domain: extractDomainSafe(row?.source_url || ''),
+    domain: safeUrl ? extractDomainSafe(safeUrl) : '',
     sourceDate: row?.source_date ? String(row.source_date).slice(0, 10) : ''
   };
 }
@@ -86,27 +91,42 @@ export function buildActionKitIcs(kit, { sourceUrl = '', referenceDate = null } 
   const rawDeadlines = (kit.deadlines || []).join(' ');
   const dm = rawDeadlines.match(/(?:(20\d{2})\s*年\s*)?(\d{1,2})\s*月\s*(\d{1,2})\s*日(?:\s*(\d{1,2})[:：](\d{2}))?/);
   if (dm) {
-    y = dm[1] ? Number(dm[1]) : ref.getFullYear();
-    m = Math.max(1, Math.min(12, Number(dm[2])));
-    d = Math.max(1, Math.min(31, Number(dm[3])));
-    hh = dm[4] != null ? Math.max(0, Math.min(23, Number(dm[4]))) : 9;
-    mm = dm[5] != null ? Math.max(0, Math.min(59, Number(dm[5]))) : 0;
-    hasExactDate = true;
-  } else {
-    const tmr = new Date(ref.getTime() + 86400e3);
+    let cy = dm[1] ? Number(dm[1]) : ref.getFullYear();
+    const cm = Number(dm[2]);
+    const cd = Number(dm[3]);
+    let cand = new Date(cy, cm - 1, cd);
+    if (cm >= 1 && cm <= 12 && cd >= 1 && cd <= 31 && cand.getFullYear() === cy && cand.getMonth() === cm - 1 && cand.getDate() === cd) {
+      if (!dm[1] && (ref.getTime() - cand.getTime()) > 30 * 86400000) {
+        const nextCand = new Date(cy + 1, cm - 1, cd);
+        if (nextCand.getFullYear() === cy + 1 && nextCand.getMonth() === cm - 1 && nextCand.getDate() === cd) {
+          cy += 1;
+          cand = nextCand;
+        }
+      }
+      y = cy;
+      m = cm;
+      d = cd;
+      hh = dm[4] != null ? Math.max(0, Math.min(23, Number(dm[4]))) : 9;
+      mm = dm[5] != null ? Math.max(0, Math.min(59, Number(dm[5]))) : 0;
+      hasExactDate = true;
+    }
+  }
+  if (!hasExactDate) {
+    const tmr = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate() + 1);
     y = tmr.getFullYear(); m = tmr.getMonth() + 1; d = tmr.getDate();
   }
   const dtStart = `${y}${pad2(m)}${pad2(d)}T${pad2(hh)}${pad2(mm)}00`;
-  const endH = Math.min(23, hh + 1);
-  const dtEnd = `${y}${pad2(m)}${pad2(d)}T${pad2(endH)}${pad2(mm)}00`;
+  const endObj = new Date(y, m - 1, d, hh, mm + 60);
+  const dtEnd = `${endObj.getFullYear()}${pad2(endObj.getMonth() + 1)}${pad2(endObj.getDate())}T${pad2(endObj.getHours())}${pad2(endObj.getMinutes())}00`;
   const dtStamp = `${ref.getUTCFullYear()}${pad2(ref.getUTCMonth() + 1)}${pad2(ref.getUTCDate())}T${pad2(ref.getUTCHours())}${pad2(ref.getUTCMinutes())}00Z`;
+  const safeUrl = sanitizeHttpUrl(sourceUrl);
   const summary = `${kit.school || '本校'} · ${kit.topic || '校园事项'}${hasExactDate ? '（截止提醒）' : '（待确认截止日）'}`;
   const descLines = [
     ...(kit.items || []).map((it, idx) => `${idx + 1}. [${it.phase}] ${it.text}`),
     kit.verificationNote || '',
-    sourceUrl ? `官网原文：${sourceUrl}` : ''
+    safeUrl ? `官网原文：${safeUrl}` : ''
   ].filter(Boolean);
-  return [
+  return `${[
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
     'PRODID:-//WisdomCampus//ActionKit v11//ZH',
@@ -119,7 +139,7 @@ export function buildActionKitIcs(kit, { sourceUrl = '', referenceDate = null } 
     `SUMMARY:${escIcs(summary)}`,
     `DESCRIPTION:${escIcs(descLines.join('\n'))}`,
     kit.offices?.[0] ? `LOCATION:${escIcs(`${kit.school || ''} ${kit.offices[0]}`.trim())}` : '',
-    sourceUrl ? `URL:${sourceUrl}` : '',
+    safeUrl ? `URL:${safeUrl}` : '',
     'BEGIN:VALARM',
     'TRIGGER:-P1D',
     'ACTION:DISPLAY',
@@ -127,16 +147,17 @@ export function buildActionKitIcs(kit, { sourceUrl = '', referenceDate = null } 
     'END:VALARM',
     'END:VEVENT',
     'END:VCALENDAR'
-  ].filter(Boolean).join('\r\n');
+  ].filter(Boolean).join('\r\n')}\r\n`;
 }
 export function formatActionKitChecklistText(kit, checkedIds = new Set(), sourceUrl = '') {
   const done = checkedIds instanceof Set ? checkedIds : new Set(checkedIds || []);
+  const safeUrl = sanitizeHttpUrl(sourceUrl);
   return [
     `【${kit?.school || '本校'} · ${kit?.topic || '校园事项'} 办事清单】`,
     ...(kit?.items || []).map(it => `${done.has(it.id) ? '[x]' : '[ ]'} [${it.phase}] ${it.text}`),
     '',
     kit?.verificationNote || '',
-    sourceUrl ? `官网原文：${sourceUrl}` : ''
+    safeUrl ? `官网原文：${safeUrl}` : ''
   ].filter(Boolean).join('\n');
 }
 export function buildCounselorMessage({ school = '', topicLabel = '', query = '', row = null, tone = 'apply' } = {}) {
@@ -249,11 +270,14 @@ export function parseCampusNotice(rawText = '', { fallbackSchool = '', detectedS
   return { sanitizedText: safeText, school, topic, deadlines: signals.deadlines, offices: signals.offices, materials: signals.materials, risks: signals.risks, checklist };
 }
 export function compareNoticeWithOfficialClause(parsedNotice, matchedRow = null) {
-  if (!matchedRow) {
+  const rowGrade = String(matchedRow?.effectiveGrade || matchedRow?.grade || '').toUpperCase();
+  const missingSchool = !String(parsedNotice?.school || '').trim();
+  const crossSchool = Boolean(parsedNotice?.school && matchedRow?.school && matchedRow.school !== parsedNotice.school);
+  if (!matchedRow || missingSchool || matchedRow.superseded_by || rowGrade === 'D' || crossSchool) {
     return {
       status: 'no_official_clause',
       badge: '暂未匹配到本校官网明文',
-      summary: parsedNotice.school
+      summary: parsedNotice?.school
         ? `公开条款库暂未检索到「${parsedNotice.school}」对应的官网正式条文，系统不拼凑外校规定；建议保留通知原文并向学院核对最新口径。`
         : '通知中未写明具体高校，选择你的学校后可自动交叉核对 365 校官网正式条款。',
       findings: []
@@ -303,7 +327,7 @@ export function formatNoticeAuditMarkdown(parsed, audit, matchedRow = null) {
     `· 防跑空红线：${parsed.risks?.length ? parsed.risks.join('；') : '未检测到硬性否决词，仍建议提前 1 天提交'}`,
     '',
     ...(parsed.checklist || []).map(it => `[ ] [${it.phase}] ${it.text}`),
-    matchedRow?.source_url ? `\n本校官网核验原文：${matchedRow.source_url}` : ''
+    (audit?.status !== 'no_official_clause' && !matchedRow?.superseded_by && sanitizeHttpUrl(matchedRow?.source_url || '')) ? `\n本校官网核验原文：${sanitizeHttpUrl(matchedRow?.source_url || '')}` : ''
   ].filter(Boolean);
   return lines.join('\n');
 }

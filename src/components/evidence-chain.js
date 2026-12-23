@@ -44,10 +44,10 @@ export function renderEvidenceChainHtml(opts = {}) {
     ? `<span class="evc-summary-meta mono">${esc([sourceStep.domain, sourceStep.date].filter(Boolean).join(' · '))}</span>`
     : '';
   const dotsHtml = states.map(s => `
-    <span class="evc-mini-dot is-${s.status}" title="${s.num}. ${esc(s.title)}" aria-hidden="true"></span>
+    <span class="evc-mini-dot is-${esc(s.status)}" title="${s.num}. ${esc(s.title)}" aria-hidden="true"></span>
   `).join('');
   const nodesHtml = states.map((s, idx) => `
-    <li class="evc-node is-${s.status}" data-evc-step="${s.num}"><div class="evc-node-rail"><span class="evc-node-num mono" aria-hidden="true">${s.status === 'done' ? '✓' : s.num}</span>
+    <li class="evc-node is-${esc(s.status)}" data-evc-step="${s.num}"><div class="evc-node-rail"><span class="evc-node-num mono" aria-hidden="true">${s.status === 'done' ? '✓' : s.num}</span>
         ${idx < states.length - 1 ? '<span class="evc-node-line" aria-hidden="true"></span>' : ''}
       </div><div class="evc-node-body"><div class="evc-node-head"><span class="evc-node-title">${s.num}. ${esc(s.title)}</span> <span class="evc-node-state">${s.status === 'done' ? '已完成' : s.status === 'active' ? '当前步骤' : s.status === 'warn' ? '查无可靠出处' : '等待中'}</span> </div><p class="evc-node-detail">${esc(s.detail)}</p>
         ${s.id === 'source' && (s.domain || s.date) ? `

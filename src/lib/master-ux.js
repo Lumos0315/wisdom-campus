@@ -1,13 +1,11 @@
 import { appState, bus } from './bus.js';
+import { readLSString, removeLS, writeLSString } from './format-utils.js';
 import { prefersReducedMotion } from './motion.js';
 const THEME_STORAGE_KEY = 'wc-theme-v9';
 function systemPrefersDark() { return typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches; }
 export function getThemePreference() {
-  try {
-    const v = localStorage.getItem(THEME_STORAGE_KEY);
-    if (v === 'light' || v === 'dark') return v;
-  } catch {}
-  return 'system';
+  const v = readLSString(THEME_STORAGE_KEY, '');
+  return (v === 'light' || v === 'dark') ? v : 'system';
 }
 export function resolveTheme(pref = getThemePreference()) {
   if (pref === 'dark') return 'dark';
@@ -17,10 +15,8 @@ export function resolveTheme(pref = getThemePreference()) {
 export function applyThemePreference(pref = getThemePreference(), { persist = false } = {}) {
   const normalized = (pref === 'light' || pref === 'dark') ? pref : 'system';
   if (persist) {
-    try {
-      if (normalized === 'system') localStorage.removeItem(THEME_STORAGE_KEY);
-      else localStorage.setItem(THEME_STORAGE_KEY, normalized);
-    } catch {}
+    if (normalized === 'system') removeLS(THEME_STORAGE_KEY);
+    else writeLSString(THEME_STORAGE_KEY, normalized);
   }
   const resolved = resolveTheme(normalized);
   appState.themePref = normalized;

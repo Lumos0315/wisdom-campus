@@ -15,7 +15,8 @@ import { appState, esc } from '../lib/bus.js';
 import { downloadBlobFile, readLS, sanitizeFilename, writeLS } from '../lib/format-utils.js';
 import { describeGradeBadge } from '../lib/grading.js';
 import { iconSvg } from '../lib/icons.js';
-import { openSheetDialog, showToast } from './feedback.js';
+import { copyTextWithToast, openSheetDialog, showToast } from './feedback.js';
+import { renderChecklistItemHtml } from './page-ui.js';
 
 const STORAGE_PREFIX = 'wc-action-kit-v10:';
 const getProgressKey = (school, topic) => `${STORAGE_PREFIX}${String(school || 'all').slice(0, 24)}:${String(topic || 'item').slice(0, 32)}`;
@@ -26,7 +27,7 @@ function streamAiPolish({ school, topic, officialSnippet, domain, tone, userCont
   const safeContext = maskSensitiveInput(userContext);
   const toneLabel = tone === 'appeal' ? '正式复核申诉' : (tone === 'urgent' ? '紧急补办说明' : '常规书面申请');
   const systemPrompt = '你是高校校园事务循证写作助手。要求：严格依据提供的「学校官网公开条款原文」与学生补充的个人情境，改写一份可直接提交的中文书面申请书/说明。严禁编造原文未提及的窗口号、电话、政策条款号或承诺结果；涉及姓名、学号、手机号必须使用 [你的姓名] 等占位符。语气礼貌克制、事实清楚、分条列明依据与随附材料，总字数 260–420 字。';
-  const userPrompt = [`目标高校：${school || '本校'}`, `办理事项：${topic || '校园事务'}`, `文书类型：${toneLabel}`, `官网依据（${domain || '公开渠道'}）：${String(officialSnippet || '').slice(0, 600)}`, `学生补充的个人具体情况（已脱敏）：${safeContext || '按常规情况申请'}`].join('\n');
+  const userPrompt = [`目标高校：${maskSensitiveInput(school || '本校')}`, `办理事项：${maskSensitiveInput(topic || '校园事务')}`, `文书类型：${toneLabel}`, `官网依据（${domain || '公开渠道'}）：${maskSensitiveInput(String(officialSnippet || '').slice(0, 600))}`, `学生补充的个人具体情况（已脱敏）：${safeContext || '按常规情况申请'}`].join('\n');
   return streamAiCompletion({
     temperature: 0.35, onDelta, externalSignal: signal,
     messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userPrompt }],
@@ -42,30 +43,29 @@ function streamAiPolish({ school, topic, officialSnippet, domain, tone, userCont
 export function openActionKitDialog({ school = '', topicLabel = '', query = '', leadText = '', steps = [], row = null } = {}) {
   const effectiveSchool = school || row?.school || appState.school || '本校';
   const kit = buildActionChecklist({ school: effectiveSchool, topicLabel, query, leadText, steps, row });
-  const domain = extractDomainSafe(row?.source_url || '');
-  const sourceDate = row?.source_date ? String(row.source_date).slice(0, 10) : '';
-  const badge = row ? describeGradeBadge(row) : { text: '公开参考', cls: 'grade-b', title: '' };
+  const validRow = row && !row.superseded_by && String(row.effectiveGrade || row.grade || '').toUpperCase() !== 'D' ? row : null;
+  const safeSourceUrl = /^https?:\/\//i.test(String(row?.source_url || '').trim()) && !row?.superseded_by && validRow ? String(validRow.source_url).trim() : '';
+  const domain = safeSourceUrl ? extractDomainSafe(safeSourceUrl) : '';
+  const sourceDate = validRow?.source_date ? String(validRow.source_date).slice(0, 10) : '';
+  const badge = validRow ? describeGradeBadge(validRow) : { text: '公开参考', cls: 'grade-b', title: '' };
   const progressKey = getProgressKey(kit.school, kit.topic);
   let activeTab = 'checklist';
   let activeTone = 'apply';
   const checkedSet = loadCheckedIds(progressKey);
   let fillFields = { name: '', college: '', major: '', studentId: '' };
   let abortCtrl = null;
-  const safeBaseName = sanitizeFilename(`${kit.school}-${kit.topic}`, '校园办事包');
+  const safeBaseName = sanitizeFilename(`${maskSensitiveInput(kit.school)}-${maskSensitiveInput(kit.topic)}`, '校园办事包');
   const bodyHtml = `
     <div class="ak-shell stack-md"><div class="surface-paper ak-provenance"><div class="row-between"><div class="meta-line min-w-0"><strong class="title-4 text-primary">${esc(kit.school)}</strong> <span class="meta-sep">·</span> <span class="caption-3 truncate">${esc(kit.topic)}</span> <span class="meta-sep">·</span>
             <span class="grade-badge ${esc(badge.cls)}">${esc(badge.text)}</span> </div>
-          <div class="row-sm shrink-0"><button type="button" class="btn ghost sm" id="akOpenSimBtn">${iconSvg('sliders', 'xs')} 资格沙盘</button><button type="button" class="btn ghost sm" id="akOpenNoticeBtn">${iconSvg('bell', 'xs')} 核验通知</button>${row?.source_url ? `<a class="btn link caption-4" href="${esc(row.source_url)}" target="_blank" rel="noopener noreferrer">官网原文 ${iconSvg('arrow-up-right', 'xs')}</a>` : ''}</div>
+          <div class="row-sm shrink-0"><button type="button" class="btn ghost sm" id="akOpenSimBtn">${iconSvg('sliders', 'xs')} 资格沙盘</button><button type="button" class="btn ghost sm" id="akOpenNoticeBtn">${iconSvg('bell', 'xs')} 核验通知</button><button type="button" class="btn ghost sm" id="akOpenCalendarBtn">${iconSvg('calendar', 'xs')} 学年日历</button>${safeSourceUrl ? `<a class="btn link caption-4" href="${esc(safeSourceUrl)}" target="_blank" rel="noopener noreferrer">官网原文 ${iconSvg('arrow-up-right', 'xs')}</a>` : ''}</div>
         </div><p class="caption-5 mt-xs">${esc(kit.verificationNote)}</p></div><div class="seg ak-tabs" role="tablist" aria-label="办事包内容切换"><button type="button" class="on" data-ak-tab="checklist" role="tab" aria-selected="true">
           ${iconSvg('check-circle', 'sm')} <span>可勾选清单</span> </button> <button type="button" data-ak-tab="counselor" role="tab" aria-selected="false">
           ${iconSvg('chat', 'sm')} <span>辅导员话术</span> </button> <button type="button" data-ak-tab="draft" role="tab" aria-selected="false">
           ${iconSvg('book-open', 'sm')} <span>书面申请草稿</span> </button> </div><details class="ak-fill-panel" id="akFillPanel"><summary class="caption-3">快捷填槽 · 仅本机内存替换，不上传服务器（可选）</summary><div class="stack-xs mt-xs"><div class="ak-fill-grid"><input type="text" id="akFillName" class="field" placeholder="你的姓名（如：林某）" aria-label="你的姓名"><input type="text" id="akFillCollege" class="field" placeholder="你的学院（如：信息学院）" aria-label="你的学院"><input type="text" id="akFillMajor" class="field" placeholder="年级/专业班级（如：2024级软件1班）" aria-label="年级或专业班级"><input type="text" id="akFillStudentId" class="field" placeholder="学号（选填，留空保留占位符）" aria-label="学号"></div><div class="row-sm"><button type="button" class="btn primary sm" id="akFillApplyBtn">应用到话术与草稿</button><button type="button" class="btn quiet sm" id="akFillResetBtn">恢复占位符</button></div></div></details><section class="stack-sm" data-ak-panel="checklist"><div class="ak-progress-row"><div class="row-sm"><span class="caption-4 text-primary" id="akProgressLabel">已完成 0 / ${kit.items.length} 项</span><span class="sim-pill is-warn" id="akReadinessPill">核对中</span></div> <div class="row-wrap">
             <button type="button" class="btn primary sm" id="akExportIcsBtn">${iconSvg('calendar', 'sm')} 导入日历 .ics</button> <button type="button" class="btn ghost sm" id="akCopyChecklistBtn">${iconSvg('copy', 'sm')} 复制清单</button> <button type="button" class="btn quiet sm" id="akResetCheckBtn">重置勾选</button> </div></div><div class="ak-progress-track" aria-hidden="true"><div class="ak-progress-fill" id="akProgressFill" style="width:0%"></div></div>
         <ul class="ak-checklist" id="akChecklistEl">
-          ${kit.items.map(it => {
-            const checked = checkedSet.has(it.id);
-            return `<li class="ak-check-item ${checked ? 'is-done' : ''} ${it.critical ? 'is-critical' : ''}"><label class="ak-check-label"><input type="checkbox" class="ak-checkbox" data-ak-id="${esc(it.id)}" ${checked ? 'checked' : ''}><span class="ak-check-body"><span class="ak-phase-tag">${esc(it.phase)}</span> <span class="ak-check-text">${esc(it.text)}</span> </span> </label> </li>`;
-          }).join('')}
+          ${kit.items.map(it => renderChecklistItemHtml({ attr: 'data-ak-id', key: it.id, phase: it.phase, text: it.text, checked: checkedSet.has(it.id), critical: it.critical })).join('')}
         </ul></section><section class="stack-sm" data-ak-panel="counselor" hidden><div class="row-between"><span class="caption-4">选择沟通情境：</span> <div class="row-sm" role="group" aria-label="话术语气"><button type="button" class="wc-filter-chip" data-ak-tone="apply" aria-pressed="true">常规确认</button>
             <button type="button" class="wc-filter-chip" data-ak-tone="appeal" aria-pressed="false">复核申诉</button> <button type="button" class="wc-filter-chip" data-ak-tone="urgent" aria-pressed="false">突发急办</button> </div></div><textarea id="akCounselorText" class="field ak-textarea" rows="7" aria-label="给辅导员的沟通话术"></textarea><div class="row-between">
           <span class="caption-5">隐私保护：姓名/学号已自动用占位符代替，发送前替换为本人信息即可。</span> <button type="button" class="btn primary sm" id="akCopyCounselorBtn">${iconSvg('copy', 'sm')} 复制话术</button> </div></section><section class="stack-sm" data-ak-panel="draft" hidden><div class="ak-ai-polish-box surface-paper stack-xs"><label class="caption-4 text-primary" for="akPersonalCtx">
@@ -87,10 +87,6 @@ export function openActionKitDialog({ school = '', topicLabel = '', query = '', 
       const draftStatus = q('#akDraftStatus');
       const polishBtn = q('#akAiPolishBtn');
       const personalCtxInput = q('#akPersonalCtx');
-      const copyWithToast = async (text, okMsg) => {
-        try { await navigator.clipboard.writeText(text); showToast(okMsg, 'success'); }
-        catch { showToast('复制失败，请手动选中复制', 'error'); }
-      };
       const syncProgress = () => {
         const r = computeActionKitReadiness(kit, checkedSet);
         if (progressLabel) progressLabel.textContent = `已完成 ${r.done} / ${r.total} 项（${r.pct}% · 本机自动保存）`;
@@ -152,51 +148,70 @@ export function openActionKitDialog({ school = '', topicLabel = '', query = '', 
       });
       const resolvedSchool = kit.school === '本校' ? (appState.school || '湖南文理学院') : kit.school;
       onClick('akOpenSimBtn', async () => {
-        dlg.close();
-        const { openPolicySimulatorDialog } = await import('./policy-simulator.js');
-        openPolicySimulatorDialog({ initialSchool: resolvedSchool, initialScenario: inferSimulatorScenario(`${query} ${kit.topic}`) });
+        try {
+          const { openPolicySimulatorDialog } = await import('./policy-simulator.js');
+          if (!dlg.isConnected) return;
+          dlg.close();
+          openPolicySimulatorDialog({ initialSchool: resolvedSchool, initialScenario: inferSimulatorScenario(`${query} ${kit.topic}`) });
+        } catch { showToast('资格沙盘模块加载失败，请稍后重试', 'error'); }
       });
       onClick('akOpenNoticeBtn', async () => {
-        dlg.close();
-        const { openNoticeAuditorDialog } = await import('./notice-auditor.js');
-        openNoticeAuditorDialog({ initialSchool: resolvedSchool });
+        try {
+          const { openNoticeAuditorDialog } = await import('./notice-auditor.js');
+          if (!dlg.isConnected) return;
+          dlg.close();
+          openNoticeAuditorDialog({ initialSchool: resolvedSchool });
+        } catch { showToast('通知核验模块加载失败，请稍后重试', 'error'); }
+      });
+      onClick('akOpenCalendarBtn', async () => {
+        try {
+          const { openPolicyCalendarDialog } = await import('./policy-calendar-modal.js');
+          if (!dlg.isConnected) return;
+          dlg.close();
+          openPolicyCalendarDialog({ initialSchool: resolvedSchool });
+        } catch { showToast('学年政策日历模块加载失败，请稍后重试', 'error'); }
       });
       onClick('akExportIcsBtn', () => {
-        const ics = buildActionKitIcs(kit, { sourceUrl: row?.source_url || '' });
+        const ics = buildActionKitIcs(kit, { sourceUrl: safeSourceUrl });
         if (downloadBlobFile(`${safeBaseName}-办事提醒.ics`, ics, 'text/calendar;charset=utf-8')) {
           showToast('已导出 .ics 日历提醒，双击即可导入手机/电脑日历', 'success');
         } else showToast('日历导出失败，请先复制清单', 'error');
       });
-      onClick('akCopyChecklistBtn', () => copyWithToast(formatActionKitChecklistText(kit, checkedSet, row?.source_url || ''), '办事清单已复制，可直接发给室友或存备忘录'));
-      onClick('akCopyCounselorBtn', () => copyWithToast(counselorArea?.value || '', '辅导员沟通话术已复制'));
-      onClick('akCopyDraftBtn', () => copyWithToast(draftArea?.value || '', '书面申请草稿已复制'));
+      onClick('akCopyChecklistBtn', () => copyTextWithToast(formatActionKitChecklistText(kit, checkedSet, safeSourceUrl), '办事清单已复制，可直接发给室友或存备忘录'));
+      onClick('akCopyCounselorBtn', () => copyTextWithToast(counselorArea?.value || '', '辅导员沟通话术已复制'));
+      onClick('akCopyDraftBtn', () => copyTextWithToast(draftArea?.value || '', '书面申请草稿已复制'));
       onClick('akExportTxtBtn', () => {
-        const fullDoc = [draftArea?.value || '', '', '----------------------------------------', `核验依据：${kit.verificationNote}`, row?.source_url ? `官网原文：${row.source_url}` : '', `生成来源：WisdomCampus 批注本 (${sourceDate || '公开条款'})`].filter(Boolean).join('\n');
+        const fullDoc = [draftArea?.value || '', '', '----------------------------------------', `核验依据：${kit.verificationNote}`, safeSourceUrl ? `官网原文：${safeSourceUrl}` : '', `生成来源：WisdomCampus 批注本 (${sourceDate || '公开条款'})`].filter(Boolean).join('\n');
         const safeName = `${safeBaseName}-办事申请包.txt`;
         if (downloadBlobFile(safeName, fullDoc)) showToast(`已导出 ${safeName}`, 'success');
         else showToast('导出失败，请使用「复制全文」', 'error');
       });
       polishBtn?.addEventListener('click', async () => {
         if (abortCtrl) abortCtrl.abort();
-        abortCtrl = new AbortController();
+        const ctrl = new AbortController();
+        abortCtrl = ctrl;
         polishBtn.disabled = true;
         polishBtn.textContent = '正在循证精修…';
         if (draftStatus) draftStatus.textContent = '已本地脱敏，正在结合本校官网原文流式生成…';
         try {
           const result = await streamAiPolish({
             school: kit.school, topic: kit.topic, officialSnippet: row?.answer || leadText || '', domain, tone: activeTone,
-            userContext: personalCtxInput?.value?.trim() || '', signal: abortCtrl.signal,
-            onDelta: (txt) => { if (draftArea) draftArea.value = txt; }
+            userContext: personalCtxInput?.value?.trim() || '', signal: ctrl.signal,
+            onDelta: (txt) => { if (abortCtrl === ctrl && dlg.isConnected && draftArea) draftArea.value = txt; }
           });
+          if (abortCtrl !== ctrl || !dlg.isConnected) return;
           if (result.ok) {
             if (draftStatus) draftStatus.textContent = `已完成 AI 循证精修（依据 ${domain || '公开条款'}）`;
             showToast('书面申请草稿已完成循证精修', 'success');
           } else { if (draftStatus) draftStatus.textContent = result.message; showToast(result.message, 'info'); }
         } catch (err) {
+          if (abortCtrl !== ctrl || !dlg.isConnected) return;
           if (err?.name !== 'AbortError') { if (draftStatus) draftStatus.textContent = 'AI 连接超时，已保留下方本地循证草稿。'; showToast('AI 连接超时，已保留本地循证草稿', 'info'); }
         } finally {
-          polishBtn.disabled = false;
-          polishBtn.innerHTML = `${iconSvg('sparkles', 'sm')} AI 循证精修`;
+          if (abortCtrl === ctrl && dlg.isConnected) {
+            polishBtn.disabled = false;
+            polishBtn.innerHTML = `${iconSvg('sparkles', 'sm')} AI 循证精修`;
+          }
         }
       });
       dlg.addEventListener('close', () => { if (abortCtrl) abortCtrl.abort(); }, { once: true });

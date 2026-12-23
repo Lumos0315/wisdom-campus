@@ -761,6 +761,7 @@ body.wc-drawer-open #wcShowcaseDock { display: none; }
 .pc-next-row { padding-top: 2px; }
 .rm-progress-row { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
 .rm-progress-row .pc-progress-bar { flex: 1; min-width: 0; }
+.scr-head-actions { min-width: 0; max-width: 100%; }
 @media (max-width: 760px) {
   .pc-head-controls { flex-direction: column; align-items: stretch; }
   .pc-event-card > .row-between { flex-wrap: wrap; gap: 6px; }
@@ -768,6 +769,7 @@ body.wc-drawer-open #wcShowcaseDock { display: none; }
   #wcPolicyCalendarDialog .wc-dialog-foot .btn.primary { flex: 1 1 160px; }
   .pc-event-check input[type="checkbox"], .rm-node-check input[type="checkbox"] { width: 20px; height: 20px; }
   .ev-card-actions > .row-sm { flex-wrap: wrap; max-width: 100%; min-width: 0; }
+  .scr-head-actions { justify-content: flex-start; }
 }
 
 /* === WisdomCampus v16 Native Android & Windows === */
@@ -785,4 +787,90 @@ html[data-native-platform="android"] .article-sheet p { -webkit-user-select: tex
   dialog.wc-dialog { max-width: calc(100vw - 16px); max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); }
   .wc-dialog-foot { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
   .wc-tab-btn:active, .engine-tile:active, .roadmap-stage-btn:active, .pc-event-card:active { transform: scale(0.985); transition: transform 120ms var(--ease-kinetic); }
+}
+
+/* === WisdomCampus v17 Graduation & Baoyan Readiness Center (.ga-*) === */
+.ga-inputs-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.ga-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ga-hero-band { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.ga-rings-wrap { display: flex; align-items: center; gap: 14px; flex-shrink: 0; }
+.ga-ring-card { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 10px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); min-width: 104px; }
+.ga-ring-svg { width: 76px; height: 76px; display: block; }
+.ga-ring-num { font-size: 20px; font-weight: 700; fill: var(--text-primary); font-family: var(--font-mono); }
+.ga-cross-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.ga-dim-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.ga-dim-card { display: flex; flex-direction: column; border-left: 3px solid var(--border-strong); }
+.ga-dim-card.is-pass { border-left-color: var(--status-green); }
+.ga-dim-card.is-warn { border-left-color: var(--status-yellow); }
+.ga-dim-card.is-block { border-left-color: var(--accent); background: var(--accent-soft); }
+@media (max-width: 760px) {
+  .ga-inputs-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ga-cross-grid, .ga-dim-grid { grid-template-columns: 1fr; }
+  .ga-rings-wrap { width: 100%; justify-content: center; }
+}
+
+/* === WisdomCampus v18 Scholarship Aid (.sa-*), Campus Appeal (.ca-*), Decision Cockpit (.dc-*) === */
+.sa-inputs-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.sa-kpi-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.sa-kpi-card { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.sa-kpi-card.is-accent { border-left: 3px solid var(--accent); background: var(--accent-soft); }
+.sa-conflict-box { padding: 12px 14px; background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: var(--radius-md); }
+.sa-waterfall { padding: 12px 14px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.sa-bar-row { display: flex; flex-direction: column; gap: 4px; }
+.sa-bar-meta { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.sa-bar-track { height: 8px; background: var(--border); border-radius: 999px; overflow: hidden; }
+.sa-bar-fill { height: 100%; border-radius: 999px; background: var(--accent); transition: width 260ms var(--ease-kinetic); }
+.sa-bar-fill.is-work { background: var(--status-green); }
+.sa-bar-fill.is-loan { background: var(--status-info); }
+.sa-prog-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.sa-prog-card { display: flex; flex-direction: column; border-left: 3px solid var(--border-strong); }
+.sa-prog-card.is-pass { border-left-color: var(--status-green); }
+.sa-prog-card.is-warn { border-left-color: var(--status-yellow); }
+.sa-prog-card.is-muted { opacity: 0.84; }
+
+.ca-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.ca-status-banner { padding: 12px 14px; background: var(--bg-secondary); border: 1px solid var(--border); border-left: 3px solid var(--border-strong); border-radius: var(--radius-md); }
+.ca-status-banner.is-urgent { border-left-color: var(--accent); background: var(--accent-soft); }
+.ca-status-banner.is-active { border-left-color: var(--status-green); }
+.ca-ev-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ca-ev-item { display: flex; align-items: flex-start; gap: 8px; padding: 9px 10px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; }
+.ca-ev-item.is-checked { border-color: var(--status-green); background: var(--status-green-bg); }
+.ca-letter-preview { white-space: pre-wrap; word-break: break-word; font-family: var(--font-serif); font-size: 13px; line-height: 1.72; background: var(--bg-paper); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px 16px; margin: 0; max-height: 320px; overflow-y: auto; }
+.ca-two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+
+.dc-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.dc-card { display: flex; flex-direction: column; border-top: 3px solid var(--border-strong); }
+.dc-card.is-featured { border-top-color: var(--accent); background: var(--bg-paper); }
+.dc-metric-line { display: flex; flex-direction: column; gap: 2px; }
+.dc-asset-pills { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.dc-asset-pill { display: flex; flex-direction: column; align-items: center; padding: 6px 4px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+
+@media (max-width: 960px) {
+  .dc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .sa-inputs-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sa-kpi-grid, .sa-prog-grid, .ca-form-grid, .ca-ev-grid, .ca-two-col, .dc-grid { grid-template-columns: 1fr; }
+}
+.me-backup-diff-table { width: 100%; border-collapse: collapse; font-size: var(--text-xs); border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
+.me-backup-diff-table th, .me-backup-diff-table td { padding: 8px 12px; border-bottom: 1px solid var(--hairline); text-align: left; }
+.me-backup-diff-table thead th { background-color: var(--bg-paper); color: var(--text-secondary); font-weight: 600; }
+.me-backup-diff-table tbody tr:last-child td { border-bottom: 0; }
+@media (max-width: 420px) {
+  .seg { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  .seg::-webkit-scrollbar { display: none; }
+  .studio-filter-strip { gap: 8px; }
+  .studio-filter-strip .filter-select { min-width: 0; max-width: 100%; flex: 1 1 calc(50% - 8px); }
+  .tt-status-card { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .ga-inputs-grid, .sa-inputs-grid { grid-template-columns: 1fr; }
+  .dc-asset-pills { gap: 4px; }
+  .dc-asset-pill { padding: 6px 2px; }
+  .hb-result-bar { flex-wrap: wrap; gap: 8px; }
+  .me-backup-actions { width: 100%; }
+  .me-backup-actions .btn { flex: 1 1 100%; justify-content: center; }
+  .forum-toolbar { flex-direction: column; align-items: stretch; }
+  .forum-subnav-chips { width: 100%; }
+  .two-col-split { grid-template-columns: 1fr; }
+  .tt-day-col { min-width: 0; }
+  .me-backup-diff-table th, .me-backup-diff-table td { padding: 7px 8px; font-size: 12px; }
 }

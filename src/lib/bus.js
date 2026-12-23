@@ -1,9 +1,15 @@
 const listeners = new Map();
 export const bus = {
   on(event, handler) {
+    if (typeof handler !== 'function') return () => {};
     if (!listeners.has(event)) listeners.set(event, new Set());
     listeners.get(event).add(handler);
-    return () => listeners.get(event)?.delete(handler);
+    return () => {
+      const set = listeners.get(event);
+      if (!set) return;
+      set.delete(handler);
+      if (set.size === 0) listeners.delete(event);
+    };
   },
   emit(event, payload) {
     const set = listeners.get(event);
@@ -37,7 +43,7 @@ export const appState = {
   stats: null
 };
 export function setGlobalSchool(schoolName) {
-  const clean = String(schoolName || '').trim();
+  const clean = String(schoolName || '').trim().slice(0, 60);
   appState.school = clean;
   try {
     if (clean) localStorage.setItem('wc-v8-school', clean);

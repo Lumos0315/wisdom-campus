@@ -35,7 +35,7 @@
     if (typeof value==='string') return maskPII(value);
     if (typeof value==='number') return Number.isFinite(value)?value:null;
     if (Array.isArray(value)) return value.map(maskObject);
-    if (value&&typeof value==='object') { const out={}; for(const [k,v] of Object.entries(value)) out[k]=maskObject(v); return out; }
+    if (value&&typeof value==='object') { const out={}; for(const [k,v] of Object.entries(value)) { if (k==='__proto__'||k==='constructor'||k==='prototype') continue; out[k]=maskObject(v); } return out; }
     return value??null;
   }
   function detectSafety(text) {

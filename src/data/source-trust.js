@@ -70,8 +70,14 @@ export function evaluateSourceTrust(row, customScoreMap = null) {
       official: Number(customScoreMap[domain]) >= 85
     };
   }
+  const matchesRuleDomain = (dom, key) => {
+    if (!dom) return false;
+    if (key.startsWith('.')) return dom.endsWith(key);
+    if (key.endsWith('.')) return (dom.startsWith(key) || dom.includes(`.${key}`)) && (dom.endsWith('.edu.cn') || dom.endsWith('.gov.cn'));
+    return dom === key || dom.endsWith(`.${key}`);
+  };
   for (const rule of SOURCE_TRUST_RULES) {
-    if (domain.includes(rule.key) || url.includes(rule.key)) {
+    if (matchesRuleDomain(domain, rule.key)) {
       return { domain: domain || rule.key, score: rule.score, label: rule.label, official: rule.official };
     }
   }
@@ -235,6 +241,15 @@ export function parseSafeDate(val) {
   const s = String(val).trim();
   if (!s) return null;
   const normalized = s.length === 7 && /^\d{4}-\d{2}$/.test(s) ? `${s}-01` : s;
+  const ymd = normalized.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (ymd) {
+    const y = Number(ymd[1]);
+    const m = Number(ymd[2]);
+    const day = Number(ymd[3]);
+    const d = new Date(y, m - 1, day);
+    if (d.getFullYear() !== y || d.getMonth() !== m - 1 || d.getDate() !== day) return null;
+    return d;
+  }
   const d = new Date(normalized);
   return Number.isNaN(d.getTime()) ? null : d;
 }

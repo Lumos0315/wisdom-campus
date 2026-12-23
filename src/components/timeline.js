@@ -32,7 +32,8 @@ export function formatTimelineMarkdown(dataset) {
         diff.removed.slice(0, 2).forEach(s => lines.push(`> - ${s}`));
       }
     }
-    if (n.sourceUrl) lines.push('', `- 官网原文：${n.sourceUrl}`);
+    const safeUrl = /^https?:\/\//i.test(String(n.sourceUrl || '').trim()) ? String(n.sourceUrl).trim() : '';
+    if (safeUrl) lines.push('', `- 官网原文：${safeUrl}`);
     lines.push('');
   });
   return lines.join('\n').trim();
@@ -72,7 +73,8 @@ export function mountTimeline(container, initialNo = 44, initialSchool = '') {
     const shownDate = overrideRow ? overrideRow.source_date : node.date;
     const shownAnswer = overrideRow ? overrideRow.answer : node.fullAnswer;
     const shownSourceType = overrideRow ? overrideRow.source_type : node.sourceType;
-    const shownSourceUrl = overrideRow ? overrideRow.source_url : node.sourceUrl;
+    const rawSourceUrl = overrideRow ? overrideRow.source_url : node.sourceUrl;
+    const shownSourceUrl = /^https?:\/\//i.test(String(rawSourceUrl || '').trim()) ? String(rawSourceUrl).trim() : '';
     const shownCaveat = overrideRow ? overrideRow.caveat : node.caveat;
     const prevNode = activeIdx > 0 ? dataset.nodes[activeIdx - 1] : null;
     const diffRes = (prevNode && prevNode.fullAnswer && shownAnswer)
@@ -126,11 +128,12 @@ export function mountTimeline(container, initialNo = 44, initialSchool = '') {
     currentNo = Number(no) || 44;
     container.querySelectorAll('[data-tl-no]').forEach(b => { b.setAttribute('aria-pressed', Number(b.getAttribute('data-tl-no')) === currentNo ? 'true' : 'false'); });
     const useSchool = scopeMode === 'school' ? targetSchool : '';
-    const nextData = await getTimelineVersions(currentNo, useSchool);
+    let nextData = null;
+    try { nextData = await getTimelineVersions(currentNo, useSchool); } catch { nextData = { nodes: [], note: '当前离线或加载失败，请稍后重试。' }; }
     if (seq !== loadSeq || !container.isConnected) return;
     dataset = nextData;
     subNote.textContent = dataset.note || '按各校官网文件的实际发布年份整理。';
-    activeIdx = Math.max(0, dataset.nodes.length - 1);
+    activeIdx = Math.max(0, (dataset.nodes?.length || 1) - 1);
     renderTrack();
     renderSnapshot();
   };
@@ -145,7 +148,11 @@ export function mountTimeline(container, initialNo = 44, initialSchool = '') {
     btn.addEventListener('click', () => {
       if (btn.disabled) return;
       scopeMode = btn.getAttribute('data-tl-scope');
-      container.querySelectorAll('[data-tl-scope]').forEach(b => b.classList.toggle('on', b === btn));
+      container.querySelectorAll('[data-tl-scope]').forEach(b => {
+        const on = b === btn;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
       load(currentNo);
     });
   });

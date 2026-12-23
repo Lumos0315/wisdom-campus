@@ -50,6 +50,10 @@ export function compressNoticeImage(file) {
       const img = new Image();
       img.onerror = () => reject(new Error('无法解析该图片格式'));
       img.onload = () => {
+        if (!img.width || !img.height) {
+          reject(new Error('图片尺寸无效'));
+          return;
+        }
         const maxSide = 1200;
         const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
         const w = Math.max(1, Math.round(img.width * scale));
@@ -57,9 +61,20 @@ export function compressNoticeImage(file) {
         const canvas = document.createElement('canvas');
         canvas.width = w;
         canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/jpeg', 0.82));
+        try {
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            reject(new Error('浏览器不支持图片压缩画布'));
+            return;
+          }
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/jpeg', 0.82));
+        } catch {
+          reject(new Error('图片压缩失败'));
+        } finally {
+          canvas.width = 0;
+          canvas.height = 0;
+        }
       };
       img.src = reader.result;
     };
@@ -68,12 +83,15 @@ export function compressNoticeImage(file) {
 }
 export async function recognizeNoticePhoto(file) {
   const dataUrl = await compressNoticeImage(file);
-  const proxyUrl = window.WC_AI_PROXY_URL || '';
+  const proxyUrl = typeof window !== 'undefined' ? (window.WC_AI_PROXY_URL || '') : '';
   if (proxyUrl) {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 20000) : null;
     try {
       const res = await fetch(proxyUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        ...(controller ? { signal: controller.signal } : {}),
         body: JSON.stringify({
           model: 'glm-4v-flash',
           messages: [
@@ -99,15 +117,17 @@ export async function recognizeNoticePhoto(file) {
         const rawText = json?.choices?.[0]?.message?.content || json?.content || '';
         const m = String(rawText).match(/\{[\s\S]*\}/);
         if (m) {
-          const parsed = JSON.parse(m[0]);
-          if (parsed.question || parsed.extracted) {
-            return {
-              previewUrl: dataUrl,
-              extracted: String(parsed.extracted || '').trim(),
-              question: String(parsed.question || parsed.extracted || '').trim().slice(0, 60),
-              via: 'zhipu-vision'
-            };
-          }
+          try {
+            const parsed = JSON.parse(m[0]);
+            if (parsed.question || parsed.extracted) {
+              return {
+                previewUrl: dataUrl,
+                extracted: String(parsed.extracted || '').trim(),
+                question: String(parsed.question || parsed.extracted || '').trim().slice(0, 60),
+                via: 'zhipu-vision'
+              };
+            }
+          } catch {}
         }
         if (rawText) {
           return {
@@ -119,6 +139,7 @@ export async function recognizeNoticePhoto(file) {
         }
       }
     } catch (err) { console.warn('[speech-ocr] 视觉接口暂不可用，切换本机文件名/人工补全模式:', err.message); }
+    finally { if (timer) clearTimeout(timer); }
   }
   const fname = String(file.name || '').replace(/\.[^.]+$/, '');
   const guessed = /(四六级|补考|缓考|转专业|奖学金|宿舍|断电|报到|选课|快递|毕业)/.exec(fname);
